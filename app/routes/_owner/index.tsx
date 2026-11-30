@@ -3,7 +3,6 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { Segmented } from '~/components/app/segmented';
 import { Shell } from '~/components/app/shell';
-import { ClaimInstallation } from '~/components/dashboard/claim-installation';
 import { DailyChart } from '~/components/dashboard/daily-chart';
 import { HealthStrip } from '~/components/dashboard/health-strip';
 import { History } from '~/components/dashboard/history';
@@ -18,7 +17,7 @@ import { useLimits } from '~/lib/limits';
 import { filterLabel, filterRecords, filterSchema } from '~/lib/search';
 import { snapshotQuery } from '~/lib/snapshot';
 
-export const Route = createFileRoute('/')({
+export const Route = createFileRoute('/_owner/')({
     validateSearch: filterSchema,
     loader: async ({ context }) => {
         await context.queryClient.ensureQueryData(snapshotQuery());
@@ -28,7 +27,7 @@ export const Route = createFileRoute('/')({
 
 function Home(): ReactNode {
     const { data } = useSuspenseQuery(snapshotQuery());
-    return data.onboarding.claimed ? <Dashboard data={data} /> : <ClaimInstallation onboarding={data.onboarding} />;
+    return <Dashboard data={data} />;
 }
 
 function Dashboard({ data }: { data: Snapshot }): ReactNode {

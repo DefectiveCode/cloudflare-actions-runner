@@ -17,7 +17,7 @@ Use Bun 1.4.5 to install dependencies and check the fixture locally:
 
 ```sh
 bun install --frozen-lockfile
-bun test tests/proof.test.ts
+bun test
 bun run typecheck
 bun --bun run format:check
 bun --bun run package:check
@@ -27,7 +27,7 @@ Run `bun --bun run format` to apply formatting.
 
 ## Worker and dashboard
 
-One TanStack Start Worker in `app/` serves the dashboard and the runner proof. `app/server.ts` handles the GitHub webhook and `/status` before Start. The dashboard displays recorded GitHub Actions history through a single server function; runner limits are saved in your browser and do not configure a runner or change the recorded jobs.
+One TanStack Start Worker in `app/` serves the dashboard and the runner proof. `app/server.ts` handles the GitHub webhook and `/status` before Start. The dashboard requires an owner sign-in and displays illustrative mock data; runner limits are saved in your browser and do not configure a runner or change the recorded jobs.
 
 ```sh
 bun run dev
@@ -37,6 +37,12 @@ bun run deploy
 ```
 
 `dev` and `preview` run the Worker locally (`preview` on `http://127.0.0.1:48174`) and need Docker for the runner container and Node.js, because the Cloudflare Vite plugin does not run under the Bun runtime. `build` writes `dist/`, type-checks and regenerates `app/routeTree.gen.ts`; commit it when routes change. `deploy` builds and publishes the Worker.
+
+## Claim and sign-in
+
+A new installation has no password. Open its URL, copy the newest line starting with `Setup code:` from the Worker's logs (or the `dev` terminal), and choose a password of at least 12 characters. A code is logged when it is issued, not on every visit; **Write a new code to the logs** on the claim screen logs another one without cancelling earlier codes. It expires after 24 hours; claiming invalidates every code.
+
+To recover a lost password, set the Worker variable `RESET_OWNER=true` and redeploy. The owner and all sessions are cleared once per deployed version and a new setup code is logged. Remove the variable after claiming; otherwise the next deploy resets the owner again.
 
 ## Community support
 

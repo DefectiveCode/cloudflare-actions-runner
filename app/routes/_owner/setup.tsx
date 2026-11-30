@@ -5,7 +5,7 @@ import { Shell } from '~/components/app/shell';
 import { SetupWizard } from '~/components/dashboard/setup-wizard';
 import { snapshotQuery } from '~/lib/snapshot';
 
-export const Route = createFileRoute('/setup')({
+export const Route = createFileRoute('/_owner/setup')({
     loader: async ({ context }) => {
         await context.queryClient.ensureQueryData(snapshotQuery());
     },

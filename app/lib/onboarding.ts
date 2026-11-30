@@ -2,7 +2,6 @@ import { z } from 'zod';
 import type { Health } from './activity';
 
 export const onboardingSchema = z.object({
-    claimed: z.stringbool(),
     githubApp: z.enum(['none', 'registered']),
     repositories: z.coerce.number().int().min(0),
     limitsConfirmed: z.stringbool(),
@@ -11,7 +10,7 @@ export const onboardingSchema = z.object({
 
 export type Onboarding = z.infer<typeof onboardingSchema>;
 
-export const newInstallation: Onboarding = { claimed: true, githubApp: 'none', repositories: 0, limitsConfirmed: false, firstJob: 'none' };
+export const newInstallation: Onboarding = { githubApp: 'none', repositories: 0, limitsConfirmed: false, firstJob: 'none' };
 
 export const onboardingCookie = 'cloudflare-actions-runner-onboarding';
 

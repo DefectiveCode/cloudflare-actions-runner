@@ -1,6 +1,6 @@
 import { useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
+import { useServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { Shell } from '~/components/app/shell';
 import { Help } from '~/components/dashboard/job-field';
@@ -9,12 +9,10 @@ import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
+import { claimInstallation, requestSetupCode } from '~/lib/auth';
 import { claimSchema, minimumPassword, setupCodeExample } from '~/lib/claim';
 import { workerLogsUrl, workerName } from '~/lib/cloudflare';
-import { saveOnboarding } from '~/lib/onboarding';
-import { snapshotQuery } from '~/lib/snapshot';
 import { cn } from '~/lib/utils';
-import type { Onboarding } from '~/lib/onboarding';
 
 type Name = keyof typeof claimSchema.shape;
 
@@ -53,25 +51,46 @@ function Field({
     );
 }
 
-export function ClaimInstallation({ onboarding }: { onboarding: Onboarding }): ReactNode {
-    const queryClient = useQueryClient();
+export function ClaimInstallation(): ReactNode {
     const navigate = useNavigate();
     const [errors, setErrors] = useState<Partial<Record<Name, string[]>>>({});
 
-    function markClaimed(): Promise<void> {
-        saveOnboarding({ ...onboarding, claimed: true });
-        return queryClient.invalidateQueries({ queryKey: snapshotQuery().queryKey });
+    const submitClaim = useServerFn(claimInstallation);
+    const [failure, setFailure] = useState<string>();
+    const [pending, setPending] = useState(false);
+
+    const submitCodeRequest = useServerFn(requestSetupCode);
+    const [notice, setNotice] = useState<{ role: 'status' | 'alert'; message: string }>();
+    const [requesting, setRequesting] = useState(false);
+
+    function writeNewCode(): void {
+        setNotice(undefined);
+        setRequesting(true);
+        void submitCodeRequest()
+            .then(
+                () => setNotice({ role: 'status', message: "A new code was written to your Worker's logs." }),
+                (error: Error) => setNotice({ role: 'alert', message: error.message })
+            )
+            .then(() => setRequesting(false));
     }
 
-    async function claim(event: FormEvent<HTMLFormElement>): Promise<void> {
+    function claim(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
         const parsed = claimSchema.safeParse(Object.fromEntries(new FormData(event.currentTarget)));
         if (!parsed.success) {
             setErrors(z.flattenError(parsed.error).fieldErrors);
             return;
         }
-        await navigate({ to: '/setup' });
-        await markClaimed();
+        setErrors({});
+        setFailure(undefined);
+        setPending(true);
+        void submitClaim({ data: parsed.data }).then(
+            () => navigate({ to: '/setup' }),
+            (error: Error) => {
+                setFailure(error.message);
+                setPending(false);
+            }
+        );
     }
 
     return (
@@ -89,15 +108,31 @@ export function ClaimInstallation({ onboarding }: { onboarding: Onboarding }): R
             <Card className="max-w-2xl py-5">
                 <CardContent className="space-y-5 px-4 sm:px-5">
                     <div className="space-y-2">
-                        <Button asChild className="min-h-11 w-full sm:w-auto">
-                            <a href={workerLogsUrl(workerName)} target="_blank" rel="noopener">
-                                Open Worker logs
-                                <Icon name="arrow-up-right-from-square" size={12} />
-                            </a>
-                        </Button>
+                        <div className="flex flex-wrap gap-2">
+                            <Button asChild className="min-h-11 w-full sm:w-auto">
+                                <a href={workerLogsUrl(workerName)} target="_blank" rel="noopener">
+                                    Open Worker logs
+                                    <Icon name="arrow-up-right-from-square" size={12} />
+                                </a>
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={requesting}
+                                className="min-h-11 w-full sm:w-auto"
+                                onClick={writeNewCode}
+                            >
+                                Write a new code to the logs
+                            </Button>
+                        </div>
                         <p className="text-muted-foreground text-sm">
                             Look for a line starting with <code className="font-mono">Setup code:</code>
                         </p>
+                        {notice && (
+                            <p role={notice.role} className={cn('text-sm', notice.role === 'alert' ? 'text-destructive' : 'text-success')}>
+                                {notice.message}
+                            </p>
+                        )}
                     </div>
                     <form noValidate onSubmit={claim} className="space-y-4 border-t pt-5">
                         <Field
@@ -125,7 +160,12 @@ export function ClaimInstallation({ onboarding }: { onboarding: Onboarding }): R
                             error={errors.confirmation?.[0]}
                             autoComplete="new-password"
                         />
-                        <Button type="submit" variant="brand" className="min-h-11 w-full sm:w-auto">
+                        {failure && (
+                            <p role="alert" className="text-destructive text-sm">
+                                {failure}
+                            </p>
+                        )}
+                        <Button type="submit" variant="brand" disabled={pending} className="min-h-11 w-full sm:w-auto">
                             Claim installation
                         </Button>
                     </form>
@@ -135,9 +175,6 @@ export function ClaimInstallation({ onboarding }: { onboarding: Onboarding }): R
                 Lost your password? Set <code className="font-mono">RESET_OWNER=true</code> in the Worker's variables and redeploy to get a new setup
                 code.
             </p>
-            <Button variant="ghost" className="text-muted-foreground min-h-11" onClick={markClaimed}>
-                Preview: claimed
-            </Button>
         </Shell>
     );
 }

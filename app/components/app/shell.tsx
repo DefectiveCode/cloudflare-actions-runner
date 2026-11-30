@@ -1,11 +1,15 @@
 import type { ReactNode } from 'react';
-import { Link } from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate, useRouteContext } from '@tanstack/react-router';
+import { useServerFn } from '@tanstack/react-start';
 import { useTapToggle } from '~/components/dashboard/job-field';
+import { ResetOwnerWarning } from '~/components/dashboard/reset-owner-warning';
 import { Button } from '~/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Icon } from '~/components/ui/icon';
 import { Logo } from '~/components/ui/logo';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
+import { signOut } from '~/lib/auth';
 
 const dark = 'border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white';
 
@@ -44,6 +48,16 @@ export function FooterLogo(): ReactNode {
 }
 
 function AccountMenu(): ReactNode {
+    const navigate = useNavigate();
+    const queryClient = useQueryClient();
+    const endSession = useServerFn(signOut);
+
+    async function leave(): Promise<void> {
+        await endSession();
+        await navigate({ to: '/sign-in' });
+        queryClient.clear();
+    }
+
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -62,8 +76,8 @@ function AccountMenu(): ReactNode {
                     <Link to="/deploy">Before you deploy</Link>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem asChild className="min-h-10">
-                    <Link to="/sign-in">Sign out</Link>
+                <DropdownMenuItem className="min-h-10" onSelect={() => void leave()}>
+                    Sign out
                 </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>
@@ -71,6 +85,7 @@ function AccountMenu(): ReactNode {
 }
 
 export function Shell({ actions, signedIn = true, children }: { actions?: ReactNode; signedIn?: boolean; children: ReactNode }): ReactNode {
+    const resetOwnerEnabled = useRouteContext({ strict: false, select: (context) => context.resetOwnerEnabled });
     return (
         <>
             <a href="#main" className="bg-card sr-only focus:not-sr-only focus:absolute focus:z-50 focus:rounded focus:p-3">
@@ -89,6 +104,7 @@ export function Shell({ actions, signedIn = true, children }: { actions?: ReactN
                 </div>
             </header>
             <main id="main" className="frame space-y-4 pt-6 pb-7 sm:space-y-5 sm:pt-8">
+                {resetOwnerEnabled && <ResetOwnerWarning />}
                 {children}
             </main>
             <footer className="bg-night mt-auto text-white">

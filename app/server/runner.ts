@@ -1,7 +1,11 @@
 import { DurableObject } from 'cloudflare:workers';
+import type { Coordinator } from './coordinator';
 
 export interface Env {
     RUNNER_PROOF: DurableObjectNamespace<RunnerProof>;
+    COORDINATOR: DurableObjectNamespace<Coordinator>;
+    CF_VERSION_METADATA: WorkerVersionMetadata;
+    RESET_OWNER?: string;
     WEBHOOK_SECRET?: string;
     STATUS_TOKEN?: string;
     EXPECTED_JOB_ID?: string;

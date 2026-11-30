@@ -1,0 +1,97 @@
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+import type { Miniflare } from 'miniflare';
+import { toJSON } from 'seroval';
+import { bundle, claim, coordinator, password, start } from './runtime';
+
+const functions: Record<string, string> = {};
+let script: string;
+let runtime: Miniflare;
+let origin: URL;
+let cookie: string;
+
+function deploy(options: Record<string, unknown> = {}) {
+    return start(script, {
+        ...options,
+        bindings: { CF_VERSION_METADATA: { id: 'first' } },
+        durableObjects: {
+            COORDINATOR: { className: 'Coordinator', useSQLite: true },
+            RUNNER_PROOF: { className: 'RunnerProof', useSQLite: true },
+        },
+    });
+}
+
+beforeAll(async () => {
+    const build = Bun.spawn(['bun', 'run', '--bun', 'vite', 'build'], { stdout: 'ignore', stderr: 'ignore' });
+    expect(await build.exited).toBe(0);
+    for await (const file of new Bun.Glob('dist/server/assets/worker-entry-*.js').scan()) {
+        for (const [, id, name] of (await Bun.file(file).text()).matchAll(/"([0-9a-f]{64})": \{\s+functionName: "(\w+)_createServerFn_handler"/g)) {
+            functions[name] = id;
+        }
+    }
+    script = await bundle('dist/server/index.js');
+    runtime = deploy();
+    origin = await runtime.ready;
+    cookie = `__Host-runner_session=${(await claim(runtime)).token}`;
+}, 60_000);
+afterAll(() => runtime.dispose());
+
+function call(name: string, method: 'GET' | 'POST', headers: Record<string, string>, data?: unknown, base = origin) {
+    return fetch(new URL(`/_serverFn/${functions[name]}`, base), {
+        method,
+        redirect: 'manual',
+        headers: { 'x-tsr-serverFn': 'true', Origin: base.origin, ...(data ? { 'Content-Type': 'application/json' } : {}), ...headers },
+        body: data ? JSON.stringify(toJSON({ data })) : undefined,
+    });
+}
+
+test('claiming through the server function sets a host-only session cookie', async () => {
+    const fresh = deploy();
+    const base = await fresh.ready;
+    const { code } = await (await coordinator(fresh)).issueSetupCode();
+    const response = await call('claimInstallation', 'POST', {}, { code, password, confirmation: password }, base);
+    expect(response.status).toBe(200);
+    const session = response.headers.get('Set-Cookie')!;
+    expect(session).toMatch(/^__Host-runner_session=[0-9a-f]{64}; Max-Age=604800; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
+    const dashboard = await fetch(new URL('/', base), { redirect: 'manual', headers: { Cookie: session.split(';')[0] } });
+    expect(dashboard.status).toBe(200);
+    await fresh.dispose();
+});
+
+test('a requested setup code is logged and leaves earlier codes usable', async () => {
+    const logged = Promise.withResolvers<string>();
+    const fresh = deploy({
+        handleStructuredLogs: ({ message }: { message: string }) => {
+            const code = message.match(/Setup code: (\S+)/)?.[1];
+            if (code) logged.resolve(code);
+        },
+    });
+    const base = await fresh.ready;
+    const owner = await coordinator(fresh);
+    const { code: earlier } = await owner.issueSetupCode();
+    expect((await call('requestSetupCode', 'POST', {}, undefined, base)).status).toBe(200);
+    expect(await logged.promise).not.toBe(earlier);
+    expect(await owner.claim(earlier!, password, 'owner')).toHaveProperty('token');
+    await fresh.dispose();
+});
+
+test('signed-out pages and server functions are sent to sign-in', async () => {
+    for (const path of ['/', '/setup', '/deploy']) {
+        const response = await fetch(new URL(path, origin), { redirect: 'manual', headers: { Cookie: '__Host-runner_session=forged' } });
+        expect([path, response.status, response.headers.get('Location')]).toEqual([path, 307, '/sign-in']);
+    }
+    expect(await (await call('verifyOwner', 'GET', {})).text()).toContain('/sign-in');
+    const read = await (await call('getSnapshot', 'GET', {})).text();
+    expect(read).toContain('/sign-in');
+    expect(read).not.toContain('acme-labs');
+    expect(await (await call('getSnapshot', 'GET', { Cookie: cookie })).text()).toContain('acme-labs');
+    expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(200);
+});
+
+test('a mutation from a foreign origin is refused and changes nothing', async () => {
+    expect((await call('signOut', 'POST', { Cookie: cookie, Origin: 'https://attacker.example' })).status).toBe(403);
+    expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(200);
+    const signedOut = await call('signOut', 'POST', { Cookie: cookie });
+    expect(signedOut.status).toBe(200);
+    expect(signedOut.headers.get('Set-Cookie')).toContain('__Host-runner_session=;');
+    expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(307);
+});

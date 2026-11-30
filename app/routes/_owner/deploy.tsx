@@ -5,7 +5,7 @@ import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 
-export const Route = createFileRoute('/deploy')({ component: Deploy });
+export const Route = createFileRoute('/_owner/deploy')({ component: Deploy });
 
 const deployUrl = 'https://deploy.workers.cloudflare.com/?url=https://github.com/DefectiveCode/cloudflare-actions-runner';
 
@@ -47,7 +47,7 @@ function Checklist({ items }: { items: string[] }): ReactNode {
 
 function Deploy(): ReactNode {
     return (
-        <Shell signedIn={false}>
+        <Shell>
             <div className="pb-1">
                 <h1 className="text-4xl font-semibold tracking-tight">Before you deploy</h1>
                 <p className="text-muted-foreground mt-2 text-sm">Run GitHub Actions jobs in your own Cloudflare account.</p>

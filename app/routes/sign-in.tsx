@@ -1,33 +1,46 @@
-import type { FormEvent, ReactNode } from 'react';
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useServerFn } from '@tanstack/react-start';
 import { Brand, FooterLogo, MockPill } from '~/components/app/shell';
 import { ClaimInstallation } from '~/components/dashboard/claim-installation';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
+import { getGate, signIn } from '~/lib/auth';
 import { snapshotQuery } from '~/lib/snapshot';
 
 export const Route = createFileRoute('/sign-in')({
-    loader: async ({ context }) => {
-        await context.queryClient.ensureQueryData(snapshotQuery());
-    },
+    loader: () => getGate(),
     component: SignInGate,
 });
 
 function SignInGate(): ReactNode {
-    const { data } = useSuspenseQuery(snapshotQuery());
-    return data.onboarding.claimed ? <SignIn /> : <ClaimInstallation onboarding={data.onboarding} />;
+    return Route.useLoaderData().claimed ? <SignIn /> : <ClaimInstallation />;
 }
 
 function SignIn(): ReactNode {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
-    async function submit(event: FormEvent): Promise<void> {
-        event.preventDefault();
+    const submitPassword = useServerFn(signIn);
+    const [failure, setFailure] = useState<string>();
+    const [pending, setPending] = useState(false);
+
+    async function enter(): Promise<void> {
+        queryClient.clear();
         const { onboarding } = await queryClient.fetchQuery(snapshotQuery());
         await navigate({ to: onboarding.firstJob === 'succeeded' ? '/' : '/setup' });
+    }
+
+    function submit(event: FormEvent<HTMLFormElement>): void {
+        event.preventDefault();
+        setFailure(undefined);
+        setPending(true);
+        void submitPassword({ data: { password: String(new FormData(event.currentTarget).get('password')) } }).then(enter, (error: Error) => {
+            setFailure(error.message);
+            setPending(false);
+        });
     }
     return (
         <main className="bg-night flex flex-1 flex-col items-center justify-center gap-6 px-4 py-10 text-white">
@@ -42,9 +55,14 @@ function SignIn(): ReactNode {
                     <form onSubmit={submit} className="space-y-4">
                         <div className="space-y-1.5">
                             <Label htmlFor="password">Password</Label>
-                            <Input id="password" type="password" autoComplete="current-password" required className="h-11" />
+                            <Input id="password" name="password" type="password" autoComplete="current-password" required className="h-11" />
                         </div>
-                        <Button type="submit" variant="brand" className="min-h-11 w-full">
+                        {failure && (
+                            <p role="alert" className="text-destructive text-sm">
+                                {failure}
+                            </p>
+                        )}
+                        <Button type="submit" variant="brand" disabled={pending} className="min-h-11 w-full">
                             Sign in
                         </Button>
                         <p className="text-muted-foreground text-xs">
