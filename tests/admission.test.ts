@@ -25,9 +25,10 @@ async function installation(name: string) {
     const query = async (sql: string) => (await storage(runtime, 'AdmissionCoordinator', name)).exec(sql);
     const launches = () => query('SELECT * FROM launches ORDER BY rowid');
     const stop = (launch: unknown) => query(`UPDATE launches SET stopped_at = 1 WHERE name = '${launch}'`);
-    const starts = async (launch: unknown) =>
-        ((await runtime.getDurableObjectNamespace('RUNNER')).getByName(String(launch)) as unknown as TestContainer).starts();
-    return { stub, send, query, launches, stop, starts };
+    const namespace = await runtime.getDurableObjectNamespace('RUNNER');
+    const container = (launch: unknown) => namespace.getByName(String(launch)) as unknown as TestContainer;
+    const starts = (launch: unknown) => container(launch).starts();
+    return { stub, send, query, launches, stop, starts, container };
 }
 
 const running = (runnerId: unknown) => ({ status: 'in_progress', started_at: '2026-11-30T03:57:47Z', runner_id: runnerId });
@@ -60,7 +61,7 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
 
     await send(1, {}, repository, 'delivery-0');
     await send(1);
-    await stub.recordRun('run', repository.id, { id: 42, run_attempt: 1, pull_requests: [] } as never);
+    await stub.recordRun('run', repository, { id: 42, run_attempt: 1, pull_requests: [] } as never);
     expect(await launches()).toHaveLength(2);
 
     await send(2, running(first[0].runner_id));
@@ -99,8 +100,8 @@ test('assigned runners stop covering the queue, per repository', async () => {
     ]);
 });
 
-test('a failed JIT request keeps its slot and is never launched twice', async () => {
-    const { stub, send, launches, starts } = await installation('jit');
+test('a failed JIT request or container start keeps its slot and is never launched twice', async () => {
+    const { stub, send, launches, starts, container } = await installation('jit');
     await stub.failJit(1);
     await send(1);
     const [failed] = await launches();
@@ -111,9 +112,20 @@ test('a failed JIT request keeps its slot and is never launched twice', async ()
     await send(1, {}, repository, 'delivery-0');
     expect(await launches()).toEqual([failed]);
     expect(await stub.requests()).toHaveLength(1);
+
+    await stub.issueJit('test-start-failure');
+    await send(2);
+    const rejected = (await launches())[1];
+    expect(rejected).toMatchObject({ runner_id: 2, stopped_at: null, stop_reason: null });
+    await send(2);
+    expect(await launches()).toEqual([failed, rejected]);
+    expect(await starts(rejected.name)).toHaveLength(1);
+
+    await Promise.all([container('twice').start('jit', 60_000), container('twice').start('jit', 60_000)]);
+    expect(await starts('twice')).toHaveLength(1);
 });
 
-test('lowering the limit drains without stopping runners and blocks new ones', async () => {
+test('lowering the limit drains without stopping runners, and raising it or backfilling admits waiting jobs', async () => {
     const { stub, send, launches, stop } = await installation('drain');
     for (let id = 1; id <= 4; id++) await send(id);
     const before = await launches();
@@ -129,4 +141,15 @@ test('lowering the limit drains without stopping runners and blocks new ones', a
     await stop(before[1].name);
     await send(1);
     expect(await launches()).toHaveLength(3);
+
+    const renamed = { ...repository, full_name: 'DefectiveCode/renamed' };
+    await stub.recordRun('renamed', renamed, { id: 42, run_attempt: 1, pull_requests: [] } as never);
+    await stub.saveSettings({ concurrent: 2, unclaimed: 5, lifetime: 60, retries: 3 });
+    expect(await launches()).toHaveLength(4);
+    expect((await stub.requests()).at(-1)!.repo).toBe('renamed');
+
+    await stub.saveSettings({ concurrent: 3, unclaimed: 5, lifetime: 60, retries: 3 });
+    for (const row of await launches()) await stop(row.name);
+    await stub.backfill([{ repository: renamed, jobs: [] }]);
+    expect((await launches()).filter((row) => row.stopped_at === null)).toHaveLength(3);
 });

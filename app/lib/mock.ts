@@ -1,11 +1,12 @@
+import { runnerLabel, runnerProfile } from './cloudflare';
+import { releaseLimits } from './limits';
 import type { Launch, ProblemReason, Run, Snapshot } from './activity';
 import type { Onboarding } from './onboarding';
 import type { Job } from './proof';
 
 const snapshotAt = '2026-11-30T12:25:04.000Z';
 const organization = 'acme-labs';
-const profile = '2cpu-linux-x64';
-const limits = { concurrent: 4, unclaimed: 5, lifetime: 60, retries: 3 };
+const limits = releaseLimits;
 
 const workloads = [
     { repo: 'api', name: 'Test suite', workflow: 'CI', file: 'ci.yml', command: 'bun test', seconds: 340 },
@@ -91,8 +92,8 @@ export function mockSnapshot(onboarding: Onboarding): Snapshot {
             completedAt: null,
             runnerName: null,
             runnerId: null,
-            profile,
-            label: `cloudflare=${runId}/runner=${profile}`,
+            profile: runnerProfile,
+            label: runnerLabel(runId),
             headSha: Array.from({ length: 5 }, () => next(2147483647).toString(16).padStart(8, '0')).join(''),
             workflowName: workload.workflow,
             workflowPath: `.github/workflows/${workload.file}`,
@@ -126,7 +127,7 @@ export function mockSnapshot(onboarding: Onboarding): Snapshot {
             id: `launch-${launches.length + 1}`,
             jobId: job.id,
             runnerName: `cf-${job.runId}-${next(65536).toString(16).padStart(4, '0')}`,
-            profile,
+            profile: runnerProfile,
             launchedAt: at(launchedAt),
             claimedAt: null,
             stoppedAt: null,

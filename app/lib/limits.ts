@@ -25,7 +25,8 @@ const retries = {
 
 export const limitFields = [concurrent, unclaimed, lifetime, retries];
 
-const bounded = ({ min, max }: { min: number; max: number }) => z.coerce.number().int().min(min).max(max);
+const bounded = ({ min, max }: { min: number; max: number }) =>
+    z.union([z.number(), z.string().trim().min(1).transform(Number)]).pipe(z.number().int().min(min).max(max));
 
 export const limitsSchema = z
     .object({ concurrent: bounded(concurrent), unclaimed: bounded(unclaimed), lifetime: bounded(lifetime), retries: bounded(retries) })

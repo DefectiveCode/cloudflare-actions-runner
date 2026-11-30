@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CopyButton } from '~/components/app/copy-button';
 import { Help } from '~/components/dashboard/job-field';
@@ -8,13 +7,14 @@ import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { costHelp, listRate, money } from '~/lib/activity';
 import { duration } from '~/lib/jobs';
+import { runnerLabel } from '~/lib/cloudflare';
 import { mockTestRun } from '~/lib/mock';
-import { limitsQuery } from '~/lib/settings';
 import { cn } from '~/lib/utils';
 import type { Installation } from '~/lib/activity';
+import type { Limits } from '~/lib/limits';
 import type { Onboarding } from '~/lib/onboarding';
 
-const line = 'runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64';
+const line = `runs-on: ${runnerLabel('${{ github.run_id }}')}`;
 
 const permissions = [
     ['Administration', 'Write', 'Registers a one-time runner for the repository that has a waiting job.'],
@@ -147,8 +147,7 @@ export function RepositoriesStep({
     );
 }
 
-export function LimitsStep({ onSaved }: { onSaved: () => void }): ReactNode {
-    const { data: limits } = useSuspenseQuery(limitsQuery());
+export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () => void }): ReactNode {
     return (
         <>
             <p className="text-sm">These cap what can run, and for how long, on your Cloudflare bill. You can change them later.</p>

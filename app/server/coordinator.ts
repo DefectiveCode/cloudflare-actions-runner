@@ -1,7 +1,8 @@
 import type { EmitterWebhookEvent } from '@octokit/webhooks';
 import { DurableObject } from 'cloudflare:workers';
 import { timingSafeEqual } from 'node:crypto';
-import { releaseLimits, type Limits } from '../lib/limits';
+import { runnerLabel, runnerProfile } from '../lib/cloudflare';
+import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { disconnected, type GitHubClient } from './github';
 import type { Env } from './runner';
 
@@ -12,7 +13,6 @@ const codeLifetimeMs = 24 * 60 * 60 * 1000;
 const attemptWindowMs = 15 * 60 * 1000;
 const attemptLimit = 5;
 const iterations = 100_000;
-const profile = '2cpu-linux-x64';
 const encoder = new TextEncoder();
 const deliveryRetentionMs = 7 * 24 * 60 * 60 * 1000;
 
@@ -40,8 +40,6 @@ export type WorkflowRun = Pick<RunPayload, 'id' | 'run_attempt' | 'head_branch' 
 export type QueuedJobs = { repository: Repository; jobs: WorkflowJob[] };
 
 export const installation = (env: Env) => env.COORDINATOR.getByName('installation');
-
-const runnerLabel = (runId: number) => `cloudflare=${runId}/runner=${profile}`;
 
 export const hasRunnerLabel = ({ labels, run_id }: { labels: string[]; run_id: number }) => labels.length === 1 && labels[0] === runnerLabel(run_id);
 
@@ -79,8 +77,6 @@ export class Coordinator extends DurableObject<Env> {
                 runner_id INTEGER, launch_failures INTEGER NOT NULL DEFAULT 0, gave_up_at INTEGER,
                 PRIMARY KEY (repo_id, job_id, attempt));
             CREATE TABLE IF NOT EXISTS repositories (repo_id INTEGER PRIMARY KEY, full_name TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), concurrent INTEGER NOT NULL, unclaimed INTEGER NOT NULL,
-                lifetime INTEGER NOT NULL, retries INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS launches (name TEXT PRIMARY KEY NOT NULL, repo_id INTEGER NOT NULL, label TEXT NOT NULL, runner_id INTEGER,
                 profile TEXT NOT NULL, launched_at INTEGER NOT NULL, pickup_by INTEGER NOT NULL, stop_by INTEGER NOT NULL,
                 claimed_at INTEGER, stop_requested_at INTEGER, stopped_at INTEGER, stop_reason TEXT, cleanup TEXT,
@@ -109,8 +105,11 @@ export class Coordinator extends DurableObject<Env> {
         await this.reconcile();
     }
 
-    async recordRun(delivery: string, repositoryId: number, run: WorkflowRun) {
-        this.once(delivery, () => this.upsertRun(repositoryId, run));
+    async recordRun(delivery: string, repository: Repository, run: WorkflowRun) {
+        this.once(delivery, () => {
+            this.upsertRepository(repository);
+            this.upsertRun(repository.id, run);
+        });
         await this.reconcile();
     }
 
@@ -118,22 +117,15 @@ export class Coordinator extends DurableObject<Env> {
         return this.currentSettings();
     }
 
-    async saveSettings({ concurrent, unclaimed, lifetime, retries }: Limits) {
-        this.ctx.storage.sql.exec(
-            `INSERT INTO settings (id, concurrent, unclaimed, lifetime, retries) VALUES (1, ?, ?, ?, ?)
-            ON CONFLICT (id) DO UPDATE SET concurrent = excluded.concurrent, unclaimed = excluded.unclaimed, lifetime = excluded.lifetime,
-                retries = excluded.retries`,
-            concurrent,
-            unclaimed,
-            lifetime,
-            retries
-        );
+    async saveSettings(limits: Limits) {
+        this.ctx.storage.kv.put('settings', limitsSchema.parse(limits));
+        await this.reconcile();
     }
 
     async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {
         for (const { repository, jobs } of await listQueued()) {
+            this.upsertRepository(repository);
             for (const job of jobs.filter(hasRunnerLabel)) {
-                this.upsertRepository(repository);
                 this.insertJob(
                     repository.id,
                     job,
@@ -141,6 +133,7 @@ export class Coordinator extends DurableObject<Env> {
                 );
             }
         }
+        await this.reconcile();
     }
 
     async issueSetupCode() {
@@ -241,7 +234,7 @@ export class Coordinator extends DurableObject<Env> {
                     name,
                     repo_id,
                     label,
-                    profile,
+                    runnerProfile,
                     now,
                     now + unclaimed * 60_000,
                     now + lifetimeMs
@@ -269,7 +262,7 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected currentSettings(): Limits {
-        return this.ctx.storage.sql.exec<Limits>('SELECT concurrent, unclaimed, lifetime, retries FROM settings').toArray()[0] ?? releaseLimits;
+        return this.ctx.storage.kv.get<Limits>('settings') ?? releaseLimits;
     }
 
     protected upsertRepository({ id, full_name }: Repository) {

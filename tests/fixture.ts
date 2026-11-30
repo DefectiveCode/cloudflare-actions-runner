@@ -12,9 +12,10 @@ export class TestCoordinator extends Coordinator {
     }
 }
 
-export class AdmissionCoordinator extends Coordinator {
+export class AdmissionCoordinator extends TestCoordinator {
     protected requested: JitRequest[] = [];
     protected failures = 0;
+    protected jitConfig?: string;
 
     protected github: GitHubClient = {
         jitConfig: async (request) => {
@@ -24,7 +25,7 @@ export class AdmissionCoordinator extends Coordinator {
                 throw new Error('JIT refused');
             }
             const runnerId = this.requested.filter(({ repo }) => repo === request.repo).length;
-            return { runnerId, encodedJitConfig: `jit-${request.name}` };
+            return { runnerId, encodedJitConfig: this.jitConfig ?? `jit-${request.name}` };
         },
     };
 
@@ -32,24 +33,57 @@ export class AdmissionCoordinator extends Coordinator {
         this.failures = count;
     }
 
+    async issueJit(config: string) {
+        this.jitConfig = config;
+    }
+
     async requests() {
         return this.requested;
     }
 }
 
+function fakeContainer(ctx: DurableObjectState) {
+    const starts: ContainerStartupOptions[] = [];
+    const exit = Promise.withResolvers<void>();
+    let jitConfig: unknown;
+    const container = {
+        running: false,
+        start: (options: ContainerStartupOptions) => {
+            starts.push(options);
+            jitConfig = options.env?.ACTIONS_RUNNER_INPUT_JITCONFIG;
+            if (!ctx.storage.kv.get('launch')) throw new Error('Started before recording the launch');
+            if (jitConfig === 'test-start-failure') throw new Error('Sensitive start error fixture');
+            container.running = true;
+        },
+        setInactivityTimeout: async () => {},
+        monitor: () => {
+            if (jitConfig === 'test-exit') {
+                container.running = false;
+                exit.resolve();
+            }
+            if (jitConfig === 'test-monitor-error') {
+                container.running = false;
+                exit.reject(new Error('Sensitive monitor error fixture'));
+            }
+            return exit.promise;
+        },
+        inspect: async () => (container.running ? { image: 'test-image', labels: { internal: 'test-only' } } : null),
+        destroy: async () => {
+            container.running = false;
+            exit.resolve();
+        },
+    };
+    Object.defineProperty(ctx, 'container', { value: container });
+    return starts;
+}
+
 export class TestContainer extends RunnerContainer {
-    protected started: ContainerStartupOptions[] = [];
+    protected started: ContainerStartupOptions[];
 
     constructor(ctx: DurableObjectState, env: Env) {
-        const container = {
-            running: false,
-            start: (options: ContainerStartupOptions) => {
-                this.started.push(options);
-            },
-            setInactivityTimeout: async () => {},
-        };
-        Object.defineProperty(ctx, 'container', { value: container });
+        const started = fakeContainer(ctx);
         super(ctx, env);
+        this.started = started;
     }
 
     async starts() {
@@ -58,38 +92,12 @@ export class TestContainer extends RunnerContainer {
 }
 
 export class TestRunner extends RunnerProof {
-    protected starts: ContainerStartupOptions[] = [];
+    protected starts: ContainerStartupOptions[];
 
     constructor(ctx: DurableObjectState, env: Env) {
-        const exit = Promise.withResolvers<void>();
-        const container = {
-            running: false,
-            start: (options: ContainerStartupOptions) => {
-                this.starts.push(options);
-                if (!ctx.storage.kv.get('launch')) throw new Error('Started before recording the launch');
-                if (env.JIT_CONFIG === 'test-start-failure') throw new Error('Sensitive start error fixture');
-                container.running = true;
-            },
-            setInactivityTimeout: async () => {},
-            monitor: () => {
-                if (env.JIT_CONFIG === 'test-exit') {
-                    container.running = false;
-                    exit.resolve();
-                }
-                if (env.JIT_CONFIG === 'test-monitor-error') {
-                    container.running = false;
-                    exit.reject(new Error('Sensitive monitor error fixture'));
-                }
-                return exit.promise;
-            },
-            inspect: async () => (container.running ? { image: 'test-image', labels: { internal: 'test-only' } } : null),
-            destroy: async () => {
-                container.running = false;
-                exit.resolve();
-            },
-        };
-        Object.defineProperty(ctx, 'container', { value: container });
+        const starts = fakeContainer(ctx);
         super(ctx, env);
+        this.starts = starts;
     }
 
     async evidence() {

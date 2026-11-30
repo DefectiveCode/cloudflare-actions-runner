@@ -5,7 +5,7 @@ import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
 import { Separator } from '~/components/ui/separator';
 import { limitFields, limitsSchema, type Limits } from '~/lib/limits';
-import { limitsQuery, saveLimits } from '~/lib/settings';
+import { saveLimits, snapshotQuery } from '~/lib/snapshot';
 
 export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSaved: () => void; children: ReactNode }): ReactNode {
     const queryClient = useQueryClient();
@@ -13,7 +13,7 @@ export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSa
     const mutation = useMutation({
         mutationFn: (data: Limits) => submitLimits({ data }),
         onSuccess: async () => {
-            await queryClient.invalidateQueries({ queryKey: limitsQuery().queryKey });
+            await queryClient.invalidateQueries({ queryKey: snapshotQuery().queryKey });
             onSaved();
         },
     });

@@ -103,16 +103,27 @@ test('the owner saves limits within range and the concurrent maximum matches the
         { retries: -1 },
         { retries: 11 },
         { unclaimed: 11, lifetime: 10 },
+        { retries: null },
+        { retries: '' },
+        { retries: ' ' },
     ]) {
         const response = await call('saveLimits', 'POST', { Cookie: cookie }, { ...releaseLimits, ...invalid });
-        expect([invalid, /too_small|too_big|must not exceed/.test(await response.text())]).toEqual([invalid, true]);
+        expect([invalid, /too_small|too_big|invalid_union|must not exceed/.test(await response.text())]).toEqual([invalid, true]);
     }
+    const rpc = (await coordinator(runtime)).saveSettings({ ...releaseLimits, retries: null as never });
+    expect(
+        await rpc.then(
+            () => 'saved',
+            () => 'refused'
+        )
+    ).toBe('refused');
     expect(await stored()).toEqual(releaseLimits);
 
     const saved = { concurrent: 8, unclaimed: 10, lifetime: 10, retries: 0 };
     expect((await call('saveLimits', 'POST', { Cookie: cookie }, saved)).status).toBe(200);
     expect(await stored()).toEqual(saved);
-    expect(await (await call('getLimits', 'GET', { Cookie: cookie })).text()).toContain('retries');
+    const dashboard = await (await fetch(new URL('/', origin), { headers: { Cookie: cookie } })).text();
+    expect(dashboard).toMatch(/limit (<!-- -->)?8\b/);
 });
 
 test('a mutation from a foreign origin is refused and changes nothing', async () => {
