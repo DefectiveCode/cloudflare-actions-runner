@@ -1,0 +1,36 @@
+name: Cloudflare runner proof
+
+on:
+  push:
+    branches: [feat/runner-live-proof]
+    paths:
+      - .github/workflows/runner-proof.yml
+      - src/**
+      - container/**
+      - wrangler.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    name: Cloudflare runner proof
+    if: github.ref == 'refs/heads/feat/runner-live-proof'
+    runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify runner and checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_OS/$RUNNER_ARCH" = "Linux/X64"
+          test "$(uname -sm)" = "Linux x86_64"
+          test "$(id -u)" -ne 0
+          commit=$(git rev-parse --verify HEAD)
+          test "$commit" = "$GITHUB_SHA"
+          grep -Fxq '# Cloudflare Actions Runner' docs/en.md
+          printf 'Runner: %s\n\nCommit: %s\n' "$RUNNER_NAME" "$commit" | tee -a "$GITHUB_STEP_SUMMARY"

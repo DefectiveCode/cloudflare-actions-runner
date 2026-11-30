@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "actions-runner-proof",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-27",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "containers": [
+    {
+      "class_name": "RunnerProof",
+      "scheduling_policy": "default",
+      "image": "./container/Dockerfile",
+      "instance_type": "standard-3",
+      "max_instances": 1
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "RUNNER_PROOF", "class_name": "RunnerProof" }]
+  },
+  "exports": {
+    "RunnerProof": { "type": "durable-object", "storage": "sqlite" }
+  }
+}
