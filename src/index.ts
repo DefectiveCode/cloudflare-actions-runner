@@ -23,6 +23,7 @@ export class RunnerProof extends DurableObject<Env> {
         super(ctx, env);
         const container = ctx.container;
         if (container?.running) {
+            ctx.waitUntil(this.observeExit(container));
             void ctx.blockConcurrencyWhile(() => container.setInactivityTimeout(lifetimeMs));
         }
     }
@@ -44,18 +45,53 @@ export class RunnerProof extends DurableObject<Env> {
         if (Date.now() >= deadline) return;
 
         const container = this.ctx.container!;
-        container.start({ env: { JIT_CONFIG: this.env.JIT_CONFIG }, enableInternet: true });
+        try {
+            container.start({ env: { ACTIONS_RUNNER_INPUT_JITCONFIG: this.env.JIT_CONFIG }, enableInternet: true });
+        } catch {
+            storage.kv.put('lifecycle', 'start-error');
+            await storage.sync();
+            throw new Error('Runner container start rejected');
+        }
+        storage.kv.put('lifecycle', 'start-accepted');
+        this.ctx.waitUntil(this.observeExit(container));
         await container.setInactivityTimeout(lifetimeMs);
     }
 
+    protected async observeExit(container: Container) {
+        let outcome: string;
+        try {
+            await container.monitor();
+            outcome = 'exit-observed';
+        } catch {
+            outcome = 'monitor-error';
+        }
+        const kv = this.ctx.storage.kv;
+        const lifecycle = kv.get<string>('lifecycle');
+        if (lifecycle !== 'alarm-stopping' && lifecycle !== 'alarm-destroyed') kv.put('lifecycle', outcome);
+    }
+
     async status() {
-        const launch = await this.ctx.storage.get<Launch>('launch');
         const info = await this.ctx.container!.inspect();
-        return { jobId: launch?.jobId ?? null, startedAt: launch?.startedAt ?? null, state: info === null ? 'stopped' : 'running' };
+        const kv = this.ctx.storage.kv;
+        const launch = kv.get<Launch>('launch');
+        const expected = this.env.EXPECTED_JOB_ID;
+        return {
+            stagedJobId: this.env.JIT_CONFIG && expected && /^[1-9]\d{0,19}$/.test(expected) ? expected : null,
+            jobId: launch?.jobId ?? null,
+            startedAt: launch?.startedAt ?? null,
+            state: info === null ? 'stopped' : 'running',
+            lifecycle: kv.get<string>('lifecycle') ?? (launch ? 'claimed' : null),
+        };
     }
 
     async alarm() {
-        await this.ctx.container!.destroy();
+        const container = this.ctx.container!;
+        const storage = this.ctx.storage;
+        if (!container.running && storage.kv.get('lifecycle') !== 'alarm-stopping') return;
+        storage.kv.put('lifecycle', 'alarm-stopping');
+        await storage.sync();
+        await container.destroy();
+        storage.kv.put('lifecycle', 'alarm-destroyed');
     }
 }
 

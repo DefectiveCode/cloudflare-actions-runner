@@ -3,7 +3,11 @@ name: Cloudflare runner proof
 on:
   push:
     branches: [feat/runner-live-proof]
-    paths: [.github/workflows/runner-proof.yml]
+    paths:
+      - .github/workflows/runner-proof.yml
+      - src/**
+      - container/**
+      - wrangler.json
   workflow_dispatch:
 
 permissions:

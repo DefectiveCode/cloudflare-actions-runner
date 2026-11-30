@@ -14,28 +14,32 @@ const job = {
     labels: ['cloudflare=42/runner=2cpu-linux-x64'],
 };
 const queued = { action: 'queued', repository: { full_name: 'DefectiveCode/cloudflare-actions-runner', private: true }, workflow_job: job };
+const unclaimed = { stagedJobId: '24', jobId: null, startedAt: null, state: 'stopped', lifecycle: null };
 let script: string;
-let runtime: Miniflare;
+let runtime: Miniflare | undefined;
 let origin: URL;
 
 beforeAll(async () => {
     const build = await Bun.build({ entrypoints: ['tests/fixture.ts'], external: ['cloudflare:workers'] });
     script = await build.outputs[0].text();
 });
-afterEach(async () => runtime.dispose());
+afterEach(async () => {
+    await runtime?.dispose();
+    runtime = undefined;
+});
 
 async function setup(overrides: Partial<typeof bindings> = {}) {
     const durableObject = { className: 'TestRunner', useSQLite: true };
-    runtime = new Miniflare(
-        convertV4MiniflareOptions({
-            modules: true,
-            script,
-            cf: false,
-            compatibilityDate: config.compatibility_date,
-            bindings: { ...bindings, ...overrides },
-            durableObjects: { RUNNER_PROOF: durableObject, TEST_RUNNER: durableObject },
-        })
-    );
+    const options = convertV4MiniflareOptions({
+        modules: true,
+        script,
+        cf: false,
+        compatibilityDate: config.compatibility_date,
+        bindings: { ...bindings, ...overrides },
+        durableObjects: { RUNNER_PROOF: durableObject, TEST_RUNNER: durableObject },
+    });
+    await runtime?.dispose();
+    runtime = new Miniflare(options);
     origin = await runtime.ready;
 }
 
@@ -58,12 +62,18 @@ function status(token = bindings.STATUS_TOKEN) {
     return fetch(new URL('/status', origin), { headers: { Authorization: `Bearer ${token}` } });
 }
 
-test('validates the raw delivery bytes and the SHA-256 signature prefix', async () => {
+test('validates raw signatures and requires an independent status token', async () => {
     await setup();
     expect((await deliver(queued, { signedBody: JSON.stringify(queued) })).status).toBe(401);
     expect((await deliver(queued, { signature: 'sha1=invalid' })).status).toBe(401);
     expect((await deliver(queued, { signature: '' })).status).toBe(401);
-    expect(await (await status()).json()).toEqual({ jobId: null, startedAt: null, state: 'stopped' });
+    expect(await (await status()).json()).toEqual(unclaimed);
+    expect((await status(bindings.WEBHOOK_SECRET)).status).toBe(401);
+    expect((await status('test-statuZ')).status).toBe(401);
+    await setup({ WEBHOOK_SECRET: '', STATUS_TOKEN: '' });
+    expect((await deliver()).status).toBe(401);
+    expect((await status('undefined')).status).toBe(401);
+    expect((await status('')).status).toBe(401);
 });
 
 test('ignores other deliveries, repositories, branches, jobs and label sets', async () => {
@@ -85,45 +95,59 @@ test('ignores other deliveries, repositories, branches, jobs and label sets', as
     ]) {
         expect((await deliver(payload)).status).toBe(204);
     }
-    expect(await (await status()).json()).toEqual({ jobId: null, startedAt: null, state: 'stopped' });
+    expect(await (await status()).json()).toEqual(unclaimed);
 });
 
-test.each(['JIT_CONFIG', 'EXPECTED_JOB_ID'])('waits when %s is not staged', async (key) => {
-    await setup({ [key]: '' });
-    expect((await deliver()).status).toBe(204);
-    expect(await (await status()).json()).toEqual({ jobId: null, startedAt: null, state: 'stopped' });
-});
-
-test('uses independent, fail-closed secrets for status and webhook', async () => {
-    await setup({ WEBHOOK_SECRET: '', STATUS_TOKEN: '' });
-    expect((await deliver()).status).toBe(401);
-    expect((await status('undefined')).status).toBe(401);
-    expect((await status('')).status).toBe(401);
+test('exposes the staged numeric ID only when the object has both bindings', async () => {
+    for (const partial of [{ JIT_CONFIG: '' }, { EXPECTED_JOB_ID: '' }, { EXPECTED_JOB_ID: bindings.JIT_CONFIG }]) {
+        await setup(partial);
+        expect((await deliver()).status).toBe(204);
+        expect(await (await status()).json()).toEqual({ ...unclaimed, stagedJobId: null });
+    }
+    await setup();
+    expect(await (await status()).json()).toEqual(unclaimed);
 });
 
 test('concurrent redelivery starts once; status and alarm never restart it', async () => {
     await setup();
-    expect((await status(bindings.WEBHOOK_SECRET)).status).toBe(401);
-    expect((await status('test-statuZ')).status).toBe(401);
     const responses = await Promise.all([deliver(), deliver()]);
     expect(responses.map((res) => res.status)).toEqual([204, 204]);
     const result = (await (await status()).json()) as Awaited<ReturnType<RunnerProof['status']>>;
-    expect(result).toEqual({ jobId: '24', startedAt: expect.any(Number), state: 'running' });
+    expect(result).toEqual({ stagedJobId: '24', jobId: '24', startedAt: expect.any(Number), state: 'running', lifecycle: 'start-accepted' });
     const evidence = () => fetch(new URL('/test/evidence', origin)).then((res) => res.json());
     const recorded = {
-        starts: [{ env: { JIT_CONFIG: bindings.JIT_CONFIG }, enableInternet: true }],
+        starts: [{ env: { ACTIONS_RUNNER_INPUT_JITCONFIG: bindings.JIT_CONFIG }, enableInternet: true }],
         deadline: result.startedAt! + 600_000,
     };
     expect(await evidence()).toEqual(recorded);
     expect((await fetch(new URL('/test/expire', origin))).status).toBe(204);
     expect((await deliver()).status).toBe(204);
-    expect(await (await status()).json()).toEqual({ ...result, state: 'stopped' });
+    expect(await (await status()).json()).toEqual({ ...result, state: 'stopped', lifecycle: 'alarm-destroyed' });
     expect(await evidence()).toEqual(recorded);
 });
 
 test('startup failure consumes the attempt', async () => {
     await setup({ JIT_CONFIG: 'test-start-failure' });
-    expect((await deliver()).status).toBe(500);
+    const failure = await deliver();
+    expect(failure.status).toBe(500);
+    expect(await failure.text()).not.toContain('Sensitive start error fixture');
     expect((await deliver()).status).toBe(204);
-    expect(await (await status()).json()).toEqual({ jobId: '24', startedAt: expect.any(Number), state: 'stopped' });
+    expect((await fetch(new URL('/test/expire', origin))).status).toBe(204);
+    expect(await (await status()).json()).toEqual({
+        stagedJobId: '24',
+        jobId: '24',
+        startedAt: expect.any(Number),
+        state: 'stopped',
+        lifecycle: 'start-error',
+    });
+});
+
+test.each([
+    ['test-exit', 'exit-observed'],
+    ['test-monitor-error', 'monitor-error'],
+])('records %s separately from an alarm without exposing monitor details', async (jit, lifecycle) => {
+    await setup({ JIT_CONFIG: jit });
+    expect((await deliver()).status).toBe(204);
+    expect((await fetch(new URL('/test/expire', origin))).status).toBe(204);
+    expect(await (await status()).json()).toEqual({ stagedJobId: '24', jobId: '24', startedAt: expect.any(Number), state: 'stopped', lifecycle });
 });

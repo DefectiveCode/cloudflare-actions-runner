@@ -6,18 +6,31 @@ export class TestRunner extends RunnerProof {
     protected starts: ContainerStartupOptions[] = [];
 
     constructor(ctx: DurableObjectState, env: Env) {
+        const exit = Promise.withResolvers<void>();
         const container = {
             running: false,
             start: (options: ContainerStartupOptions) => {
                 this.starts.push(options);
                 if (!ctx.storage.kv.get('launch')) throw new Error('Started before recording the launch');
-                if (env.JIT_CONFIG === 'test-start-failure') throw new Error('Simulated startup failure');
+                if (env.JIT_CONFIG === 'test-start-failure') throw new Error('Sensitive start error fixture');
                 container.running = true;
             },
             setInactivityTimeout: async () => {},
+            monitor: () => {
+                if (env.JIT_CONFIG === 'test-exit') {
+                    container.running = false;
+                    exit.resolve();
+                }
+                if (env.JIT_CONFIG === 'test-monitor-error') {
+                    container.running = false;
+                    exit.reject(new Error('Sensitive monitor error fixture'));
+                }
+                return exit.promise;
+            },
             inspect: async () => (container.running ? { image: 'test-image', labels: { internal: 'test-only' } } : null),
             destroy: async () => {
                 container.running = false;
+                exit.resolve();
             },
         };
         Object.defineProperty(ctx, 'container', { value: container });
