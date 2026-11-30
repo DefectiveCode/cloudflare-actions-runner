@@ -7,7 +7,12 @@ import { cn } from '~/lib/utils';
 export function Summary({ records, snapshotAt }: { records: Records; snapshotAt: string }): ReactNode {
     const totals = summarize(records, snapshotAt);
     const metrics = [
-        ['Jobs run', totals.run, `${totals.canceled} canceled`, 'Finished jobs that a runner picked up in this period.'],
+        [
+            'Jobs run',
+            totals.run,
+            `${totals.canceled} canceled`,
+            'Finished jobs in this period, including any canceled before a runner picked them up.',
+        ],
         ['Succeeded', totals.succeeded, null, 'Jobs GitHub recorded as successful.'],
         ['Job failures', totals.failed, 'Your workflow', 'The runner worked, but a step in your workflow failed.'],
         [

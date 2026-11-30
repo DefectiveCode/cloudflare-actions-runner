@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { claimedLaunches, result, type Launch, type PullRequest, type Records, type Result, type Snapshot } from './activity';
+import { claimedLaunches, conclusions, result, type Launch, type PullRequest, type Records, type Result, type Snapshot } from './activity';
 import type { Job } from './proof';
 
 export const filterSchema = z.object({ repo: z.string().optional(), branch: z.string().optional(), pr: z.number().optional() });
@@ -49,7 +49,7 @@ function group(matches: readonly JobMatch[], keyOf: (match: JobMatch) => string 
             branch: match.job.branch,
             pullRequest: match.pullRequest,
             count: (current?.count ?? 0) + 1,
-            failed: (current?.failed ?? 0) + Number(match.job.conclusion === 'failure'),
+            failed: (current?.failed ?? 0) + Number(conclusions[match.job.conclusion!] === 'Job failed'),
             last: current?.last ?? match.result,
         });
     }

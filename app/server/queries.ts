@@ -127,8 +127,10 @@ export function readSnapshot(
             .toArray() as unknown as Snapshot['stalled'],
         ...records(
             sql,
-            `jobs.status = 'queued' OR (launches.name IS NOT NULL
-                AND (jobs.queued_at >= ? OR launches.launched_at >= ? OR launches.stopped_at IS NULL))`,
+            `jobs.status = 'queued'
+                OR (jobs.status = 'completed' AND launches.name IS NULL AND jobs.queued_at >= ?)
+                OR (launches.name IS NOT NULL AND (jobs.queued_at >= ? OR launches.launched_at >= ? OR launches.stopped_at IS NULL))`,
+            from,
             from,
             from
         ),

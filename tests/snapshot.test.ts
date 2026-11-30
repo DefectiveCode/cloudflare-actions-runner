@@ -1,6 +1,17 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
-import { buckets, claimedLaunches, cost, isProblem, periodRecords, result, summarize, totalCost, type Snapshot } from '../app/lib/activity';
+import {
+    buckets,
+    claimedLaunches,
+    conclusions,
+    cost,
+    isProblem,
+    periodRecords,
+    result,
+    summarize,
+    totalCost,
+    type Snapshot,
+} from '../app/lib/activity';
 import { runnerVersion } from '../app/lib/cloudflare';
 import type { SearchResults } from '../app/lib/search';
 import type { TestCoordinator } from './fixture';
@@ -82,16 +93,19 @@ test('card totals equal the chart sums and history rows for each period', async 
         });
     };
     await seed(1, at(1, 3600), 'success');
-    await seed(2, at(1, 7200), 'failure');
+    await seed(2, at(1, 7200), 'timed_out');
     await seed(3, at(3), 'cancelled');
     await seed(4, at(4), 'failure', 'lost');
     await seed(5, at(6, 5), 'success', 'completed', at(7, 86_390));
     await seed(6, at(20), 'success');
     await launch('unused', { launched: at(2), stopped: at(2, 300), reason: 'unclaimed_timeout' });
     await job(7, { queued: at(2), completed: at(2, 60), conclusion: 'cancelled' });
+    await job(8, { queued: at(2), completed: at(2, 60), conclusion: 'skipped' });
+    await job(9, { queued: at(20), completed: at(20, 60), conclusion: 'cancelled' });
 
     const data = await snapshot(7);
-    expect(data.jobs.map(({ id }) => id).sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(data.jobs.map(({ id }) => id).sort()).toEqual([1, 2, 3, 4, 5, 7, 8]);
+    expect(data.jobs.find(({ id }) => id === 7)).toMatchObject({ status: 'completed', runnerId: null, runnerName: null });
     expect(data.installation).toEqual({ organization: 'DefectiveCode', repositories: [repository.full_name], runnerVersion });
     expect(await Bun.file('container/Dockerfile').text()).toContain(`actions-runner:${runnerVersion}@`);
     for (const days of [1, 7, 30]) {
@@ -104,13 +118,24 @@ test('card totals equal the chart sums and history rows for each period', async 
             expect([days, key, sum(key)]).toEqual([days, key, cards[key]]);
         expect(sum('cost')).toBeCloseTo(cards.cost, 10);
         const claimed = claimedLaunches(records.launches);
-        const history = records.jobs.filter(({ status }) => status === 'completed').map((row) => result(row, claimed.get(row.id)!));
+        const history = records.jobs.filter(({ status }) => status === 'completed').map((row) => result(row, claimed.get(row.id)));
         expect(history).toHaveLength(cards.run);
         expect(history.filter((value) => value === 'Succeeded')).toHaveLength(cards.succeeded);
         expect(history.filter((value) => value === 'Job failed')).toHaveLength(cards.failed);
     }
-    expect(summarize(periodRecords(data, 7), data.snapshotAt)).toMatchObject({ run: 4, succeeded: 1, failed: 1, canceled: 1, problems: 2 });
-    expect(summarize(periodRecords(await snapshot(30), 30), data.snapshotAt)).toMatchObject({ run: 6, succeeded: 3, problems: 2 });
+    expect(summarize(periodRecords(data, 7), data.snapshotAt)).toMatchObject({ run: 6, succeeded: 1, failed: 1, canceled: 3, problems: 2 });
+    expect(summarize(periodRecords(await snapshot(30), 30), data.snapshotAt)).toMatchObject({ run: 9, succeeded: 3, canceled: 4, problems: 2 });
+    expect(Object.keys(conclusions).map((conclusion) => result({ ...data.jobs[0], conclusion }, undefined))).toEqual([
+        'Succeeded',
+        'Succeeded',
+        'Job failed',
+        'Job failed',
+        'Job failed',
+        'Canceled',
+        'Canceled',
+        'Canceled',
+        'Canceled',
+    ]);
 });
 
 test('stop reasons are classified at read time, stalled work is listed and cost runs from launch to stop', async () => {
@@ -185,7 +210,7 @@ test('search finds a pull request number, branch, commit prefix and literal wild
     await run(2, 'chore/100%-coverage', { sha: 'ffff000011112222' });
     await run(3, 'chore/1000-coverage');
     await run(4, longBranch);
-    await seed(1, 1, 'failure', 'Lint');
+    await seed(1, 1, 'startup_failure', 'Lint');
     await seed(2, 1);
     await seed(3, 2);
     await seed(4, 3);

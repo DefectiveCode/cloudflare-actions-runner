@@ -79,9 +79,19 @@ export const claimedLaunches = (launches: readonly Launch[]) =>
 export const results = ['Succeeded', 'Job failed', 'Runner problem', 'Canceled'] as const;
 export type Result = (typeof results)[number] | 'Running';
 
-const conclusions: Record<string, Result> = { success: 'Succeeded', failure: 'Job failed', cancelled: 'Canceled' };
-export const result = (job: Job, launch: Launch): Result =>
-    claimedProblemReasons.some((reason) => reason === launch.stopReason)
+export const conclusions: Record<string, Result> = {
+    success: 'Succeeded',
+    neutral: 'Succeeded',
+    failure: 'Job failed',
+    timed_out: 'Job failed',
+    startup_failure: 'Job failed',
+    cancelled: 'Canceled',
+    skipped: 'Canceled',
+    action_required: 'Canceled',
+    stale: 'Canceled',
+};
+export const result = (job: Job, launch: Launch | undefined): Result =>
+    claimedProblemReasons.some((reason) => reason === launch?.stopReason)
         ? 'Runner problem'
         : job.conclusion
           ? conclusions[job.conclusion]
@@ -104,7 +114,7 @@ export function periodRecords({ jobs, launches, snapshotAt }: Snapshot, days: nu
 export function summarize({ jobs, launches }: Records, snapshotAt: string) {
     const claimed = claimedLaunches(launches);
     const finished = jobs.filter((job) => job.status === 'completed');
-    const counted = finished.map((job) => result(job, claimed.get(job.id)!));
+    const counted = finished.map((job) => result(job, claimed.get(job.id)));
     const count = (value: Result) => counted.filter((item) => item === value).length;
     return {
         run: finished.length,
