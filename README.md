@@ -40,7 +40,7 @@ bun run deploy
 
 ## Claim and sign-in
 
-A new installation has no password. Open its URL, copy the newest line starting with `Setup code:` from the Worker's logs (or the `dev` terminal), and choose a password of at least 12 characters. A code is logged when it is issued, not on every visit. It expires after 24 hours; claiming invalidates every code.
+A new installation has no password. Open its URL, copy the newest line starting with `Setup code:` from the Worker's logs (or the `dev` terminal), and choose a password of at least 12 characters. A code is logged when it is issued, not on every visit; **Write a new code to the logs** on the claim screen logs another one without cancelling earlier codes. It expires after 24 hours; claiming invalidates every code.
 
 To recover a lost password, set the Worker variable `RESET_OWNER=true` and redeploy. The owner and all sessions are cleared once per deployed version and a new setup code is logged. Remove the variable after claiming; otherwise the next deploy resets the owner again.
 

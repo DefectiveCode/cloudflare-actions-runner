@@ -13,14 +13,17 @@ const bindings = () => env as unknown as Env;
 const coordinator = () => bindings().COORDINATOR.getByName('installation');
 const client = () => getRequestHeader('cf-connecting-ip') ?? 'unknown';
 
-function startSession(result: SignedIn, refused: string): void {
-    if ('token' in result) {
-        setCookie(sessionCookie, result.token, { ...cookieOptions, maxAge: sessionSeconds });
-        return;
-    }
-    setResponseStatus(result.error === 'limited' ? 429 : 401);
-    throw new Error(result.error === 'limited' ? 'Too many attempts. Try again in 15 minutes.' : refused);
+function reject(error: 'refused' | 'limited', refused: string): never {
+    setResponseStatus(error === 'limited' ? 429 : 401);
+    throw new Error(error === 'limited' ? 'Too many attempts. Try again in 15 minutes.' : refused);
 }
+
+function startSession(result: SignedIn, refused: string): void {
+    if ('error' in result) reject(result.error, refused);
+    setCookie(sessionCookie, result.token, { ...cookieOptions, maxAge: sessionSeconds });
+}
+
+const logSetupCode = (code: string) => console.log(`Setup code: ${code}`);
 
 export const requireOwner = createMiddleware({ type: 'function' }).server(async ({ next }) => {
     const token = getCookie(sessionCookie);
@@ -34,8 +37,14 @@ export const verifyOwner = createServerFn({ method: 'GET' })
 
 export const getGate = createServerFn({ method: 'GET' }).handler(async () => {
     const { claimed, code } = await coordinator().issueSetupCode();
-    if (code) console.log(`Setup code: ${code}`);
+    if (code) logSetupCode(code);
     return { claimed };
+});
+
+export const requestSetupCode = createServerFn({ method: 'POST' }).handler(async () => {
+    const result = await coordinator().requestSetupCode(client());
+    if ('error' in result) reject(result.error, 'This installation is already claimed.');
+    logSetupCode(result.code);
 });
 
 export const claimInstallation = createServerFn({ method: 'POST' })

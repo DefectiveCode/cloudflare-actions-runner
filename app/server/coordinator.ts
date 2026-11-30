@@ -47,11 +47,13 @@ export class Coordinator extends DurableObject<Env> {
         const now = Date.now();
         if (claimed || this.issuedUntil > now) return { claimed, code: null };
         this.issuedUntil = now + codeLifetimeMs;
-        const code = createSetupCode();
-        const hash = await digest(code);
-        this.ctx.storage.sql.exec('DELETE FROM setup_code WHERE expires_at <= ?', now);
-        this.ctx.storage.sql.exec('INSERT INTO setup_code (hash, expires_at) VALUES (?, ?)', hash, now + codeLifetimeMs);
-        return { claimed, code };
+        return { claimed, code: await this.storeSetupCode() };
+    }
+
+    async requestSetupCode(client: string): Promise<{ code: string } | { error: 'refused' | 'limited' }> {
+        if (this.owner()) return { error: 'refused' };
+        if (!this.attempt(`code:${client}`)) return { error: 'limited' };
+        return { code: await this.storeSetupCode() };
     }
 
     async claim(code: string, password: string, client: string): Promise<SignedIn> {
@@ -101,6 +103,15 @@ export class Coordinator extends DurableObject<Env> {
 
     async signOut(token: string) {
         this.ctx.storage.sql.exec('DELETE FROM sessions WHERE id = ?', await digest(token));
+    }
+
+    protected async storeSetupCode() {
+        const code = createSetupCode();
+        const hash = await digest(code);
+        const now = Date.now();
+        this.ctx.storage.sql.exec('DELETE FROM setup_code WHERE expires_at <= ?', now);
+        this.ctx.storage.sql.exec('INSERT INTO setup_code (hash, expires_at) VALUES (?, ?)', hash, now + codeLifetimeMs);
+        return code;
     }
 
     protected owner() {

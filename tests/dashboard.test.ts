@@ -9,8 +9,9 @@ let runtime: Miniflare;
 let origin: URL;
 let cookie: string;
 
-function deploy() {
+function deploy(options: Record<string, unknown> = {}) {
     return start(script, {
+        ...options,
         bindings: { CF_VERSION_METADATA: { id: 'first' } },
         durableObjects: {
             COORDINATOR: { className: 'Coordinator', useSQLite: true },
@@ -53,6 +54,23 @@ test('claiming through the server function sets a host-only session cookie', asy
     expect(session).toMatch(/^__Host-runner_session=[0-9a-f]{64}; Max-Age=604800; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
     const dashboard = await fetch(new URL('/', base), { redirect: 'manual', headers: { Cookie: session.split(';')[0] } });
     expect(dashboard.status).toBe(200);
+    await fresh.dispose();
+});
+
+test('a requested setup code is logged and leaves earlier codes usable', async () => {
+    const logged = Promise.withResolvers<string>();
+    const fresh = deploy({
+        handleStructuredLogs: ({ message }: { message: string }) => {
+            const code = message.match(/Setup code: (\S+)/)?.[1];
+            if (code) logged.resolve(code);
+        },
+    });
+    const base = await fresh.ready;
+    const owner = await coordinator(fresh);
+    const { code: earlier } = await owner.issueSetupCode();
+    expect((await call('requestSetupCode', 'POST', {}, undefined, base)).status).toBe(200);
+    expect(await logged.promise).not.toBe(earlier);
+    expect(await owner.claim(earlier!, password, 'owner')).toHaveProperty('token');
     await fresh.dispose();
 });
 

@@ -9,7 +9,7 @@ import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { claimInstallation } from '~/lib/auth';
+import { claimInstallation, requestSetupCode } from '~/lib/auth';
 import { claimSchema, minimumPassword, setupCodeExample } from '~/lib/claim';
 import { workerLogsUrl, workerName } from '~/lib/cloudflare';
 import { cn } from '~/lib/utils';
@@ -59,6 +59,21 @@ export function ClaimInstallation(): ReactNode {
     const [failure, setFailure] = useState<string>();
     const [pending, setPending] = useState(false);
 
+    const submitCodeRequest = useServerFn(requestSetupCode);
+    const [notice, setNotice] = useState<{ role: 'status' | 'alert'; message: string }>();
+    const [requesting, setRequesting] = useState(false);
+
+    function writeNewCode(): void {
+        setNotice(undefined);
+        setRequesting(true);
+        void submitCodeRequest()
+            .then(
+                () => setNotice({ role: 'status', message: "A new code was written to your Worker's logs." }),
+                (error: Error) => setNotice({ role: 'alert', message: error.message })
+            )
+            .then(() => setRequesting(false));
+    }
+
     function claim(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
         const parsed = claimSchema.safeParse(Object.fromEntries(new FormData(event.currentTarget)));
@@ -93,15 +108,31 @@ export function ClaimInstallation(): ReactNode {
             <Card className="max-w-2xl py-5">
                 <CardContent className="space-y-5 px-4 sm:px-5">
                     <div className="space-y-2">
-                        <Button asChild className="min-h-11 w-full sm:w-auto">
-                            <a href={workerLogsUrl(workerName)} target="_blank" rel="noopener">
-                                Open Worker logs
-                                <Icon name="arrow-up-right-from-square" size={12} />
-                            </a>
-                        </Button>
+                        <div className="flex flex-wrap gap-2">
+                            <Button asChild className="min-h-11 w-full sm:w-auto">
+                                <a href={workerLogsUrl(workerName)} target="_blank" rel="noopener">
+                                    Open Worker logs
+                                    <Icon name="arrow-up-right-from-square" size={12} />
+                                </a>
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={requesting}
+                                className="min-h-11 w-full sm:w-auto"
+                                onClick={writeNewCode}
+                            >
+                                Write a new code to the logs
+                            </Button>
+                        </div>
                         <p className="text-muted-foreground text-sm">
                             Look for a line starting with <code className="font-mono">Setup code:</code>
                         </p>
+                        {notice && (
+                            <p role={notice.role} className={cn('text-sm', notice.role === 'alert' ? 'text-destructive' : 'text-success')}>
+                                {notice.message}
+                            </p>
+                        )}
                     </div>
                     <form noValidate onSubmit={claim} className="space-y-4 border-t pt-5">
                         <Field
