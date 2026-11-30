@@ -1,0 +1,43 @@
+name: Fault injection
+
+on:
+  push:
+    branches: [test/fault-injection]
+
+permissions:
+  contents: read
+
+jobs:
+  failure:
+    if: contains(github.event.head_commit.message, '[failure]')
+    runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+    steps:
+      - run: echo "Failing on purpose" && exit 1
+
+  concurrent:
+    if: contains(github.event.head_commit.message, '[concurrent]')
+    runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+    strategy:
+      matrix:
+        slot: [1, 2, 3]
+    steps:
+      - run: echo "Slot ${{ matrix.slot }}" && sleep 90
+
+  canceled:
+    if: contains(github.event.head_commit.message, '[canceled]')
+    runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+    steps:
+      - run: sleep 60
+
+  lost:
+    if: contains(github.event.head_commit.message, '[lost]')
+    runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+    steps:
+      - run: ps -eo pid,comm,args | grep -E 'Runner\.(Listener|Worker)' | grep -v grep
+      - run: sleep 5 && kill -9 $(pgrep -f 'Runner\.(Listener|Worker)')
+
+  lifetime:
+    if: contains(github.event.head_commit.message, '[lifetime]')
+    runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+    steps:
+      - run: sleep 600
