@@ -14,10 +14,7 @@ const dark = 'border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text
 export function Brand(): ReactNode {
     return (
         <div className="flex min-w-0 items-center gap-2.5">
-            <svg className="size-8 shrink-0" aria-hidden="true" viewBox="0 0 32 32">
-                <rect width="32" height="32" rx="7" fill="var(--brand-red)" />
-                <path d="m6 8 8 8-8 8h6l8-8-8-8zm10 0 8 8-8 8h5l8-8-8-8z" fill="var(--night)" />
-            </svg>
+            <img src="/defective-code-mark.png" alt="" width={32} height={32} className="size-8 shrink-0" />
             <span className="text-sm font-semibold tracking-tight sm:text-base">Cloudflare Actions Runner</span>
         </div>
     );
