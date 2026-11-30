@@ -1,2 +1,0 @@
-OWNER_KEY= # The password you'll sign in with. Generate with: openssl rand -base64 32
-APP_SECRET_KEY= # Encrypts your GitHub App credentials. Generate with: openssl rand -base64 32

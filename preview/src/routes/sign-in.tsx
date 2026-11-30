@@ -2,7 +2,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { Brand, FooterLogo, MockPill } from '~/components/app/shell';
-import { FinishSetup } from '~/components/dashboard/finish-setup';
+import { ClaimInstallation } from '~/components/dashboard/claim-installation';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Input } from '~/components/ui/input';
@@ -18,7 +18,7 @@ export const Route = createFileRoute('/sign-in')({
 
 function SignInGate(): ReactNode {
     const { data } = useSuspenseQuery(snapshotQuery());
-    return data.onboarding.ownerKeySet ? <SignIn /> : <FinishSetup snapshot={data} />;
+    return data.onboarding.claimed ? <SignIn /> : <ClaimInstallation onboarding={data.onboarding} />;
 }
 
 function SignIn(): ReactNode {
@@ -41,13 +41,15 @@ function SignIn(): ReactNode {
                 <CardContent>
                     <form onSubmit={submit} className="space-y-4">
                         <div className="space-y-1.5">
-                            <Label htmlFor="owner-key">Owner key</Label>
-                            <Input id="owner-key" type="password" autoComplete="current-password" required className="h-11" />
+                            <Label htmlFor="password">Password</Label>
+                            <Input id="password" type="password" autoComplete="current-password" required className="h-11" />
                         </div>
                         <Button type="submit" variant="brand" className="min-h-11 w-full">
                             Sign in
                         </Button>
-                        <p className="text-muted-foreground text-xs">Set during deployment. Lost it? Rotate OWNER_KEY in Cloudflare.</p>
+                        <p className="text-muted-foreground text-xs">
+                            Forgot it? Set RESET_OWNER=true in Cloudflare and redeploy to issue a new setup code.
+                        </p>
                     </form>
                 </CardContent>
             </Card>

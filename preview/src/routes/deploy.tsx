@@ -1,12 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
-import { CopyButton } from '~/components/app/copy-button';
 import { Shell } from '~/components/app/shell';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
-import { Input } from '~/components/ui/input';
-import { Label } from '~/components/ui/label';
 
 export const Route = createFileRoute('/deploy')({ component: Deploy });
 
@@ -16,23 +13,11 @@ const needs = ['A Cloudflare Workers Paid plan', 'A GitHub account or organizati
 
 const creates = ['One Worker', 'One Durable Object with its SQLite storage', 'A container application for your runners'];
 
-const keys = [
-    ['OWNER_KEY', "The password you'll sign in with."],
-    ['APP_SECRET_KEY', "Encrypts your GitHub App credentials; you won't need it again."],
-] as const;
-
 const next = [
-    'Cloudflare clones the repository and asks for the two keys.',
-    'The deploy finishes and shows your Worker URL.',
-    'Open that URL and sign in.',
+    'Cloudflare clones the repository and deploys it. There are no keys to enter.',
+    'Open your Worker URL.',
+    "Paste the one-time setup code from your Worker's logs and choose a password.",
 ];
-
-function generateKey(): string {
-    return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
-        .replaceAll('+', '-')
-        .replaceAll('/', '_')
-        .replaceAll('=', '');
-}
 
 function Section({ title, children }: { title: string; children: ReactNode }): ReactNode {
     return (
@@ -61,7 +46,6 @@ function Checklist({ items }: { items: string[] }): ReactNode {
 }
 
 function Deploy(): ReactNode {
-    const [values, setValues] = useState<Record<(typeof keys)[number][0], string> | null>(null);
     return (
         <Shell signedIn={false}>
             <div className="pb-1">
@@ -77,39 +61,6 @@ function Deploy(): ReactNode {
                     <p className="text-muted-foreground text-sm">All in your Cloudflare account. Nothing is created in Defective Code's account.</p>
                 </Section>
             </div>
-            <Section title="Your two keys">
-                <Button
-                    variant="outline"
-                    className="min-h-11"
-                    disabled={values !== null}
-                    onClick={() => setValues({ OWNER_KEY: generateKey(), APP_SECRET_KEY: generateKey() })}
-                >
-                    Generate keys
-                </Button>
-                {values &&
-                    keys.map(([name, purpose]) => (
-                        <div key={name} className="space-y-1.5">
-                            <Label htmlFor={name} className="font-mono">
-                                {name}
-                            </Label>
-                            <p id={`${name}-purpose`} className="text-muted-foreground text-sm">
-                                {purpose}
-                            </p>
-                            <div className="flex flex-wrap gap-2">
-                                <Input
-                                    id={name}
-                                    readOnly
-                                    value={values[name]}
-                                    aria-describedby={`${name}-purpose`}
-                                    onFocus={(event) => event.target.select()}
-                                    className="h-11 min-w-0 flex-1 basis-56 font-mono"
-                                />
-                                <CopyButton value={values[name]} name={name} variant="outline" />
-                            </div>
-                        </div>
-                    ))}
-                <p className="text-sm">Generated in your browser and never sent anywhere. Save OWNER_KEY in your password manager.</p>
-            </Section>
             <Button asChild variant="brand" className="min-h-11 w-full px-6 sm:w-auto">
                 <a href={deployUrl} target="_blank" rel="noopener">
                     Deploy to Cloudflare

@@ -117,9 +117,9 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                 <Button
                     variant="ghost"
                     className="text-muted-foreground min-h-11"
-                    onClick={() => advance({ ownerKeySet: false }).then(() => navigate({ to: '/sign-in' }))}
+                    onClick={() => advance({ claimed: false }).then(() => navigate({ to: '/sign-in' }))}
                 >
-                    Preview: key missing
+                    Preview: unclaimed
                 </Button>
             </div>
         </>

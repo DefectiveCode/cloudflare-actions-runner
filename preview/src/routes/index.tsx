@@ -3,8 +3,8 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { Segmented } from '~/components/app/segmented';
 import { Shell } from '~/components/app/shell';
+import { ClaimInstallation } from '~/components/dashboard/claim-installation';
 import { DailyChart } from '~/components/dashboard/daily-chart';
-import { FinishSetup } from '~/components/dashboard/finish-setup';
 import { HealthStrip } from '~/components/dashboard/health-strip';
 import { History } from '~/components/dashboard/history';
 import { JobSearch } from '~/components/dashboard/job-search';
@@ -28,7 +28,7 @@ export const Route = createFileRoute('/')({
 
 function Home(): ReactNode {
     const { data } = useSuspenseQuery(snapshotQuery());
-    return data.onboarding.ownerKeySet ? <Dashboard data={data} /> : <FinishSetup snapshot={data} />;
+    return data.onboarding.claimed ? <Dashboard data={data} /> : <ClaimInstallation onboarding={data.onboarding} />;
 }
 
 function Dashboard({ data }: { data: Snapshot }): ReactNode {

@@ -5,12 +5,10 @@ import { cn } from '~/lib/utils';
 
 export function CopyButton({
     value,
-    name,
     className,
     variant,
 }: {
     value: string;
-    name?: string;
     className?: string;
     variant: ComponentProps<typeof Button>['variant'];
 }): ReactNode {
@@ -24,7 +22,6 @@ export function CopyButton({
         >
             <Icon name={copied ? 'check' : 'copy'} size={14} />
             <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
-            {name && <span className="sr-only">{name}</span>}
         </Button>
     );
 }
