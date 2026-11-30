@@ -7,16 +7,18 @@
 
 # Cloudflare Actions Runner
 
-Cloudflare Actions Runner is a TypeScript project for running GitHub Actions jobs in your own Cloudflare account. There is no deployable runner yet.
+Cloudflare Actions Runner runs a one-job proof on a Linux x64 Cloudflare Container using GitHub’s official runner image.
 
-Read the [project guide](docs/en.md) for the intended workflow and current status.
+Read the [project guide](docs/en.md) to run the proof and verify shutdown.
 
 ## Development
 
-Use Bun 1.4.5 to install the development tools and check formatting:
+Use Bun 1.4.5 to install dependencies and check the fixture locally:
 
 ```sh
 bun install --frozen-lockfile
+bun test tests/proof.test.ts
+bun run typecheck
 bun --bun run format:check
 bun --bun run package:check
 ```
