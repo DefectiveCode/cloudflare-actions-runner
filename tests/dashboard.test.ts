@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
+import { request } from 'node:http';
 import { toJSON } from 'seroval';
 import { limitFields, releaseLimits } from '../app/lib/limits';
+import { repository, workflowJob } from './payloads';
 import { bundle, claim, coordinator, password, start } from './runtime';
 
 const functions: Record<string, string> = {};
@@ -37,11 +39,14 @@ beforeAll(async () => {
 afterAll(() => runtime.dispose());
 
 function call(name: string, method: 'GET' | 'POST', headers: Record<string, string>, data?: unknown, base = origin) {
-    return fetch(new URL(`/_serverFn/${functions[name]}`, base), {
+    const url = new URL(`/_serverFn/${functions[name]}`, base);
+    const payload = data ? JSON.stringify(toJSON({ data })) : undefined;
+    if (payload && method === 'GET') url.searchParams.set('payload', payload);
+    return fetch(url, {
         method,
         redirect: 'manual',
         headers: { 'x-tsr-serverFn': 'true', Origin: base.origin, ...(data ? { 'Content-Type': 'application/json' } : {}), ...headers },
-        body: data ? JSON.stringify(toJSON({ data })) : undefined,
+        body: method === 'POST' ? payload : undefined,
     });
 }
 
@@ -81,10 +86,21 @@ test('signed-out pages and server functions are sent to sign-in', async () => {
         expect([path, response.status, response.headers.get('Location')]).toEqual([path, 307, '/sign-in']);
     }
     expect(await (await call('verifyOwner', 'GET', {})).text()).toContain('/sign-in');
-    const read = await (await call('getSnapshot', 'GET', {})).text();
-    expect(read).toContain('/sign-in');
-    expect(read).not.toContain('acme-labs');
-    expect(await (await call('getSnapshot', 'GET', { Cookie: cookie })).text()).toContain('acme-labs');
+    await (await coordinator(runtime)).recordJob('read', repository, workflowJob as never);
+    const completed = { ...workflowJob, status: 'completed', conclusion: 'success', completed_at: '2026-11-30T03:57:53Z' };
+    await (await coordinator(runtime)).recordJob('read-completed', repository, completed as never);
+    for (const [name, data] of [
+        ['getSnapshot', { days: 30 }],
+        ['search', { query: workflowJob.head_branch }],
+    ] as const) {
+        const refused = await (await call(name, 'GET', {}, data)).text();
+        expect(refused).toContain('/sign-in');
+        expect(refused).not.toContain(repository.full_name);
+        const allowed = await (await call(name, 'GET', { Cookie: cookie }, data)).text();
+        expect(allowed).toContain(repository.full_name);
+    }
+    expect(await (await call('getSnapshot', 'GET', { Cookie: cookie }, { days: 2 })).text()).toContain('invalid_value');
+    expect(await (await call('search', 'GET', { Cookie: cookie }, { query: 'a'.repeat(101) })).text()).toContain('too_big');
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(200);
 });
 
@@ -133,4 +149,70 @@ test('a mutation from a foreign origin is refused and changes nothing', async ()
     expect(signedOut.status).toBe(200);
     expect(signedOut.headers.get('Set-Cookie')).toContain('__Host-runner_session=;');
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(307);
+});
+
+function connect(base: URL, headers: Record<string, string>) {
+    const socket = new WebSocket(`${base.origin.replace(/^http/, 'ws')}/live`, { headers } as never);
+    const messages: string[] = [];
+    let arrived = Promise.withResolvers<void>();
+    socket.onmessage = ({ data }) => {
+        messages.push(String(data));
+        arrived.resolve();
+    };
+    const opened = new Promise<boolean>((resolve) => {
+        socket.onopen = () => resolve(true);
+        socket.onerror = () => resolve(false);
+    });
+    const next = async () => {
+        await arrived.promise;
+        arrived = Promise.withResolvers();
+    };
+    return { socket, messages, opened, next };
+}
+
+test('the live socket needs a session and the same origin, hears job writes and closes on sign-out', async () => {
+    const fresh = deploy();
+    const base = await fresh.ready;
+    const { owner, token } = await claim(fresh);
+    const { token: other } = (await owner.signIn(password, 'owner')) as { token: string };
+    const session = (value: string) => ({ Cookie: `__Host-runner_session=${value}`, Origin: base.origin });
+    const upgrade = (headers: Record<string, string>) =>
+        new Promise<number>((resolve, reject) => {
+            request(`${base.origin}/live`, {
+                headers: {
+                    Connection: 'Upgrade',
+                    Upgrade: 'websocket',
+                    'Sec-WebSocket-Version': '13',
+                    'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+                    ...headers,
+                },
+            })
+                .on('response', (response) => resolve(response.statusCode!))
+                .on('upgrade', (response, socket) => {
+                    socket.destroy();
+                    resolve(response.statusCode!);
+                })
+                .on('error', reject)
+                .end();
+        });
+    expect(await upgrade({ Origin: base.origin })).toBe(401);
+    expect(await upgrade(session('forged'))).toBe(401);
+    expect(await upgrade({ ...session(token), Origin: 'https://attacker.example' })).toBe(403);
+    expect(await upgrade({ Cookie: session(token).Cookie })).toBe(403);
+
+    const leaving = connect(base, session(token));
+    const staying = connect(base, session(other));
+    expect(await Promise.all([leaving.opened, staying.opened])).toEqual([true, true]);
+    await owner.recordJob('live', repository, workflowJob as never);
+    await Promise.all([leaving.next(), staying.next()]);
+    expect(leaving.messages).toEqual(['changed']);
+
+    expect((await call('signOut', 'POST', session(token), undefined, base)).status).toBe(200);
+    while (leaving.socket.readyState === WebSocket.OPEN) await Bun.sleep(5);
+    await owner.recordJob('after-sign-out', repository, { ...workflowJob, id: 25 } as never);
+    await staying.next();
+    expect(staying.messages).toEqual(['changed', 'changed']);
+    expect(leaving.messages).toEqual(['changed']);
+    staying.socket.close();
+    await fresh.dispose();
 });

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { claimedProblemReasons, type StopReason } from './cloudflare';
 import { elapsedMs } from './jobs';
 import type { Limits } from './limits';
@@ -99,6 +100,10 @@ export const result = (job: Job, launch: Launch | undefined): Result =>
         : job.conclusion
           ? conclusions[job.conclusion]
           : 'Running';
+
+export const periods = [1, 7, 30] as const;
+export type Period = (typeof periods)[number];
+export const periodSchema = z.object({ days: z.literal(periods) });
 
 export type Records = Readonly<{ jobs: readonly Job[]; launches: readonly Launch[] }>;
 

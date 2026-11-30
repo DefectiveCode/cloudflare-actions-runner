@@ -109,7 +109,7 @@ export function History({ records, runs, snapshotAt, filter, onClearFilter }: Hi
                             href={row.original.job.htmlUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            aria-label={`View ${row.original.job.name} on GitHub (mock link)`}
+                            aria-label={`View ${row.original.job.name} on GitHub`}
                         >
                             <Icon name="github" size={18} />
                         </a>

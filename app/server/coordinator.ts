@@ -3,6 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { timingSafeEqual } from 'node:crypto';
 import { retryableReasons, runnerLabel, runnerProfile, type StopReason } from '../lib/cloudflare';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
+import { sessionCookie } from '../lib/session';
 import { disconnected, type GitHubClient } from './github';
 import { readSnapshot, searchRecords } from './queries';
 import type { Env } from './runner';
@@ -92,6 +93,8 @@ async function settle(work: Promise<unknown>[]) {
 
 const digest = (value: string) => crypto.subtle.digest('SHA-256', encoder.encode(value));
 
+const socketTag = (id: ArrayBuffer) => new Uint8Array(id).toHex();
+
 async function derive(password: string, salt: BufferSource, rounds: number) {
     const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
     return crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, key, 256);
@@ -141,24 +144,35 @@ export class Coordinator extends DurableObject<Env> {
         if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
     }
 
+    async fetch(request: Request) {
+        const token = request.headers.get('Cookie')?.match(new RegExp(`(?:^|; )${sessionCookie}=([^;]+)`))?.[1] ?? '';
+        const id = await digest(token);
+        if (!this.activeSession(id)) return new Response(null, { status: 401 });
+        const [client, server] = Object.values(new WebSocketPair());
+        this.ctx.acceptWebSocket(server, [socketTag(id)]);
+        return new Response(null, { status: 101, webSocket: client });
+    }
+
     async webhookSecret() {
         return this.env.WEBHOOK_SECRET;
     }
 
     async recordJob(delivery: string, repository: Repository, job: WorkflowJob) {
         if (!hasRunnerLabel(job)) return;
-        this.once(delivery, () => {
+        const recorded = this.once(delivery, () => {
             this.upsertRepository(repository);
             this.applyJob(repository.id, job);
         });
+        if (recorded) this.changed();
         await this.reconcile();
     }
 
     async recordRun(delivery: string, repository: Repository, run: WorkflowRun) {
-        this.once(delivery, () => {
+        const recorded = this.once(delivery, () => {
             this.upsertRepository(repository);
             this.upsertRun(repository.id, run);
         });
+        if (recorded) this.changed();
         await this.reconcile();
     }
 
@@ -184,6 +198,7 @@ export class Coordinator extends DurableObject<Env> {
             this.ctx.storage.kv.put('settings', settings);
             this.ctx.storage.sql.exec('UPDATE labels SET failures = 0, next_launch_at = NULL');
         });
+        this.changed();
         await this.reconcile();
     }
 
@@ -254,12 +269,27 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async session(token: string) {
-        const id = await digest(token);
-        return this.ctx.storage.sql.exec('SELECT 1 FROM sessions WHERE id = ? AND expires_at > ?', id, Date.now()).toArray().length > 0;
+        return this.activeSession(await digest(token));
     }
 
     async signOut(token: string) {
-        this.ctx.storage.sql.exec('DELETE FROM sessions WHERE id = ?', await digest(token));
+        const id = await digest(token);
+        this.ctx.storage.sql.exec('DELETE FROM sessions WHERE id = ?', id);
+        this.closeSockets(this.ctx.getWebSockets(socketTag(id)));
+    }
+
+    protected activeSession(id: ArrayBuffer) {
+        return this.ctx.storage.sql.exec('SELECT 1 FROM sessions WHERE id = ? AND expires_at > ?', id, Date.now()).toArray().length > 0;
+    }
+
+    protected changed() {
+        for (const socket of this.ctx.getWebSockets()) {
+            if (socket.readyState === WebSocket.OPEN) socket.send('changed');
+        }
+    }
+
+    protected closeSockets(sockets: WebSocket[]) {
+        for (const socket of sockets) socket.close(1008, 'Signed out');
     }
 
     protected async pass() {
@@ -279,16 +309,18 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {
+        let written = 0;
         for (const { repository, jobs } of await listQueued()) {
             this.upsertRepository(repository);
             for (const job of jobs.filter(hasRunnerLabel)) {
-                this.insertJob(
+                written += this.insertJob(
                     repository.id,
                     job,
                     "DO UPDATE SET status = excluded.status, queued_since = excluded.queued_since WHERE jobs.status = 'waiting' AND excluded.status = 'queued'"
                 );
             }
         }
+        if (written) this.changed();
     }
 
     protected within<T>(call: PromiseLike<T>) {
@@ -305,7 +337,12 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected markDown(name: string) {
-        this.ctx.storage.sql.exec('UPDATE launches SET exited_at = COALESCE(exited_at, ?) WHERE name = ? AND stopped_at IS NULL', Date.now(), name);
+        const marked = this.ctx.storage.sql.exec(
+            'UPDATE launches SET exited_at = ? WHERE name = ? AND stopped_at IS NULL AND exited_at IS NULL RETURNING name',
+            Date.now(),
+            name
+        );
+        if (marked.toArray().length) this.changed();
     }
 
     protected saveClaimedOutcomes() {
@@ -318,6 +355,7 @@ export class Coordinator extends DurableObject<Env> {
     protected async reconcile() {
         const admitted = this.ctx.storage.transactionSync(() => this.admit());
         for (const { name } of admitted) this.launching.add(name);
+        if (admitted.length) this.changed();
         await this.arm();
         await settle(
             admitted.map((launch) =>
@@ -326,6 +364,7 @@ export class Coordinator extends DurableObject<Env> {
                     .catch((error) => console.error(`Launch ${launch.name} failed`, error))
             )
         );
+        if (admitted.length) this.changed();
         await this.arm();
     }
 
@@ -391,6 +430,7 @@ export class Coordinator extends DurableObject<Env> {
             )
             .toArray();
         sql.exec('UPDATE labels SET next_launch_at = NULL WHERE next_launch_at <= ?', now);
+        if (stopping.length) this.changed();
         return { stopping: stopping.map(({ name }) => name), expiring: new Set(expiring.map(({ name }) => name)) };
     }
 
@@ -449,7 +489,7 @@ export class Coordinator extends DurableObject<Env> {
 
     protected requestStop(name: string, reason: StopReason | null = null) {
         const now = Date.now();
-        return (
+        const requested =
             this.ctx.storage.sql
                 .exec(
                     `UPDATE launches SET stop_requested_at = COALESCE(stop_requested_at, ?), stop_reason = COALESCE(stop_reason, ?),
@@ -462,8 +502,9 @@ export class Coordinator extends DurableObject<Env> {
                     name,
                     reason
                 )
-                .toArray().length > 0
-        );
+                .toArray().length > 0;
+        if (requested) this.changed();
+        return requested;
     }
 
     protected async close(name: string) {
@@ -502,6 +543,7 @@ export class Coordinator extends DurableObject<Env> {
                 .one();
             this.countFailure(closed);
         });
+        this.changed();
     }
 
     protected countFailure({ repo_id, label, runner_id, launched_at, claimed_at, stop_reason, cleanup }: ClosedLaunch) {
@@ -669,25 +711,26 @@ export class Coordinator extends DurableObject<Env> {
 
     protected once(delivery: string, write: () => void) {
         const storage = this.ctx.storage;
-        storage.transactionSync(() => {
+        return storage.transactionSync(() => {
             const now = Date.now();
             const recorded = storage.sql.exec(
                 'INSERT INTO deliveries (id, received_at) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING id',
                 delivery,
                 now
             );
-            if (!recorded.toArray().length) return;
+            if (!recorded.toArray().length) return false;
             storage.sql.exec(
                 'DELETE FROM deliveries WHERE id IN (SELECT id FROM deliveries WHERE received_at <= ? LIMIT 500)',
                 now - deliveryRetentionMs
             );
             write();
+            return true;
         });
     }
 
     protected insertJob(repositoryId: number, job: WorkflowJob, onConflict: string) {
         const pending = job.status === 'queued' || job.status === 'waiting';
-        this.ctx.storage.sql.exec(
+        return this.ctx.storage.sql.exec(
             `INSERT INTO jobs (repo_id, job_id, attempt, run_id, name, label, html_url, status, conclusion, queued_at, started_at, completed_at, runner_id,
                 queued_since, workflow_name, head_branch,
                 head_sha)
@@ -710,7 +753,7 @@ export class Coordinator extends DurableObject<Env> {
             job.workflow_name,
             job.head_branch,
             job.head_sha
-        );
+        ).rowsWritten;
     }
 
     protected upsertRun(repositoryId: number, run: WorkflowRun) {
@@ -764,10 +807,12 @@ export class Coordinator extends DurableObject<Env> {
 
     protected resetOwner(version: string) {
         const storage = this.ctx.storage;
-        storage.transactionSync(() => {
+        const reset = storage.transactionSync(() => {
             const recorded = storage.sql.exec('INSERT INTO reset_versions (version) VALUES (?) ON CONFLICT DO NOTHING RETURNING version', version);
-            if (!recorded.toArray().length) return;
+            if (!recorded.toArray().length) return false;
             for (const table of ['owner', 'setup_code', 'sessions', 'attempts']) storage.sql.exec(`DELETE FROM ${table}`);
+            return true;
         });
+        if (reset) this.closeSockets(this.ctx.getWebSockets());
     }
 }

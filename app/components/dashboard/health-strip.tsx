@@ -3,6 +3,7 @@ import { Help } from '~/components/dashboard/job-field';
 import { Badge } from '~/components/ui/badge';
 import { Card } from '~/components/ui/card';
 import { ago } from '~/lib/jobs';
+import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
 import type { Health, Installation } from '~/lib/activity';
 
@@ -26,10 +27,11 @@ const statuses = {
 
 export function HealthStrip({ health, installation, snapshotAt }: { health: Health; installation: Installation; snapshotAt: string }): ReactNode {
     const status = statuses[health.status];
+    const now = useNow(snapshotAt);
     const facts = [
         [
             'Last GitHub event',
-            health.lastEventAt ? ago(health.lastEventAt, snapshotAt) : 'No jobs yet',
+            health.lastEventAt ? ago(health.lastEventAt, now) : 'No jobs yet',
             'When GitHub last delivered a webhook to this installation.',
         ],
         [

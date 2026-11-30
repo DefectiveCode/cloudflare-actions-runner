@@ -165,7 +165,6 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: 
                     <p className="text-muted-foreground text-sm">{start ? 'No steps recorded.' : 'No workflow steps ran.'}</p>
                 )}
             </Section>
-            <p className="text-muted-foreground text-xs">Mock job: the GitHub links in this dialog do not lead to a real run.</p>
             <Button asChild className="min-h-11 justify-self-start">
                 <a href={job.htmlUrl} target="_blank" rel="noopener noreferrer">
                     View job on GitHub <Icon name="arrow-up-right-from-square" size={14} />

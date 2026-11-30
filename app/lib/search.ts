@@ -37,25 +37,6 @@ export function filterRecords({ jobs, launches, runs }: Snapshot, { repo, branch
     };
 }
 
-function group(matches: readonly JobMatch[], keyOf: (match: JobMatch) => string | null): JobGroup[] {
-    const groups = new Map<string, JobGroup>();
-    for (const match of matches) {
-        const key = keyOf(match);
-        if (key === null) continue;
-        const current = groups.get(key);
-        groups.set(key, {
-            key,
-            repository: match.job.repository,
-            branch: match.job.branch,
-            pullRequest: match.pullRequest,
-            count: (current?.count ?? 0) + 1,
-            failed: (current?.failed ?? 0) + Number(match.result === 'Job failed'),
-            last: current?.last ?? match.result,
-        });
-    }
-    return [...groups.values()];
-}
-
 export function jobMatches({ jobs, launches, runs }: Pick<Snapshot, 'jobs' | 'launches' | 'runs'>): JobMatch[] {
     const claimed = claimedLaunches(launches);
     return jobs
@@ -68,16 +49,9 @@ export function jobMatches({ jobs, launches, runs }: Pick<Snapshot, 'jobs' | 'la
         .reverse();
 }
 
-export function searchIndex(snapshot: Snapshot) {
-    const matches = jobMatches(snapshot);
-    return {
-        jobs: matches,
-        pullRequests: group(matches, ({ job, pullRequest }) => (pullRequest ? `${job.repository}#${pullRequest.number}` : null)),
-        branches: group(matches, ({ job }) => `${job.repository}:${job.branch}`),
-    };
-}
-
 export const searchLimits = { pullRequests: 5, branches: 5, jobs: 8 };
+
+export const searchSchema = z.object({ query: z.string().max(100) });
 
 export type SearchResults = Readonly<{ jobs: JobMatch[]; pullRequests: JobGroup[]; branches: JobGroup[] }>;
 
@@ -87,33 +61,3 @@ export const searchTerms = (query: string) =>
         .split(/\s+/)
         .filter(Boolean)
         .map((text) => ({ text, number: /^#?\d+$/.test(text) ? text.replace('#', '') : null }));
-
-const hasNumber = (pullRequest: PullRequest | undefined, number: string | null) =>
-    pullRequest !== undefined && number !== null && String(pullRequest.number).startsWith(number);
-
-const contains = (term: string, values: readonly (string | undefined)[]) => values.some((value) => value?.toLowerCase().includes(term));
-
-export function search({ jobs, pullRequests, branches }: ReturnType<typeof searchIndex>, query: string) {
-    const terms = searchTerms(query);
-    const every = (test: (term: (typeof terms)[number]) => boolean) => terms.every(test);
-    return {
-        pullRequests: pullRequests
-            .filter(({ repository, branch, pullRequest }) =>
-                every(({ text, number }) => hasNumber(pullRequest, number) || contains(text, [repository, branch, pullRequest?.title]))
-            )
-            .slice(0, searchLimits.pullRequests),
-        branches: branches
-            .filter(({ repository, branch }) => every(({ text }) => contains(text, [repository, branch])))
-            .slice(0, searchLimits.branches),
-        jobs: jobs
-            .filter(({ job, pullRequest }) =>
-                every(
-                    ({ text, number }) =>
-                        hasNumber(pullRequest, number) ||
-                        (text.length >= 4 && job.headSha.startsWith(text)) ||
-                        contains(text, [job.repository, job.branch, job.name, job.workflowName, job.displayTitle, pullRequest?.title])
-                )
-            )
-            .slice(0, searchLimits.jobs),
-    };
-}

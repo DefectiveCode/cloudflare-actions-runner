@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
-import { Brand, FooterLogo, MockPill } from '~/components/app/shell';
+import { Brand, FooterLogo } from '~/components/app/shell';
 import { ClaimInstallation } from '~/components/dashboard/claim-installation';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
@@ -71,7 +71,6 @@ function SignIn(): ReactNode {
                     </form>
                 </CardContent>
             </Card>
-            <MockPill />
             <FooterLogo />
         </main>
     );
