@@ -1,14 +1,28 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faGithub } from '@fortawesome/free-brands-svg-icons';
-import { faArrowUpRightFromSquare, faChevronRight, faServer, faSliders, faXmark } from '@fortawesome/free-solid-svg-icons';
+import {
+    faArrowUpRightFromSquare,
+    faCheck,
+    faChevronDown,
+    faChevronRight,
+    faChevronUp,
+    faCircleInfo,
+    faServer,
+    faSliders,
+    faXmark,
+} from '@fortawesome/free-solid-svg-icons';
 
 const iconMap: Record<string, typeof faXmark> = {
     github: faGithub,
     xmark: faXmark,
     server: faServer,
     sliders: faSliders,
+    check: faCheck,
+    'chevron-down': faChevronDown,
     'chevron-right': faChevronRight,
+    'chevron-up': faChevronUp,
+    'circle-info': faCircleInfo,
     'arrow-up-right-from-square': faArrowUpRightFromSquare,
 };
 export interface IconProps {

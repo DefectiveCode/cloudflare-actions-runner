@@ -9,6 +9,12 @@ export const wait = (job: Job, snapshotAt: string) => secondsBetween(job.created
 export const duration = (seconds: number) => (seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`);
 export const quantity = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
+export const shortRefs = (value: string) => value.replace(/(@[0-9a-f]{7})[0-9a-f]{33}\b/g, '$1');
+export const median = (values: number[]) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return Math.round((sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.ceil((sorted.length - 1) / 2)]) / 2);
+};
+
 const outcomes: Record<string, string> = { success: 'Succeeded', cancelled: 'Canceled', failure: 'Failed', in_progress: 'Running', queued: 'Queued' };
 export const outcome = ({ conclusion, status }: { conclusion: string | null; status: string }) =>
     outcomes[conclusion ?? status] ?? (conclusion ?? status).replaceAll('_', ' ');

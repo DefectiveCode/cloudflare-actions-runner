@@ -22,10 +22,28 @@ export type Job = Readonly<{
     runnerName: string | null;
     runnerId: number | null;
     profile: string;
+    label: string;
+    headSha: string;
+    workflowName: string;
+    workflowPath: string;
+    event: string;
+    actor: string;
+    displayTitle: string;
+    runnerGroup: string | null;
     steps: readonly Step[];
 }>;
 
 export const snapshotAt = '2026-11-30T12:25:04.540Z';
+
+const run = {
+    headSha: '96284a4d14876a45853cfd7aab98d31201a0c932',
+    workflowName: 'Cloudflare runner proof',
+    workflowPath: '.github/workflows/runner-proof.yml',
+    event: 'push',
+    actor: 'SimplyCorey',
+    displayTitle: 'Expose runner staging and container lifecycle evidence',
+    label: 'cloudflare=46348961303/runner=2cpu-linux-x64',
+};
 
 export const jobs: readonly Job[] = [
     {
@@ -44,6 +62,8 @@ export const jobs: readonly Job[] = [
         runnerName: null,
         runnerId: null,
         profile: '2cpu-linux-x64',
+        ...run,
+        runnerGroup: null,
         steps: [],
     },
     {
@@ -62,6 +82,8 @@ export const jobs: readonly Job[] = [
         runnerName: 'proof-46348961303-7d6b3f66',
         runnerId: 4,
         profile: '2cpu-linux-x64',
+        ...run,
+        runnerGroup: 'Default',
         steps: [
             {
                 name: 'Set up job',

@@ -15,11 +15,14 @@ import { JobDialog } from '~/components/dashboard/job-dialog';
 import { Button } from '~/components/ui/button';
 import { Card } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
+import { Label } from '~/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
 import { duration, outcome, runtime, shortDate } from '~/lib/jobs';
 import type { Job } from '../../../proof';
 
 const column = createColumnHelper<Job>();
+const allOutcomes = 'all';
 
 export function History({ records, snapshotAt }: { records: readonly Job[]; snapshotAt: string }): ReactNode {
     const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -95,20 +98,30 @@ export function History({ records, snapshotAt }: { records: readonly Job[]; snap
                         Recent jobs
                     </h2>
                 </div>
-                <label className="text-muted-foreground flex items-center gap-2 text-xs font-medium">
-                    Outcome
-                    <select
+                <div className="flex items-center gap-2">
+                    <Label htmlFor="outcome-filter" className="text-muted-foreground text-xs">
+                        Outcome
+                    </Label>
+                    <Select
                         name="outcome"
-                        value={(outcomeColumn.getFilterValue() as string) ?? ''}
-                        onChange={(event) => outcomeColumn.setFilterValue(event.target.value || undefined)}
-                        className="border-input bg-card text-foreground min-h-10 cursor-pointer rounded-md border px-2.5 text-sm"
+                        value={(outcomeColumn.getFilterValue() as string) ?? allOutcomes}
+                        onValueChange={(value) => outcomeColumn.setFilterValue(value === allOutcomes ? undefined : value)}
                     >
-                        <option value="">All outcomes</option>
-                        {[...outcomeColumn.getFacetedUniqueValues().keys()].map((result: string) => (
-                            <option key={result}>{result}</option>
-                        ))}
-                    </select>
-                </label>
+                        <SelectTrigger id="outcome-filter" className="bg-card min-w-36 data-[size=default]:h-10">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value={allOutcomes} className="min-h-10">
+                                All outcomes
+                            </SelectItem>
+                            {[...outcomeColumn.getFacetedUniqueValues().keys()].map((result: string) => (
+                                <SelectItem key={result} value={result} className="min-h-10">
+                                    {result}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </div>
             </div>
             {table.getRowModel().rows.length ? (
                 <Table

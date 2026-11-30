@@ -74,7 +74,7 @@ function Dashboard(): ReactNode {
                         </RadioGroup>
                     </div>
                 </div>
-                <Summary records={records} />
+                <Summary records={records} snapshotAt={snapshotAt} />
                 <div className="grid gap-4 sm:gap-5 md:grid-cols-[1.55fr_1fr]">
                     <AttemptChart records={records} snapshotAt={snapshotAt} />
                     <Fleet jobs={jobs} snapshotAt={snapshotAt} concurrent={limits.concurrent} />

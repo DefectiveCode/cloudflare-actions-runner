@@ -3,7 +3,7 @@ import { Button } from '~/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover';
 import { cn } from '~/lib/utils';
 
-const reason = 'Container stop time not recorded';
+export const reason = 'Container stop time not recorded';
 
 export function EstimatedCost({ className }: { className?: string }): ReactNode {
     return (
