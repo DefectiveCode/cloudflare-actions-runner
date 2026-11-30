@@ -11,6 +11,7 @@ import {
     faCircleInfo,
     faCircleUser,
     faCopy,
+    faMagnifyingGlass,
     faSliders,
     faXmark,
 } from '@fortawesome/free-solid-svg-icons';
@@ -25,6 +26,7 @@ const iconMap: Record<string, typeof faXmark> = {
     'chevron-right': faChevronRight,
     'circle-user': faCircleUser,
     copy: faCopy,
+    search: faMagnifyingGlass,
     'chevron-up': faChevronUp,
     'circle-info': faCircleInfo,
     'arrow-up-right-from-square': faArrowUpRightFromSquare,

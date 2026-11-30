@@ -11,6 +11,8 @@ export const duration = (seconds: number) => (seconds < 60 ? `${seconds}s` : `${
 export const quantity = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 export const ago = (value: string, now: string) => `${Math.floor(secondsBetween(value, now) / 60)} min ago`;
 
+export const pullRequestUrl = (repository: string, number: number) => `https://github.com/${repository}/pull/${number}`;
+
 export const shortRefs = (value: string) => value.replace(/(@[0-9a-f]{7})[0-9a-f]{33}\b/g, '$1');
 
 const outcomes: Record<string, string> = { success: 'Succeeded', cancelled: 'Canceled', failure: 'Failed', in_progress: 'Running', queued: 'Queued' };

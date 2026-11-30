@@ -6,6 +6,7 @@ import { Shell } from '~/components/app/shell';
 import { DailyChart } from '~/components/dashboard/daily-chart';
 import { HealthStrip } from '~/components/dashboard/health-strip';
 import { History } from '~/components/dashboard/history';
+import { JobSearch } from '~/components/dashboard/job-search';
 import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { LiveRunners } from '~/components/dashboard/live-runners';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
@@ -13,9 +14,11 @@ import { Summary } from '~/components/dashboard/summary';
 import { periodRecords } from '~/lib/activity';
 import { utc } from '~/lib/jobs';
 import { useLimits } from '~/lib/limits';
+import { filterLabel, filterRecords, filterSchema } from '~/lib/search';
 import { snapshotQuery } from '~/lib/snapshot';
 
 export const Route = createFileRoute('/')({
+    validateSearch: filterSchema,
     loader: async ({ context }) => {
         await context.queryClient.ensureQueryData(snapshotQuery());
     },
@@ -24,13 +27,24 @@ export const Route = createFileRoute('/')({
 
 function Dashboard(): ReactNode {
     const { data } = useSuspenseQuery(snapshotQuery());
-    const { snapshotAt, installation, health, jobs } = data;
+    const { snapshotAt, installation, health, jobs, runs } = data;
+    const filter = Route.useSearch();
+    const navigate = Route.useNavigate();
+    const label = filterLabel(filter);
     const limits = useLimits(data.limits);
     const [period, setPeriod] = useState<'1' | '7' | '30'>('7');
     const days = Number(period);
     const records = useMemo(() => periodRecords(data, days), [data, days]);
+    const history = useMemo(() => (label ? filterRecords(data, filter) : records), [data, filter, label, records]);
     return (
-        <Shell actions={<LimitsDialog limits={limits} />}>
+        <Shell
+            actions={
+                <>
+                    <JobSearch snapshot={data} />
+                    <LimitsDialog limits={limits} />
+                </>
+            }
+        >
             <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2 pb-1">
                 <div>
                     <h1 className="text-4xl font-semibold tracking-tight">Runner overview</h1>
@@ -60,7 +74,13 @@ function Dashboard(): ReactNode {
                 <DailyChart records={records} snapshotAt={snapshotAt} days={days} />
                 <RunnerProblems records={records} jobs={jobs} snapshotAt={snapshotAt} />
             </div>
-            <History records={records} snapshotAt={snapshotAt} />
+            <History
+                records={history}
+                runs={runs}
+                snapshotAt={snapshotAt}
+                filter={label}
+                onClearFilter={() => navigate({ search: {}, resetScroll: false })}
+            />
         </Shell>
     );
 }

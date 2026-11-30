@@ -38,6 +38,10 @@ export type Health = Readonly<{ status: 'needs_setup' | 'connected' | 'verified'
 
 export type Installation = Readonly<{ organization: string; repositories: readonly string[]; runnerVersion: string }>;
 
+export type PullRequest = Readonly<{ number: number; title: string }>;
+
+export type Run = Readonly<{ pullRequest?: PullRequest }>;
+
 export type Snapshot = Readonly<{
     snapshotAt: string;
     installation: Installation;
@@ -47,6 +51,7 @@ export type Snapshot = Readonly<{
     liveRunners: readonly Readonly<{ launchId: string; state: RunnerState }>[];
     launches: readonly Launch[];
     jobs: readonly Job[];
+    runs: Readonly<Record<number, Run>>;
 }>;
 
 const memoryRate = 8 * 0.0000025;

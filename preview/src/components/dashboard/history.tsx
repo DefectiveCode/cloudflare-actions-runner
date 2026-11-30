@@ -17,7 +17,7 @@ import { Icon } from '~/components/ui/icon';
 import { Label } from '~/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { claimedLaunches, cost, costHelp, money, result, results, type Launch, type Records } from '~/lib/activity';
+import { claimedLaunches, cost, costHelp, money, result, results, type Launch, type Records, type Snapshot } from '~/lib/activity';
 import { clock, duration, quantity, runtime, shortDate } from '~/lib/jobs';
 import type { Job } from '../../../proof';
 
@@ -26,7 +26,15 @@ type Row = { job: Job; launch: Launch };
 const column = createColumnHelper<Row>();
 const allOutcomes = 'all';
 
-export function History({ records, snapshotAt }: { records: Records; snapshotAt: string }): ReactNode {
+type HistoryProps = {
+    records: Records;
+    runs: Snapshot['runs'];
+    snapshotAt: string;
+    filter: string | null;
+    onClearFilter: () => void;
+};
+
+export function History({ records, runs, snapshotAt, filter, onClearFilter }: HistoryProps): ReactNode {
     const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
     const data = useMemo(() => {
         const claimed = claimedLaunches(records.launches);
@@ -42,9 +50,11 @@ export function History({ records, snapshotAt }: { records: Records; snapshotAt:
                 header: 'Job',
                 cell: ({ row }) => {
                     const { job, launch } = row.original;
+                    const pullRequest = runs[job.runId].pullRequest;
                     return (
                         <JobDialog
                             job={job}
+                            pullRequest={pullRequest}
                             launch={launch}
                             snapshotAt={snapshotAt}
                             trigger={
@@ -55,6 +65,10 @@ export function History({ records, snapshotAt }: { records: Records; snapshotAt:
                                     </span>
                                     <span className="text-muted-foreground font-mono text-xs">
                                         {job.repository} · {shortDate(job.createdAt)} {clock(job.createdAt)}
+                                    </span>
+                                    <span className="text-muted-foreground font-mono text-xs">
+                                        {job.branch}
+                                        {pullRequest && ` · #${pullRequest.number}`}
                                     </span>
                                 </Button>
                             }
@@ -100,7 +114,7 @@ export function History({ records, snapshotAt }: { records: Records; snapshotAt:
                 ),
             }),
         ],
-        [snapshotAt]
+        [runs, snapshotAt]
     );
     const table = useReactTable({
         data,
@@ -114,15 +128,23 @@ export function History({ records, snapshotAt }: { records: Records; snapshotAt:
     });
     const outcomeColumn = table.getColumn('outcome')!;
     return (
-        <Card role="region" aria-labelledby="history-title" className="gap-0 overflow-hidden py-0">
+        <Card id="history" role="region" aria-labelledby="history-title" className="gap-0 overflow-hidden py-0">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4 sm:p-5">
                 <div>
                     <p className="eyebrow">History</p>
                     <h2 id="history-title" className="mt-2 text-xl leading-none font-semibold">
                         Recent jobs
                     </h2>
+                    {filter && <p className="text-muted-foreground mt-2 text-xs">Completed matches from all 30 days, not just the range above.</p>}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                    {filter && (
+                        <Button variant="secondary" className="h-auto min-h-10 max-w-full whitespace-normal" onClick={onClearFilter}>
+                            <span className="min-w-0 wrap-anywhere">{filter}</span>
+                            <span className="sr-only">, remove filter</span>
+                            <Icon name="xmark" size={12} />
+                        </Button>
+                    )}
                     <Label htmlFor="outcome-filter" className="text-muted-foreground text-xs">
                         Outcome
                     </Label>

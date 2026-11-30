@@ -19,7 +19,7 @@ const states: Record<RunnerState, { label: string; tone: string }> = {
 const row = 'flex w-full flex-col items-stretch gap-2 px-2 py-3 text-left';
 
 export function LiveRunners({ snapshot, concurrent }: { snapshot: Snapshot; concurrent: number }): ReactNode {
-    const { liveRunners, launches, jobs, limits, snapshotAt } = snapshot;
+    const { liveRunners, launches, jobs, runs, limits, snapshotAt } = snapshot;
     const live = liveRunners.map(({ launchId, state }) => {
         const launch = launches.find((item) => item.id === launchId)!;
         return { launch, state, job: jobs.find((item) => item.id === launch.jobId)! };
@@ -72,6 +72,7 @@ export function LiveRunners({ snapshot, concurrent }: { snapshot: Snapshot; conc
                                 {launch.claimedAt ? (
                                     <JobDialog
                                         job={job}
+                                        pullRequest={runs[job.runId].pullRequest}
                                         launch={launch}
                                         snapshotAt={snapshotAt}
                                         trigger={

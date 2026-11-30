@@ -1,4 +1,4 @@
-import type { Launch, ProblemReason, Snapshot } from './activity';
+import type { Launch, ProblemReason, Run, Snapshot } from './activity';
 import type { Onboarding } from './onboarding';
 import type { Job } from '../../proof';
 
@@ -16,13 +16,23 @@ const workloads = [
 ];
 
 const actors = ['mara-chen', 'devon-oyelaran', 'priya-natarajan', 'sam-ito'];
-const branches = ['main', 'feat/billing-export', 'fix/session-expiry', 'chore/dependency-bumps', 'feat/audit-log'];
-const titles = [
-    'Add CSV export for invoices',
-    'Fix session expiry on idle tabs',
-    'Bump dependencies',
-    'Record audit events for role changes',
+const pullRequests = [
+    { repo: 'api', number: 131, branch: 'fix/session-expiry', title: 'Fix session expiry on idle tabs', opened: 29, closed: 20 },
+    { repo: 'api', number: 136, branch: 'feat/audit-log', title: 'Record audit events for role changes', opened: 21, closed: 8 },
+    { repo: 'api', number: 142, branch: 'feat/rate-limit', title: 'Add rate limiter', opened: 6, closed: 0 },
+    { repo: 'api', number: 144, branch: 'fix/webhook-retries', title: 'Retry failed webhook deliveries', opened: 3, closed: 0 },
+    { repo: 'web', number: 318, branch: 'feat/billing-export', title: 'Add CSV export for invoices', opened: 29, closed: 14 },
+    { repo: 'web', number: 324, branch: 'chore/dependency-bumps', title: 'Bump dependencies', opened: 15, closed: 7 },
+    { repo: 'web', number: 331, branch: 'feat/settings-redesign', title: 'Redesign account settings', opened: 8, closed: 0 },
+    { repo: 'infra', number: 57, branch: 'chore/provider-upgrade', title: 'Upgrade the Cloudflare Terraform provider', opened: 29, closed: 12 },
+    { repo: 'infra', number: 61, branch: 'feat/preview-environments', title: 'Add preview environments', opened: 11, closed: 0 },
+];
+const commits = [
     'Tighten request validation',
+    'Cache repository lookups',
+    'Document the release process',
+    'Handle empty webhook payloads',
+    'Remove unused feature flag',
 ];
 
 const problems: Record<string, ProblemReason> = {
@@ -54,13 +64,18 @@ export function mockSnapshot(onboarding: Onboarding): Snapshot {
     };
     const jobs: Job[] = [];
     const launches: Launch[] = [];
+    const runs: Record<number, Run> = {};
 
     function queue(createdAt: number, workload: (typeof workloads)[number]): Job {
         const sequence = jobs.length + 1;
         const repository = `${organization}/${workload.repo}`;
         const id = 52_000_000_000 + sequence * 7919;
         const runId = 18_000_000_000 + sequence * 6151;
-        const branch = branches[next(branches.length)];
+        const daysAgo = Math.ceil((today - createdAt) / 86_400_000);
+        const open = pullRequests.filter((item) => item.repo === workload.repo && item.opened >= daysAgo && item.closed <= daysAgo);
+        const pull = [undefined, ...open][next(open.length + 1)];
+        const branch = pull?.branch ?? 'main';
+        runs[runId] = { pullRequest: pull && { number: pull.number, title: pull.title } };
         const record: Job = {
             id,
             runId,
@@ -81,14 +96,14 @@ export function mockSnapshot(onboarding: Onboarding): Snapshot {
             headSha: Array.from({ length: 5 }, () => next(2147483647).toString(16).padStart(8, '0')).join(''),
             workflowName: workload.workflow,
             workflowPath: `.github/workflows/${workload.file}`,
-            event: branch === 'main' ? 'push' : 'pull_request',
+            event: pull ? 'pull_request' : 'push',
             actor: actors[next(actors.length)],
-            displayTitle: titles[next(titles.length)],
+            displayTitle: commits[next(commits.length)],
             runnerGroup: null,
             steps: [],
         };
-        jobs.push(record);
-        return record;
+        jobs.push(pull ? { ...record, displayTitle: pull.title } : record);
+        return jobs[sequence - 1];
     }
 
     function steps(command: string, start: number, end: number, conclusion: string | null): Job['steps'] {
@@ -211,5 +226,6 @@ export function mockSnapshot(onboarding: Onboarding): Snapshot {
         ],
         launches,
         jobs,
+        runs,
     };
 }

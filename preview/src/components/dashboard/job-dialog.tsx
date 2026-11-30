@@ -1,15 +1,17 @@
-import type { ReactElement, ReactNode } from 'react';
-import { DetailDialog, Section } from '~/components/dashboard/detail-dialog';
+import type { ReactNode } from 'react';
+import { DetailDialog, Section, type DetailControl } from '~/components/dashboard/detail-dialog';
 import { JobBadge } from '~/components/dashboard/job-badge';
 import { Field, Help, Truncated } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
 import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
-import { cost, costHelp, money, result, type Launch } from '~/lib/activity';
-import { duration, outcome, runtime, secondsBetween, shortRefs, started, utc, wait } from '~/lib/jobs';
+import { cost, costHelp, money, result, type Launch, type PullRequest } from '~/lib/activity';
+import { duration, outcome, pullRequestUrl, runtime, secondsBetween, shortRefs, started, utc, wait } from '~/lib/jobs';
 import type { Job } from '../../../proof';
 
-export function JobDialog({ job, launch, snapshotAt, trigger }: { job: Job; launch: Launch; snapshotAt: string; trigger: ReactElement }): ReactNode {
+type JobDialogProps = DetailControl & { job: Job; pullRequest: PullRequest | undefined; launch: Launch; snapshotAt: string };
+
+export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: JobDialogProps): ReactNode {
     const run = runtime(job, snapshotAt);
     const start = started(job) ? job.startedAt : null;
     const canceled = job.conclusion === 'cancelled';
@@ -28,7 +30,7 @@ export function JobDialog({ job, launch, snapshotAt, trigger }: { job: Job; laun
         ],
     ] as const;
     return (
-        <DetailDialog trigger={trigger}>
+        <DetailDialog {...control}>
             <header className="space-y-1.5 pr-10">
                 <p className="eyebrow">Job details / Attempt {job.attempt}</p>
                 <DialogTitle className="text-2xl leading-tight">{job.name}</DialogTitle>
@@ -48,6 +50,21 @@ export function JobDialog({ job, launch, snapshotAt, trigger }: { job: Job; laun
                     </Field>
                     <Field label="Branch" help="The branch the workflow ran against.">
                         <Truncated value={job.branch} />
+                    </Field>
+                    <Field label="Pull request" help="The pull request GitHub linked to this workflow run, if any." className="sm:col-span-2">
+                        {pullRequest ? (
+                            <a
+                                href={pullRequestUrl(job.repository, pullRequest.number)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 underline underline-offset-4"
+                            >
+                                #{pullRequest.number} {pullRequest.title}
+                                <Icon name="arrow-up-right-from-square" size={11} />
+                            </a>
+                        ) : (
+                            'None'
+                        )}
                     </Field>
                     <Field label="Commit" help="The commit the run checked out, shown as its first seven characters.">
                         <a
