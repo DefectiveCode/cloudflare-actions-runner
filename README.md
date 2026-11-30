@@ -25,9 +25,22 @@ Run `bun --bun run format` to apply formatting.
 
 ## Dashboard preview
 
-After installing dependencies, run `bun run dev` and open the local URL Vite prints. The dashboard displays recorded GitHub Actions history and loads its data and assets locally. Changes to preview settings are saved in your browser; they do not configure a runner or change the recorded jobs.
+The dashboard is a server-rendered TanStack Start app in `preview/`. It displays recorded GitHub Actions history through a single server function and loads its data and assets locally. Runner limits are saved in your browser; they do not configure a runner or change the recorded jobs.
 
-Run `bun run build` to type-check the project and build the static dashboard in `node_modules/.cache/dashboard-preview-site/`.
+After installing dependencies, start the development server and open the local URL Vite prints:
+
+```sh
+bun run dev
+```
+
+Type-check and build into `node_modules/.cache/dashboard-preview-site/`, then serve that build on `http://127.0.0.1:48174`:
+
+```sh
+bun run build
+bun run preview
+```
+
+The build regenerates `preview/src/routeTree.gen.ts`; commit it when routes change.
 
 ## Community support
 

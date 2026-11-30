@@ -1,0 +1,93 @@
+@import 'tailwindcss' source(none);
+@source '../';
+
+:root {
+    --background: #faf9f6;
+    --foreground: #19202b;
+    --card: #fff;
+    --card-foreground: #19202b;
+    --primary: #19202b;
+    --primary-foreground: #fff;
+    --secondary: #f0efeb;
+    --secondary-foreground: #19202b;
+    --muted: #f0efeb;
+    --muted-foreground: #59616c;
+    --accent: #f0efeb;
+    --accent-foreground: #19202b;
+    --border: #e5e5e0;
+    --input: #828a96;
+    --ring: #c32119;
+    --brand: #c32119;
+    --brand-hover: #a81c15;
+    --brand-contrast: #fff;
+    --brand-red: #fe2b20;
+    --destructive: #b82018;
+    --night: #0d1117;
+    --wait: #687c91;
+    --success: #176641;
+    --success-surface: #e9f6ef;
+    color-scheme: light;
+}
+
+@theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-brand: var(--brand);
+    --color-brand-hover: var(--brand-hover);
+    --color-brand-contrast: var(--brand-contrast);
+    --color-brand-red: var(--brand-red);
+    --color-destructive: var(--destructive);
+    --color-night: var(--night);
+    --color-wait: var(--wait);
+    --color-success: var(--success);
+    --color-success-surface: var(--success-surface);
+    --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+}
+
+@layer base {
+    * {
+        border-color: var(--border);
+    }
+
+    body {
+        display: flex;
+        min-height: 100dvh;
+        flex-direction: column;
+        background: var(--background);
+        color: var(--foreground);
+        -webkit-font-smoothing: antialiased;
+        -webkit-text-size-adjust: 100%;
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 3px;
+    }
+}
+
+@utility frame {
+    width: min(78rem, calc(100% - clamp(2rem, 7vw, 6rem)));
+    margin-inline: auto;
+}
+
+@utility eyebrow {
+    color: var(--muted-foreground);
+    font-size: 0.6875rem;
+    font-weight: 650;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+}

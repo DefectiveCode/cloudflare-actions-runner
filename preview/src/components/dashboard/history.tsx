@@ -1,0 +1,132 @@
+import { useMemo, useState, type ReactNode } from 'react';
+import { createColumnHelper, flexRender, getCoreRowModel, getFilteredRowModel, useReactTable, type ColumnFiltersState } from '@tanstack/react-table';
+import { EstimatedCost } from '~/components/dashboard/estimated-cost';
+import { JobBadge } from '~/components/dashboard/job-badge';
+import { JobDialog } from '~/components/dashboard/job-dialog';
+import { Button } from '~/components/ui/button';
+import { Card } from '~/components/ui/card';
+import { Icon } from '~/components/ui/icon';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
+import { duration, outcome, runtime, shortDate } from '~/lib/jobs';
+import type { Job } from '../../../proof';
+
+const column = createColumnHelper<Job>();
+
+export function History({ records, snapshotAt }: { records: readonly Job[]; snapshotAt: string }): ReactNode {
+    const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+    const data = useMemo(() => records.filter((job) => job.status === 'completed').reverse(), [records]);
+    const columns = useMemo(
+        () => [
+            column.accessor('name', {
+                header: 'Job',
+                cell: ({ row: { original: job } }) => (
+                    <JobDialog
+                        job={job}
+                        snapshotAt={snapshotAt}
+                        trigger={
+                            <Button variant="ghost" className="h-auto min-h-14 flex-col items-start gap-0.5 px-2 text-left whitespace-normal">
+                                <span className="inline-flex items-center gap-1.5 font-semibold">
+                                    {job.name}
+                                    <Icon name="chevron-right" size={10} className="text-muted-foreground" />
+                                </span>
+                                <span className="text-muted-foreground font-mono text-xs">
+                                    Attempt {job.attempt} · {shortDate(job.createdAt)}
+                                </span>
+                            </Button>
+                        }
+                    />
+                ),
+            }),
+            column.accessor((job) => outcome(job), {
+                id: 'outcome',
+                header: 'Outcome',
+                filterFn: 'equalsString',
+                cell: ({ row }) => <JobBadge job={row.original} />,
+            }),
+            column.display({
+                id: 'duration',
+                header: 'Duration',
+                cell: ({ row }) => {
+                    const run = runtime(row.original, snapshotAt);
+                    return <span className="tabular-nums">{run === null ? 'Not started' : duration(run)}</span>;
+                },
+            }),
+            column.display({ id: 'cost', header: 'Estimated cost', cell: () => <EstimatedCost /> }),
+            column.display({
+                id: 'github',
+                header: 'GitHub',
+                cell: ({ row: { original: job } }) => (
+                    <Button asChild variant="ghost" size="icon" className="size-11">
+                        <a href={job.htmlUrl} target="_blank" rel="noopener noreferrer" aria-label={`View attempt ${job.attempt} on GitHub`}>
+                            <Icon name="github" size={18} />
+                        </a>
+                    </Button>
+                ),
+            }),
+        ],
+        [snapshotAt]
+    );
+    const table = useReactTable({
+        data,
+        columns,
+        state: { columnFilters },
+        onColumnFiltersChange: setColumnFilters,
+        getCoreRowModel: getCoreRowModel(),
+        getFilteredRowModel: getFilteredRowModel(),
+    });
+    const outcomeColumn = table.getColumn('outcome')!;
+    return (
+        <Card role="region" aria-labelledby="history-title" className="gap-0 overflow-hidden py-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4 sm:p-5">
+                <div>
+                    <p className="eyebrow">History</p>
+                    <h2 id="history-title" className="mt-2 text-xl leading-none font-semibold">
+                        Recent jobs
+                    </h2>
+                </div>
+                <label className="text-muted-foreground flex items-center gap-2 text-xs font-medium">
+                    Outcome
+                    <select
+                        name="outcome"
+                        value={(outcomeColumn.getFilterValue() as string) ?? ''}
+                        onChange={(event) => outcomeColumn.setFilterValue(event.target.value || undefined)}
+                        className="border-input bg-card text-foreground min-h-10 cursor-pointer rounded-md border px-2.5 text-sm"
+                    >
+                        <option value="">All outcomes</option>
+                        {[...new Set(data.map(outcome))].map((result) => (
+                            <option key={result}>{result}</option>
+                        ))}
+                    </select>
+                </label>
+            </div>
+            {table.getRowModel().rows.length ? (
+                <Table>
+                    <TableHeader className="bg-muted">
+                        {table.getHeaderGroups().map((group) => (
+                            <TableRow key={group.id}>
+                                {group.headers.map((header) => (
+                                    <TableHead key={header.id} className="text-muted-foreground px-3 text-xs first:ps-5 last:pe-5">
+                                        {flexRender(header.column.columnDef.header, header.getContext())}
+                                    </TableHead>
+                                ))}
+                            </TableRow>
+                        ))}
+                    </TableHeader>
+                    <TableBody>
+                        {table.getRowModel().rows.map((row) => (
+                            <TableRow key={row.id}>
+                                {row.getVisibleCells().map((cell) => (
+                                    <TableCell key={cell.id} className="px-3 first:ps-3 last:pe-5">
+                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                    </TableCell>
+                                ))}
+                            </TableRow>
+                        ))}
+                    </TableBody>
+                </Table>
+            ) : (
+                <p className="text-muted-foreground px-5 py-8 text-sm">No completed jobs match this selection.</p>
+            )}
+        </Card>
+    );
+}

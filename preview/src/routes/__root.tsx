@@ -1,0 +1,36 @@
+import type { ReactNode } from 'react';
+import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from '@tanstack/react-router';
+import type { QueryClient } from '@tanstack/react-query';
+import appCss from '~/styles/app.css?url';
+
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+    component: RootComponent,
+    notFoundComponent: () => <p className="frame py-10">Page not found.</p>,
+    head: () => ({
+        meta: [
+            { charSet: 'utf-8' },
+            { title: 'Cloudflare Actions Runner' },
+            { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+            { name: 'robots', content: 'noindex, nofollow' },
+            { name: 'theme-color', content: '#0d1117' },
+        ],
+        links: [
+            { rel: 'stylesheet', href: appCss },
+            { rel: 'icon', href: 'data:,' },
+        ],
+    }),
+});
+
+function RootComponent(): ReactNode {
+    return (
+        <html lang="en">
+            <head>
+                <HeadContent />
+            </head>
+            <body>
+                <Outlet />
+                <Scripts />
+            </body>
+        </html>
+    );
+}
