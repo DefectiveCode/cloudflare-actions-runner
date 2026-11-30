@@ -17,7 +17,7 @@ import { Icon } from '~/components/ui/icon';
 import { Label } from '~/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { claimedLaunches, cost, costHelp, money, result, results, type Launch, type Records, type Snapshot } from '~/lib/activity';
+import { claimedLaunches, cost, costHelp, money, result, results, runKey, type Launch, type Records, type Snapshot } from '~/lib/activity';
 import { clock, duration, quantity, runtime, shortDate } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 
@@ -50,7 +50,7 @@ export function History({ records, runs, snapshotAt, filter, onClearFilter }: Hi
                 header: 'Job',
                 cell: ({ row }) => {
                     const { job, launch } = row.original;
-                    const pullRequest = runs[job.runId].pullRequest;
+                    const pullRequest = runs[runKey(job)].pullRequest;
                     return (
                         <JobDialog
                             job={job}

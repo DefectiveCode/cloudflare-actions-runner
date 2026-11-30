@@ -1,6 +1,6 @@
 import { claimedProblemReasons, retryableReasons, runnerLabel, runnerProfile, type StopReason } from './cloudflare';
 import { releaseLimits } from './limits';
-import type { Launch, ProblemReason, Run, Snapshot } from './activity';
+import { runKey, type Launch, type ProblemReason, type Run, type Snapshot } from './activity';
 import type { Onboarding } from './onboarding';
 import type { Job } from './proof';
 
@@ -66,7 +66,7 @@ export function mockSnapshot(onboarding: Onboarding): Snapshot {
     };
     const jobs: Job[] = [];
     const launches: Launch[] = [];
-    const runs: Record<number, Run> = {};
+    const runs: Record<string, Run> = {};
 
     function queue(createdAt: number, workload: (typeof workloads)[number]): Job {
         const sequence = jobs.length + 1;
@@ -77,7 +77,7 @@ export function mockSnapshot(onboarding: Onboarding): Snapshot {
         const open = pullRequests.filter((item) => item.repo === workload.repo && item.opened >= daysAgo && item.closed <= daysAgo);
         const pull = [undefined, ...open][next(open.length + 1)];
         const branch = pull?.branch ?? 'main';
-        runs[runId] = { pullRequest: pull && { number: pull.number, title: pull.title } };
+        runs[runKey({ repository, runId, attempt: 1 })] = { pullRequest: pull && { number: pull.number, title: pull.title } };
         const record: Job = {
             id,
             runId,

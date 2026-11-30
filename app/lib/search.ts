@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { claimedLaunches, conclusions, result, type Launch, type PullRequest, type Records, type Result, type Snapshot } from './activity';
+import { claimedLaunches, result, runKey, type Launch, type PullRequest, type Records, type Result, type Snapshot } from './activity';
 import type { Job } from './proof';
 
 export const filterSchema = z.object({ repo: z.string().optional(), branch: z.string().optional(), pr: z.number().optional() });
@@ -31,7 +31,7 @@ export function filterRecords({ jobs, launches, runs }: Snapshot, { repo, branch
             (job) =>
                 (!repo || job.repository === repo) &&
                 (!branch || job.branch === branch) &&
-                (pr === undefined || runs[job.runId].pullRequest?.number === pr)
+                (pr === undefined || runs[runKey(job)].pullRequest?.number === pr)
         ),
         launches,
     };
@@ -49,7 +49,7 @@ function group(matches: readonly JobMatch[], keyOf: (match: JobMatch) => string 
             branch: match.job.branch,
             pullRequest: match.pullRequest,
             count: (current?.count ?? 0) + 1,
-            failed: (current?.failed ?? 0) + Number(conclusions[match.job.conclusion!] === 'Job failed'),
+            failed: (current?.failed ?? 0) + Number(match.result === 'Job failed'),
             last: current?.last ?? match.result,
         });
     }
@@ -62,7 +62,7 @@ export function searchIndex({ jobs, launches, runs }: Pick<Snapshot, 'jobs' | 'l
         .flatMap((job): JobMatch[] => {
             const launch = claimed.get(job.id);
             return launch || job.status === 'completed'
-                ? [{ job, launch, pullRequest: runs[job.runId].pullRequest, result: result(job, launch) }]
+                ? [{ job, launch, pullRequest: runs[runKey(job)].pullRequest, result: result(job, launch) }]
                 : [];
         })
         .reverse();
@@ -75,7 +75,7 @@ export function searchIndex({ jobs, launches, runs }: Pick<Snapshot, 'jobs' | 'l
 
 export const searchLimits = { pullRequests: 5, branches: 5, jobs: 8 };
 
-export type SearchResults = ReturnType<typeof searchIndex>;
+export type SearchResults = Readonly<{ jobs: JobMatch[]; pullRequests: JobGroup[]; branches: JobGroup[] }>;
 
 export const searchTerms = (query: string) =>
     query

@@ -8,11 +8,12 @@ import {
     isProblem,
     periodRecords,
     result,
+    runKey,
     summarize,
     totalCost,
     type Snapshot,
 } from '../app/lib/activity';
-import { runnerVersion } from '../app/lib/cloudflare';
+import { runnerLabel, runnerProfile, runnerVersion } from '../app/lib/cloudflare';
 import { filterRecords, type SearchResults } from '../app/lib/search';
 import type { TestCoordinator } from './fixture';
 import { repository, workflowJob, workflowRun } from './payloads';
@@ -30,20 +31,21 @@ const midnight = new Date().setUTCHours(0, 0, 0, 0);
 const at = (daysAgo: number, seconds = 0) => midnight - daysAgo * 86_400_000 + seconds * 1000;
 const iso = (time: number) => new Date(time).toISOString();
 
-type JobSeed = { run?: number; runner?: number; queued: number; completed?: number; conclusion?: string; name?: string };
+type JobSeed = { run?: number; attempt?: number; runner?: number; queued: number; completed?: number; conclusion?: string; name?: string };
 type LaunchSeed = { runner?: number; launched: number; claimed?: boolean; stopped?: number; reason?: string };
 
 async function installation(name: string) {
     const stub = (await coordinator(runtime, name)) as unknown as TestCoordinator;
     const query = async (sql: string, ...values: (string | number | null)[]) =>
         (await storage(runtime, 'TestCoordinator', name)).exec(sql, ...(values as string[]));
-    const job = (id: number, { run = id, runner, queued, completed, conclusion, name = 'Build' }: JobSeed) =>
+    const job = (id: number, { run = id, attempt = 1, runner, queued, completed, conclusion, name = 'Build' }: JobSeed) =>
         stub.recordJob(`job-${id}`, repository, {
             ...workflowJob,
             id,
             run_id: run,
+            run_attempt: attempt,
             name,
-            labels: [`cloudflare=${run}/runner=2cpu-linux-x64`],
+            labels: [runnerLabel(run)],
             status: completed ? 'completed' : runner ? 'in_progress' : 'queued',
             conclusion: completed ? (conclusion ?? 'success') : null,
             created_at: iso(queued),
@@ -51,10 +53,11 @@ async function installation(name: string) {
             completed_at: completed ? iso(completed) : null,
             runner_id: runner ?? null,
         } as never);
-    const run = (id: number, branch: string, changes: { sha?: string; pr?: number; title?: string } = {}) =>
-        stub.recordRun(`run-${id}`, repository, {
+    const run = (id: number, branch: string, changes: { attempt?: number; sha?: string; pr?: number; title?: string } = {}) =>
+        stub.recordRun(`run-${id}-${changes.attempt ?? 1}`, repository, {
             ...workflowRun,
             id,
+            run_attempt: changes.attempt ?? 1,
             head_branch: branch,
             head_sha: changes.sha ?? workflowRun.head_sha,
             display_title: changes.title ?? 'Tidy up',
@@ -63,10 +66,11 @@ async function installation(name: string) {
     const launch = (id: string, { runner, launched, claimed = false, stopped, reason }: LaunchSeed) =>
         query(
             `INSERT INTO launches (name, repo_id, label, runner_id, profile, launched_at, pickup_by, stop_by, claimed_at, stopped_at, stop_reason, cleanup)
-            VALUES (?, ?, 'label', ?, '2cpu-linux-x64', ?, ?, ?, ?, ?, ?, 'removed')`,
+            VALUES (?, ?, 'label', ?, ?, ?, ?, ?, ?, ?, ?, 'removed')`,
             id,
             repository.id,
             runner ?? null,
+            runnerProfile,
             launched,
             launched + 300_000,
             launched + 3_600_000,
@@ -98,13 +102,16 @@ test('card totals equal the chart sums and history rows for each period', async 
     await seed(4, at(4), 'failure', 'lost');
     await seed(5, at(6, 5), 'success', 'completed', at(7, 86_390));
     await seed(6, at(20), 'success');
+    await seed(10, at(7, 86_340), 'success', 'completed', at(6, 60));
     await launch('unused', { launched: at(2), stopped: at(2, 300), reason: 'unclaimed_timeout' });
     await job(7, { queued: at(2), completed: at(2, 60), conclusion: 'cancelled' });
     await job(8, { queued: at(2), completed: at(2, 60), conclusion: 'skipped' });
     await job(9, { queued: at(20), completed: at(20, 60), conclusion: 'cancelled' });
 
     const data = await snapshot(7);
-    expect(data.jobs.map(({ id }) => id).sort()).toEqual([1, 2, 3, 4, 5, 7, 8]);
+    expect(data.jobs.map(({ id }) => id).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 7, 8, 10]);
+    const [first] = buckets(periodRecords(data, 7), data.snapshotAt, 7);
+    expect(first).toMatchObject({ run: 1, succeeded: 1 });
     expect(data.jobs.find(({ id }) => id === 7)).toMatchObject({ status: 'completed', runnerId: null, runnerName: null });
     expect(data.installation).toEqual({ organization: 'DefectiveCode', repositories: [repository.full_name], runnerVersion });
     expect(await Bun.file('container/Dockerfile').text()).toContain(`actions-runner:${runnerVersion}@`);
@@ -123,8 +130,8 @@ test('card totals equal the chart sums and history rows for each period', async 
         expect(history.filter((value) => value === 'Succeeded')).toHaveLength(cards.succeeded);
         expect(history.filter((value) => value === 'Job failed')).toHaveLength(cards.failed);
     }
-    expect(summarize(periodRecords(data, 7), data.snapshotAt)).toMatchObject({ run: 6, succeeded: 1, failed: 1, canceled: 3, problems: 2 });
-    expect(summarize(periodRecords(await snapshot(30), 30), data.snapshotAt)).toMatchObject({ run: 9, succeeded: 3, canceled: 4, problems: 2 });
+    expect(summarize(periodRecords(data, 7), data.snapshotAt)).toMatchObject({ run: 7, succeeded: 2, failed: 1, canceled: 3, problems: 2 });
+    expect(summarize(periodRecords(await snapshot(30), 30), data.snapshotAt)).toMatchObject({ run: 10, succeeded: 4, canceled: 4, problems: 2 });
     expect(Object.keys(conclusions).map((conclusion) => result({ ...data.jobs[0], conclusion }, undefined))).toEqual([
         'Succeeded',
         'Succeeded',
@@ -182,19 +189,21 @@ test('stop reasons are classified at read time, stalled work is listed and cost 
         { launchId: 'booting', state: 'starting' },
     ]);
     expect(data.stalled).toEqual([
-        { repository: repository.full_name, label: 'cloudflare=5/runner=2cpu-linux-x64', jobId: 5 },
-        { repository: repository.full_name, label: 'cloudflare=6/runner=2cpu-linux-x64', jobId: null },
+        { repository: repository.full_name, label: runnerLabel(5), jobId: 5 },
+        { repository: repository.full_name, label: runnerLabel(6), jobId: null },
     ]);
     expect(data.jobs.find(({ id }) => id === 1)).toMatchObject({
         createdAt: iso(at(1)),
         completedAt: iso(at(1, 700)),
         runnerName: 'runner-1',
         workflowName: workflowJob.workflow_name,
-        branch: '',
+        branch: workflowJob.head_branch,
+        headSha: workflowJob.head_sha,
     });
 
+    expect(cost({ ...launches['runner-1'], stoppedAt: iso(at(1) + 1_400) }, data.snapshotAt)).toBeCloseTo(1.4 * 0.00006112, 10);
     expect(cost(launches['runner-1'], data.snapshotAt)).toBeCloseTo(600 * 0.00006112, 10);
-    expect(cost(launches.live, data.snapshotAt)).toBeCloseTo(60 * 0.00006112, 10);
+    expect(cost(launches.live, data.snapshotAt)).toBeCloseTo(60 * 0.00006112, 5);
     expect(totalCost([launches.failed, launches.unclaimed], data.snapshotAt)).toBeCloseTo(390 * 0.00006112, 10);
     await stub.idle();
 });
@@ -219,16 +228,30 @@ test('search finds a pull request number, branch, commit prefix and literal wild
     await job(30, { run: 1, queued: at(1) });
     await job(31, { run: 1, queued: at(2, 31), completed: at(2, 90), conclusion: 'cancelled' });
 
+    await job(32, { run: 1, runner: 32, queued: at(2, 32), completed: at(2, 200), conclusion: 'failure' });
+    await launch('runner-32', { runner: 32, launched: at(2, 32), claimed: true, stopped: at(2, 100), reason: 'lost' });
+    await run(1, 'feat/rate-limit', { attempt: 2, pr: 150 });
+    await job(33, { run: 1, attempt: 2, queued: at(3), completed: at(3, 60), conclusion: 'cancelled' });
+    await job(34, { run: 99, queued: at(3), completed: at(3, 60), conclusion: 'cancelled' });
+
     const ids = async (term: string) => (await search(term)).jobs.map(({ job: found }) => found.id);
     const byNumber = await search('#142');
     expect(byNumber.pullRequests).toMatchObject([
-        { pullRequest: { number: 142, title: 'Add rate limiter' }, branch: 'feat/rate-limit', count: 3, failed: 1, last: 'Canceled' },
+        { pullRequest: { number: 142, title: 'Add rate limiter' }, branch: 'feat/rate-limit', count: 4, failed: 1, last: 'Runner problem' },
     ]);
-    expect(byNumber.jobs.map(({ job: found }) => found.id)).toEqual([31, 2, 1]);
-    const history = filterRecords(await snapshot(7), { pr: 142 }).jobs.filter(({ status }) => status === 'completed');
+    expect(byNumber.jobs.map(({ job: found }) => found.id)).toEqual([32, 31, 2, 1]);
+    const data = await snapshot(7);
+    const history = filterRecords(data, { pr: 142 }).jobs.filter(({ status }) => status === 'completed');
     expect(history).toHaveLength(byNumber.pullRequests[0].count);
-    expect((await search('FEAT/rate')).branches).toMatchObject([{ branch: 'feat/rate-limit', count: 3, failed: 1 }]);
-    expect(await ids('a1b2c3d')).toEqual([31, 2, 1]);
+    const claimed = claimedLaunches(data.launches);
+    expect(history.filter((row) => result(row, claimed.get(row.id)) === 'Job failed')).toHaveLength(byNumber.pullRequests[0].failed);
+    expect(data.runs[runKey({ repository: repository.full_name, runId: 1, attempt: 1 })].pullRequest?.number).toBe(142);
+    expect(data.runs[runKey({ repository: repository.full_name, runId: 1, attempt: 2 })].pullRequest?.number).toBe(150);
+    expect((await search('#150')).pullRequests).toMatchObject([{ key: `${repository.full_name}#150`, count: 1 }]);
+    expect((await search('FEAT/rate')).branches).toMatchObject([{ branch: 'feat/rate-limit', count: 5, failed: 1 }]);
+    expect((await search(workflowJob.head_branch)).branches).toMatchObject([{ branch: workflowJob.head_branch, count: 1 }]);
+    expect(await ids(`${workflowJob.head_sha.slice(0, 7)} ${workflowJob.head_branch}`)).toEqual([34]);
+    expect(await ids('a1b2c3d')).toEqual([32, 31, 2, 1]);
     expect(await ids('b2c3d4e')).toEqual([]);
     expect(await ids('rate lint')).toEqual([1]);
     expect((await search('%')).branches.map(({ branch }) => branch)).toEqual(['chore/100%-coverage']);

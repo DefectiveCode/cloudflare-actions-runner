@@ -7,7 +7,7 @@ import { Icon } from '~/components/ui/icon';
 import { Progress } from '~/components/ui/progress';
 import { duration, secondsBetween } from '~/lib/jobs';
 import { cn } from '~/lib/utils';
-import type { RunnerState, Snapshot } from '~/lib/activity';
+import { runKey, type RunnerState, type Snapshot } from '~/lib/activity';
 
 const states: Record<RunnerState, { label: string; tone: string }> = {
     starting: { label: 'Starting', tone: 'bg-secondary text-secondary-foreground' },
@@ -72,7 +72,7 @@ export function LiveRunners({ snapshot }: { snapshot: Snapshot }): ReactNode {
                                 {launch.claimedAt ? (
                                     <JobDialog
                                         job={job!}
-                                        pullRequest={runs[job!.runId].pullRequest}
+                                        pullRequest={runs[runKey(job!)].pullRequest}
                                         launch={launch}
                                         snapshotAt={snapshotAt}
                                         trigger={
