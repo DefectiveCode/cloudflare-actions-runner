@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { HealthStrip } from '~/components/dashboard/health-strip';
 import { GitHubStep, LimitsStep, RepositoriesStep, TestStep } from '~/components/dashboard/setup-steps';
@@ -6,19 +7,31 @@ import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
-import { currentStep, setupSteps, type StepId } from '~/lib/onboarding';
+import { currentStep, setupSteps, type Onboarding, type StepId } from '~/lib/onboarding';
+import { checkAppDeleted } from '~/lib/snapshot';
 import { cn } from '~/lib/utils';
 import type { Snapshot } from '~/lib/activity';
 
 export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
-    const { onboarding, installation, health, snapshotAt } = snapshot;
+    const { installation, health, snapshotAt } = snapshot;
+    const { data: deleted = false } = useQuery({
+        queryKey: ['app-deleted', installation.appSlug],
+        queryFn: () => checkAppDeleted(),
+        enabled: installation.appSlug !== null,
+    });
+    const onboarding: Onboarding = deleted ? { ...snapshot.onboarding, githubApp: 'none', repositories: 0 } : snapshot.onboarding;
     const [selected, setSelected] = useState<StepId | null>(null);
     const current = currentStep(onboarding);
     const active = selected ?? setupSteps[current].id;
 
     const panels: Record<StepId, ReactNode> = {
         github: (
-            <GitHubStep organization={installation.organization} done={onboarding.githubApp === 'registered'} onContinue={() => setSelected(null)} />
+            <GitHubStep
+                organization={installation.organization}
+                done={onboarding.githubApp === 'registered'}
+                deleted={deleted}
+                onContinue={() => setSelected(null)}
+            />
         ),
         repositories: <RepositoriesStep installation={installation} done={onboarding.repositories > 0} onContinue={() => setSelected(null)} />,
         limits: <LimitsStep limits={snapshot.limits} onSaved={() => setSelected(null)} />,

@@ -32,12 +32,20 @@ export const startManifest = createServerFn({ method: 'POST' })
     .middleware([requireOwner])
     .validator(appSchema)
     .handler(async ({ data }) => {
-        const state = await coordinator().createManifestState(getCookie(sessionCookie)!);
+        const state = await coordinator().createState(getCookie(sessionCookie)!, 'register');
         return {
             action: registrationUrl(data.organization, state),
             manifest: JSON.stringify(appManifest(getRequestUrl().origin, data.name)),
         };
     });
+
+export const startInstallation = createServerFn({ method: 'POST' })
+    .middleware([requireOwner])
+    .handler(async (): Promise<string> => await coordinator().installationUrl(getCookie(sessionCookie)!));
+
+export const checkAppDeleted = createServerFn({ method: 'GET' })
+    .middleware([requireOwner])
+    .handler(async (): Promise<boolean> => await coordinator().appDeleted());
 
 export const snapshotKey = ['snapshot'];
 export const searchKey = ['search'];

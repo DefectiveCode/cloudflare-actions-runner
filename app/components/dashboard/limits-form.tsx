@@ -4,6 +4,7 @@ import { useServerFn } from '@tanstack/react-start';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
 import { Separator } from '~/components/ui/separator';
+import { validatedForm } from '~/lib/form';
 import { limitFields, limitsSchema, type Limits } from '~/lib/limits';
 import { saveLimits, snapshotKey } from '~/lib/snapshot';
 
@@ -19,16 +20,8 @@ export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSa
     });
     function save(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
-        const form = event.currentTarget;
-        const parsed = limitsSchema.safeParse(Object.fromEntries(new FormData(form)));
-        if (!parsed.success) {
-            const [issue] = parsed.error.issues;
-            const input = form.elements.namedItem(String(issue?.path[0])) as HTMLInputElement;
-            input.setCustomValidity(issue?.message ?? '');
-            input.reportValidity();
-            return;
-        }
-        mutation.mutate(parsed.data);
+        const limits = validatedForm(limitsSchema, event.currentTarget);
+        if (limits) mutation.mutate(limits);
     }
     return (
         <form

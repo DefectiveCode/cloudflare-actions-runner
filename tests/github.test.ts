@@ -47,6 +47,22 @@ test('queued jobs come from the queued and running runs of every installed repos
     ]);
 });
 
+test('a failing repository is skipped, the others are kept, and one pass shares its request budget', async () => {
+    const { github, queuedJobs } = client();
+    github.installed.push({ id: 5, full_name: 'DefectiveCode/broken' });
+    github.state.failing = 'DefectiveCode/broken';
+    const logged = spyOn(console, 'error').mockImplementation(() => {});
+    expect((await queuedJobs()).map(({ repository: found }) => found.full_name)).toEqual([repository.full_name]);
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
+
+    github.state.failing = undefined;
+    github.installed.push(...Array.from({ length: 40 }, (_, index) => ({ id: 100 + index, full_name: `DefectiveCode/extra-${index}` })));
+    github.calls.length = 0;
+    await queuedJobs();
+    expect(github.calls.filter(({ call }) => call.includes('/actions/runs'))).toHaveLength(50);
+});
+
 test('a missing runner is absent, and any other refusal is thrown', async () => {
     const { deleteRunner } = client();
     expect(await deleteRunner({ ...target, runnerId: 1 })).toBe('deleted');

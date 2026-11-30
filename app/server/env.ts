@@ -6,5 +6,4 @@ export interface Env {
     RUNNER: DurableObjectNamespace<RunnerContainer>;
     CF_VERSION_METADATA: WorkerVersionMetadata;
     RESET_OWNER?: string;
-    WEBHOOK_SECRET?: string;
 }

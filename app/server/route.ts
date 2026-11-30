@@ -1,5 +1,6 @@
+import { redirect } from '@tanstack/react-router';
 import { parse } from 'cookie-es';
-import { appInstallUrl, installedPath, manifestCallbackPath, webhookPath } from '../lib/github-app';
+import { installedPath, manifestCallbackPath, webhookPath } from '../lib/github-app';
 import { livePath, sessionCookie } from '../lib/session';
 import { installation } from './coordinator';
 import type { Env } from './env';
@@ -10,21 +11,28 @@ function live(request: Request, env: Env) {
     return installation(env).fetch(request);
 }
 
-const redirect = (location: string) => new Response(null, { status: 303, headers: { Location: location } });
+const seeOther = (href: string) => redirect({ href, statusCode: 303 });
+
+const refuse = (message: string, status: number) => new Response(message, { status });
 
 async function github(request: Request, env: Env) {
     const { pathname, searchParams } = new URL(request.url);
     const coordinator = installation(env);
     const token = parse(request.headers.get('Cookie') ?? '')[sessionCookie];
-    if (!token || !(await coordinator.session(token))) return redirect('/sign-in');
+    if (!token || !(await coordinator.session(token))) return seeOther('/sign-in');
+    const state = searchParams.get('state') ?? '';
+    const expired = () => refuse('This GitHub setup link was already used or has expired. Start again from the setup guide.', 403);
 
     if (pathname === installedPath) {
-        await coordinator.connectInstallation(Number(searchParams.get('installation_id')));
-        return redirect('/setup');
+        const installed = await coordinator.installApp(token, Number(searchParams.get('installation_id')), state);
+        return installed ? seeOther('/setup') : expired();
     }
-    const slug = await coordinator.registerApp(token, searchParams.get('code') ?? '', searchParams.get('state') ?? '');
-    if (!slug) return new Response('This GitHub setup link was already used or has expired. Start again from the setup guide.', { status: 403 });
-    return redirect(appInstallUrl(slug));
+    const registered = await coordinator.registerApp(token, searchParams.get('code') ?? '', state);
+    if (!registered) return expired();
+    if (!registered.stored) {
+        return refuse(`A GitHub App is already connected to this installation. GitHub also created "${registered.slug}"; delete it on GitHub.`, 409);
+    }
+    return seeOther(await coordinator.installationUrl(token));
 }
 
 export function route(request: Request, env: Env, fallback: (request: Request) => Response | Promise<Response>) {

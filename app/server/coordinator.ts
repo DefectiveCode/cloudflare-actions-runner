@@ -4,9 +4,10 @@ import { parse } from 'cookie-es';
 import { throttle } from 'es-toolkit';
 import { timingSafeEqual } from 'node:crypto';
 import { retryableReasons, runnerLabel, runnerProfile, type StopReason } from '../lib/cloudflare';
+import { appInstallUrl } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { changedMessage, sessionCookie, sessionEnded, signedOutMessage } from '../lib/session';
-import { connectGitHub, convertManifest, disconnected, type GitHubClient } from './github';
+import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
 import { readSnapshot, searchRecords } from './queries';
 import type { Env } from './env';
 
@@ -23,7 +24,7 @@ const tickMs = 5 * 60 * 1000;
 const retryDelayMs = 30 * 1000;
 const backoffCapMs = 5 * 60 * 1000;
 const broadcastWindowMs = 100;
-const manifestStateMs = 60 * 60 * 1000;
+const githubStateMs = 60 * 60 * 1000;
 const unexpiredSession = 'expires_at > ?';
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
@@ -46,6 +47,8 @@ type StoredApp = {
     webhook_secret: string;
     installation_id: number | null;
 };
+
+type StatePurpose = 'register' | 'install';
 
 export type SignedIn = { token: string } | { error: 'refused' | 'limited' };
 
@@ -157,7 +160,7 @@ export class Coordinator extends DurableObject<Env> {
                 last_counted_at INTEGER, next_launch_at INTEGER, PRIMARY KEY (repo_id, label));
             CREATE TABLE IF NOT EXISTS app (id INTEGER PRIMARY KEY CHECK (id = 1), app_id INTEGER NOT NULL, slug TEXT NOT NULL, owner TEXT NOT NULL,
                 client_id TEXT NOT NULL, private_key TEXT NOT NULL, webhook_secret TEXT NOT NULL, installation_id INTEGER);
-            CREATE TABLE IF NOT EXISTS manifest_states (hash BLOB PRIMARY KEY, session_id BLOB NOT NULL, expires_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS github_states (hash BLOB PRIMARY KEY, session_id BLOB NOT NULL, purpose TEXT NOT NULL, expires_at INTEGER NOT NULL);
         `);
         this.github = this.storedClient();
         if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
@@ -172,60 +175,71 @@ export class Coordinator extends DurableObject<Env> {
         return new Response(null, { status: 101, webSocket: client });
     }
 
-    async webhookSecret() {
-        return this.app()?.webhook_secret ?? this.env.WEBHOOK_SECRET;
+    async webhookApp() {
+        const app = this.app();
+        return app && { secret: app.webhook_secret, installationId: app.installation_id };
     }
 
-    async createManifestState(token: string) {
+    async createState(token: string, purpose: StatePurpose) {
         const state = crypto.getRandomValues(new Uint8Array(32)).toHex();
         const now = Date.now();
         const [hash, session] = [await digest(state), await digest(token)];
-        this.ctx.storage.sql.exec('DELETE FROM manifest_states WHERE expires_at <= ?', now);
+        this.ctx.storage.sql.exec('DELETE FROM github_states WHERE expires_at <= ?', now);
         this.ctx.storage.sql.exec(
-            'INSERT INTO manifest_states (hash, session_id, expires_at) VALUES (?, ?, ?)',
+            'INSERT INTO github_states (hash, session_id, purpose, expires_at) VALUES (?, ?, ?, ?)',
             hash,
             session,
-            now + manifestStateMs
+            purpose,
+            now + githubStateMs
         );
         return state;
     }
 
+    async installationUrl(token: string) {
+        const state = await this.createState(token, 'install');
+        return appInstallUrl(this.app()!.slug, state);
+    }
+
+    async appDeleted() {
+        const app = this.app();
+        return app !== undefined && (await this.within(isAppDeleted({ appId: app.app_id, privateKey: app.private_key })));
+    }
+
     async registerApp(token: string, code: string, state: string) {
-        const consumed = this.ctx.storage.sql
+        if (!(await this.consumeState(token, state, 'register'))) return null;
+        const previous = this.app();
+        const replaceable = await this.appDeleted();
+        const app = await this.within(convertManifest(code));
+        if (replaceable) this.ctx.storage.sql.exec('DELETE FROM app WHERE app_id = ?', previous!.app_id);
+        const stored = this.ctx.storage.sql
             .exec(
-                'DELETE FROM manifest_states WHERE hash = ? AND session_id = ? AND expires_at > ? RETURNING hash',
-                await digest(state),
-                await digest(token),
-                Date.now()
+                `INSERT INTO app (id, app_id, slug, owner, client_id, private_key, webhook_secret) VALUES (1, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT DO NOTHING RETURNING id`,
+                app.appId,
+                app.slug,
+                app.owner,
+                app.clientId,
+                app.privateKey,
+                app.webhookSecret
             )
             .toArray();
-        if (!consumed.length) return null;
-        const app = await this.within(convertManifest(code));
-        this.ctx.storage.sql.exec(
-            `INSERT OR REPLACE INTO app (id, app_id, slug, owner, client_id, private_key, webhook_secret) VALUES (1, ?, ?, ?, ?, ?, ?)`,
-            app.appId,
-            app.slug,
-            app.owner,
-            app.clientId,
-            app.privateKey,
-            app.webhookSecret
-        );
+        if (!stored.length) return { slug: app.slug, stored: false };
         this.ctx.storage.kv.delete('installed_repositories');
         this.github = disconnected;
         this.changed();
-        return app.slug;
+        return { slug: app.slug, stored: true };
     }
 
-    async connectInstallation(installationId: number) {
-        const { app_id, private_key } = this.app()!;
-        const client = connectGitHub({ appId: app_id, privateKey: private_key, installationId });
-        const repositories = await this.within(client.repositories());
-        this.ctx.storage.sql.exec('UPDATE app SET installation_id = ?', installationId);
-        this.ctx.storage.kv.put('installed_repositories', repositories.map(({ full_name }) => full_name).sort());
-        this.github = client;
-        this.ctx.storage.kv.put('tick_at', Date.now());
-        this.changed();
-        await this.reconcile();
+    async installApp(token: string, installationId: number, state: string) {
+        const app = this.app();
+        if (app?.installation_id === installationId) return true;
+        if (!app || !(await this.consumeState(token, state, 'install'))) return false;
+        return this.adoptInstallation(app, installationId, app.installation_id);
+    }
+
+    async refreshInstallation(installationId: number) {
+        const app = this.app();
+        if (app?.installation_id === installationId) await this.adoptInstallation(app, installationId, installationId);
     }
 
     async disconnectInstallation(installationId: number) {
@@ -363,6 +377,33 @@ export class Coordinator extends DurableObject<Env> {
 
     protected app() {
         return this.ctx.storage.sql.exec<StoredApp>('SELECT app_id, slug, owner, private_key, webhook_secret, installation_id FROM app').toArray()[0];
+    }
+
+    protected async consumeState(token: string, state: string, purpose: StatePurpose) {
+        const [hash, session] = [await digest(state), await digest(token)];
+        const consumed = this.ctx.storage.sql.exec(
+            'DELETE FROM github_states WHERE hash = ? AND session_id = ? AND purpose = ? AND expires_at > ? RETURNING hash',
+            hash,
+            session,
+            purpose,
+            Date.now()
+        );
+        return consumed.toArray().length > 0;
+    }
+
+    protected async adoptInstallation({ app_id, private_key }: StoredApp, installationId: number, expected: number | null) {
+        const client = connectGitHub({ appId: app_id, privateKey: private_key, installationId });
+        const repositories = await this.within(client.repositories());
+        const adopted = this.ctx.storage.sql
+            .exec('UPDATE app SET installation_id = ? WHERE app_id = ? AND installation_id IS ? RETURNING id', installationId, app_id, expected)
+            .toArray();
+        if (!adopted.length) return false;
+        this.ctx.storage.kv.put('installed_repositories', repositories.map(({ full_name }) => full_name).sort());
+        this.github = client;
+        this.ctx.storage.kv.put('tick_at', Date.now());
+        this.changed();
+        await this.reconcile();
+        return true;
     }
 
     protected storedClient(): GitHubClient {

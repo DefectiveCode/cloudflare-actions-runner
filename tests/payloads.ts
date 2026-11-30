@@ -1,3 +1,6 @@
+export const installationId = 1;
+export const webhookSecret = 'test-webhook';
+
 export const repository = {
     id: 17273051,
     node_id: 'R_kgDOAQeRWw',

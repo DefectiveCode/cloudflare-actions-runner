@@ -12,18 +12,20 @@ export async function webhook(request: Request, env: Env) {
 
     const body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     const coordinator = installation(env);
-    const secret = await coordinator.webhookSecret();
-    if (!secret || !body) return new Response(null, { status: 401 });
-    const webhooks = new Webhooks({ secret });
+    const app = await coordinator.webhookApp();
+    if (!app || !body) return new Response(null, { status: 401 });
+    const webhooks = new Webhooks({ secret: app.secret });
     if (!(await webhooks.verify(body, signature))) return new Response(null, { status: 401 });
 
-    webhooks.on('workflow_run', ({ payload }) => coordinator.recordRun(id, payload.repository, payload.workflow_run));
-    webhooks.on('workflow_job', ({ payload }) => coordinator.recordJob(id, payload.repository, payload.workflow_job));
-    webhooks.on(['installation', 'installation_repositories'], ({ payload }) =>
-        payload.action === 'deleted' || payload.action === 'suspend'
-            ? coordinator.disconnectInstallation(payload.installation.id)
-            : coordinator.connectInstallation(payload.installation.id)
-    );
+    const installed = (payload: { installation?: { id: number } }) => payload.installation?.id === app.installationId;
+    webhooks.on('workflow_run', async ({ payload }) => {
+        if (installed(payload)) await coordinator.recordRun(id, payload.repository, payload.workflow_run);
+    });
+    webhooks.on('workflow_job', async ({ payload }) => {
+        if (installed(payload)) await coordinator.recordJob(id, payload.repository, payload.workflow_job);
+    });
+    webhooks.on('installation_repositories', ({ payload }) => coordinator.refreshInstallation(payload.installation.id));
+    webhooks.on('installation.deleted', ({ payload }) => coordinator.disconnectInstallation(payload.installation.id));
     await webhooks.receive({ id, name: request.headers.get('X-GitHub-Event'), payload: JSON.parse(body) } as EmitterWebhookEvent);
     return new Response(null, { status: 204 });
 }

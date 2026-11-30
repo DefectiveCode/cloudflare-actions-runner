@@ -1,7 +1,7 @@
 import { App } from '@octokit/app';
 import { Octokit } from '@octokit/core';
 import { RequestError } from '@octokit/request-error';
-import { limitAsync } from 'es-toolkit';
+import { limitAsync, shuffle } from 'es-toolkit';
 import { createPrivateKey } from 'node:crypto';
 import type { QueuedJobs, Repository, WorkflowJob } from './coordinator';
 
@@ -24,6 +24,14 @@ const defaultRunnerGroupId = 1;
 const repositoriesAtOnce = 5;
 const activeRunStatuses = ['queued', 'in_progress'] as const;
 const per_page = 100;
+const requestTimeoutMs = 10 * 1000;
+const backfillTimeoutMs = 25 * 1000;
+const backfillRequests = 50;
+
+const timedFetch = (input: string, init: RequestInit) =>
+    fetch(input, { ...init, signal: AbortSignal.any([AbortSignal.timeout(requestTimeoutMs), ...(init.signal ? [init.signal] : [])]) });
+
+const TimedOctokit = Octokit.defaults({ request: { fetch: timedFetch } });
 
 const refuse = async (): Promise<never> => {
     throw new Error('GitHub App not connected');
@@ -32,7 +40,7 @@ const refuse = async (): Promise<never> => {
 export const disconnected: GitHubClient = { connected: false, jitConfig: refuse, deleteRunner: refuse, queuedJobs: refuse };
 
 export async function convertManifest(code: string) {
-    const { data } = await new Octokit().request('POST /app-manifests/{code}/conversions', { code });
+    const { data } = await new TimedOctokit().request('POST /app-manifests/{code}/conversions', { code });
     return {
         appId: data.id,
         slug: data.slug!,
@@ -43,8 +51,22 @@ export async function convertManifest(code: string) {
     };
 }
 
+const appAuthenticated = (appId: number, privateKey: string) => new App({ appId, privateKey, Octokit: TimedOctokit });
+
+export function isAppDeleted({ appId, privateKey }: Pick<Credentials, 'appId' | 'privateKey'>) {
+    return appAuthenticated(appId, privateKey)
+        .octokit.request('GET /app')
+        .then(
+            () => false,
+            (error) => {
+                if (error instanceof RequestError && (error.status === 401 || error.status === 404)) return true;
+                throw error;
+            }
+        );
+}
+
 export function connectGitHub({ appId, privateKey, installationId }: Credentials) {
-    const app = new App({ appId, privateKey });
+    const app = appAuthenticated(appId, privateKey);
     const octokit = () => app.getInstallationOctokit(installationId);
 
     const repositories = async () => {
@@ -55,23 +77,39 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
         return found;
     };
 
-    const queuedIn = async (repository: Repository): Promise<QueuedJobs> => {
-        const client = await octokit();
-        const [owner, repo] = repository.full_name.split('/');
-        const jobs: WorkflowJob[] = [];
-        for (const status of activeRunStatuses) {
-            const { data } = await client.request('GET /repos/{owner}/{repo}/actions/runs', { owner, repo, status, per_page });
-            for (const { id } of data.workflow_runs) {
-                const run = await client.request('GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs', {
-                    owner,
-                    repo,
-                    run_id: Number(id),
-                    per_page,
-                });
-                jobs.push(...(run.data.jobs.filter((job) => job.status === 'queued') as unknown as WorkflowJob[]));
+    const queuedJobs = async () => {
+        const request = { signal: AbortSignal.timeout(backfillTimeoutMs) };
+        let remaining = backfillRequests;
+        const spend = () => remaining > 0 && remaining-- > 0;
+
+        const queuedIn = async (repository: Repository): Promise<QueuedJobs> => {
+            const client = await octokit();
+            const [owner, repo] = repository.full_name.split('/');
+            const jobs: WorkflowJob[] = [];
+            for (const status of activeRunStatuses) {
+                if (!spend()) break;
+                const { data } = await client.request('GET /repos/{owner}/{repo}/actions/runs', { owner, repo, status, per_page, request });
+                for (const { id } of data.workflow_runs) {
+                    if (!spend()) break;
+                    const run = await client.request('GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs', {
+                        owner,
+                        repo,
+                        run_id: Number(id),
+                        per_page,
+                        request,
+                    });
+                    jobs.push(...(run.data.jobs.filter((job) => job.status === 'queued') as unknown as WorkflowJob[]));
+                }
             }
-        }
-        return { repository, jobs };
+            return { repository, jobs };
+        };
+
+        const settled = await Promise.allSettled(shuffle(await repositories()).map(limitAsync(queuedIn, repositoriesAtOnce)));
+        return settled.flatMap((result) => {
+            if (result.status === 'fulfilled') return [result.value];
+            console.error(result.reason);
+            return [];
+        });
     };
 
     return {
@@ -99,8 +137,6 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
                 }
             );
         },
-        async queuedJobs() {
-            return Promise.all((await repositories()).map(limitAsync(queuedIn, repositoriesAtOnce)));
-        },
+        queuedJobs,
     } satisfies GitHubClient & { repositories: () => Promise<Repository[]> };
 }

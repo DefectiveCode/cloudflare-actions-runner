@@ -21,7 +21,23 @@ export const appName = (host: string) =>
         .replace(/[.:]/g, '-')
         .slice(0, appNameLimit);
 
-export const appInstallUrl = (slug: string) => `https://github.com/apps/${slug}/installations/new`;
+export const appInstallUrl = (slug: string, state?: string) => `https://github.com/apps/${slug}/installations/new${state ? `?state=${state}` : ''}`;
+
+export const appPermissions = [
+    {
+        permission: 'administration',
+        access: 'write',
+        name: 'Administration',
+        reason: 'Registers a one-time runner for the repository that has a waiting job.',
+    },
+    { permission: 'actions', access: 'read', name: 'Actions', reason: 'Sees whether each job is queued, running or finished.' },
+    { permission: 'metadata', access: 'read', name: 'Metadata', reason: 'Lists the repositories the app is installed on. GitHub requires it.' },
+] as const;
+
+export const appEvents = [
+    { event: 'workflow_job', name: 'Workflow job events', reason: 'GitHub notifies this installation when a job is queued, starts or completes.' },
+    { event: 'workflow_run', name: 'Workflow run events', reason: 'Links jobs to their branch, commit and pull request.' },
+] as const;
 
 export const registrationUrl = (organization: string, state: string) =>
     `https://github.com/organizations/${organization}/settings/apps/new?state=${state}`;
@@ -34,6 +50,6 @@ export const appManifest = (origin: string, name: string) => ({
     setup_url: `${origin}${installedPath}`,
     setup_on_update: true,
     public: false,
-    default_events: ['workflow_job', 'workflow_run'],
-    default_permissions: { administration: 'write', actions: 'read', metadata: 'read' },
+    default_events: appEvents.map(({ event }) => event),
+    default_permissions: Object.fromEntries(appPermissions.map(({ permission, access }) => [permission, access])),
 });

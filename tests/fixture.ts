@@ -3,7 +3,7 @@ import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
 import type { GitHubClient, JitRequest } from '../app/server/github';
 import { route } from '../app/server/route';
 import type { Env } from '../app/server/env';
-import { repository } from './payloads';
+import { installationId, repository, webhookSecret } from './payloads';
 
 export { Coordinator };
 
@@ -47,7 +47,9 @@ export class TestCoordinator extends Coordinator {
 
     async install(repositories: string[]) {
         this.ctx.storage.sql.exec(
-            "INSERT INTO app (id, app_id, slug, owner, client_id, private_key, webhook_secret, installation_id) VALUES (1, 1, 'runner-test', 'DefectiveCode', 'client', 'key', 'secret', 1)"
+            "INSERT INTO app (id, app_id, slug, owner, client_id, private_key, webhook_secret, installation_id) VALUES (1, 1, 'runner-test', 'DefectiveCode', 'client', 'key', ?, ?)",
+            webhookSecret,
+            installationId
         );
         this.ctx.storage.kv.put('installed_repositories', repositories);
     }

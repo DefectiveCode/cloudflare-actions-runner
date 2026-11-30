@@ -1,13 +1,13 @@
 import { createHmac } from 'node:crypto';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import type { Coordinator } from '../app/server/coordinator';
+import { webhookSecret } from './payloads';
 
 type Options = Parameters<typeof convertV4MiniflareOptions>[0];
 
 const config = Bun.JSONC.parse(await Bun.file('wrangler.jsonc').text()) as { compatibility_date: string; compatibility_flags: string[] };
 
 export const password = 'correct horse battery';
-export const webhookSecret = 'test-webhook';
 
 export async function bundle(entrypoint: string) {
     const build = await Bun.build({ entrypoints: [entrypoint], target: 'node', external: ['cloudflare:*'] });
