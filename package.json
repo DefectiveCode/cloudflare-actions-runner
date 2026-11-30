@@ -4,11 +4,12 @@
   "type": "module",
   "scripts": {
     "build": "bun run --bun vite build && bun run typecheck",
-    "dev": "bun run --bun vite",
+    "deploy": "bun run build && bun run --bun wrangler deploy",
+    "dev": "vite dev",
     "format": "bun run --bun prettier-package-json --write package.json && bun run --bun prettier --write .",
     "format:check": "bun run --bun prettier --check .",
     "package:check": "bun run --bun prettier-package-json --list-different package.json",
-    "preview": "bun run --bun vite preview",
+    "preview": "vite preview",
     "typecheck": "bun run --bun tsc --noEmit && bun run --bun tsc --noEmit -p tsconfig.worker.json"
   },
   "dependencies": {
@@ -28,6 +29,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "1.70.2",
     "@cloudflare/workers-types": "5.20261129.1",
     "@octokit/openapi-webhooks-types": "12.2.0",
     "@tailwindcss/vite": "~4.2.0",

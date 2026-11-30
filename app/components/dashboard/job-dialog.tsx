@@ -7,7 +7,7 @@ import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
 import { cost, costHelp, money, result, type Launch, type PullRequest } from '~/lib/activity';
 import { duration, outcome, pullRequestUrl, runtime, secondsBetween, shortRefs, started, utc, wait } from '~/lib/jobs';
-import type { Job } from '../../../proof';
+import type { Job } from '~/lib/proof';
 
 type JobDialogProps = DetailControl & { job: Job; pullRequest: PullRequest | undefined; launch: Launch; snapshotAt: string };
 

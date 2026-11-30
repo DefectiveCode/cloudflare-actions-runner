@@ -4,6 +4,6 @@
     "lib": ["ESNext"],
     "types": ["@cloudflare/workers-types", "bun"]
   },
-  "include": ["src", "tests"],
+  "include": ["app/server.ts", "app/server", "tests"],
   "exclude": ["node_modules"]
 }

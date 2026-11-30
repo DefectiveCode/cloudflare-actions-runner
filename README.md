@@ -25,24 +25,18 @@ bun --bun run package:check
 
 Run `bun --bun run format` to apply formatting.
 
-## Dashboard preview
+## Worker and dashboard
 
-The dashboard is a server-rendered TanStack Start app in `preview/`. It displays recorded GitHub Actions history through a single server function and loads its data and assets locally. Runner limits are saved in your browser; they do not configure a runner or change the recorded jobs.
-
-After installing dependencies, start the development server and open the local URL Vite prints:
+One TanStack Start Worker in `app/` serves the dashboard and the runner proof. `app/server.ts` handles the GitHub webhook and `/status` before Start. The dashboard displays recorded GitHub Actions history through a single server function; runner limits are saved in your browser and do not configure a runner or change the recorded jobs.
 
 ```sh
 bun run dev
-```
-
-Build and type-check into `node_modules/.cache/dashboard-preview-site/`, then serve that build on `http://127.0.0.1:48174`:
-
-```sh
 bun run build
 bun run preview
+bun run deploy
 ```
 
-The build regenerates `preview/src/routeTree.gen.ts`; commit it when routes change.
+`dev` and `preview` run the Worker locally (`preview` on `http://127.0.0.1:48174`) and need Docker for the runner container and Node.js, because the Cloudflare Vite plugin does not run under the Bun runtime. `build` writes `dist/`, type-checks and regenerates `app/routeTree.gen.ts`; commit it when routes change. `deploy` builds and publishes the Worker.
 
 ## Community support
 
