@@ -1,4 +1,5 @@
 import type { Launch, ProblemReason, Snapshot } from './activity';
+import type { Onboarding } from './onboarding';
 import type { Job } from '../../proof';
 
 const snapshotAt = '2026-11-30T12:25:04.000Z';
@@ -43,7 +44,9 @@ const at = (time: number) => new Date(time).toISOString();
 const today = Date.parse(`${snapshotAt.slice(0, 10)}T00:00:00Z`);
 const todayAt = (clockTime: string) => Date.parse(`${snapshotAt.slice(0, 10)}T${clockTime}Z`);
 
-export function mockSnapshot(): Snapshot {
+export const mockTestRun = { runnerName: 'cf-18000000000-a3f1', elapsedSeconds: 24 };
+
+export function mockSnapshot(onboarding: Onboarding): Snapshot {
     let seed = 41;
     const next = (bound: number) => {
         seed = (seed * 48271) % 2147483647;
@@ -199,6 +202,7 @@ export function mockSnapshot(): Snapshot {
         },
         health: { status: 'verified', lastEventAt: at(todayAt('12:23:02')) },
         limits,
+        onboarding,
         liveRunners: [
             { launchId: long.id, state: 'running' },
             { launchId: recent.id, state: 'running' },

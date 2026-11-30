@@ -9,7 +9,6 @@ import { History } from '~/components/dashboard/history';
 import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { LiveRunners } from '~/components/dashboard/live-runners';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
-import { SetupGuide } from '~/components/dashboard/setup-guide';
 import { Summary } from '~/components/dashboard/summary';
 import { periodRecords } from '~/lib/activity';
 import { utc } from '~/lib/jobs';
@@ -32,42 +31,36 @@ function Dashboard(): ReactNode {
     const records = useMemo(() => periodRecords(data, days), [data, days]);
     return (
         <Shell actions={<LimitsDialog limits={limits} />}>
-            {jobs.length ? (
-                <>
-                    <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2 pb-1">
-                        <div>
-                            <h1 className="text-4xl font-semibold tracking-tight">Runner overview</h1>
-                            <p className="text-muted-foreground mt-2 text-sm">Self-hosted runners for {installation.organization}.</p>
-                        </div>
-                        <time dateTime={snapshotAt} className="text-muted-foreground text-xs">
-                            As of {utc(snapshotAt)}
-                        </time>
-                    </div>
-                    <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
-                    <LiveRunners snapshot={data} concurrent={limits.concurrent} />
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
-                        <h2 className="text-2xl font-semibold tracking-tight">Activity</h2>
-                        <Segmented
-                            label="UTC date range"
-                            value={period}
-                            options={[
-                                ['1', 'Today'],
-                                ['7', '7 days'],
-                                ['30', '30 days'],
-                            ]}
-                            onChange={setPeriod}
-                        />
-                    </div>
-                    <Summary records={records} snapshotAt={snapshotAt} />
-                    <div className="grid gap-4 sm:gap-5 lg:grid-cols-[1.6fr_1fr]">
-                        <DailyChart records={records} snapshotAt={snapshotAt} days={days} />
-                        <RunnerProblems records={records} jobs={jobs} snapshotAt={snapshotAt} />
-                    </div>
-                    <History records={records} snapshotAt={snapshotAt} />
-                </>
-            ) : (
-                <SetupGuide installation={installation} snapshotAt={snapshotAt} />
-            )}
+            <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2 pb-1">
+                <div>
+                    <h1 className="text-4xl font-semibold tracking-tight">Runner overview</h1>
+                    <p className="text-muted-foreground mt-2 text-sm">Self-hosted runners for {installation.organization}.</p>
+                </div>
+                <time dateTime={snapshotAt} className="text-muted-foreground text-xs">
+                    As of {utc(snapshotAt)}
+                </time>
+            </div>
+            <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
+            <LiveRunners snapshot={data} concurrent={limits.concurrent} />
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
+                <h2 className="text-2xl font-semibold tracking-tight">Activity</h2>
+                <Segmented
+                    label="UTC date range"
+                    value={period}
+                    options={[
+                        ['1', 'Today'],
+                        ['7', '7 days'],
+                        ['30', '30 days'],
+                    ]}
+                    onChange={setPeriod}
+                />
+            </div>
+            <Summary records={records} snapshotAt={snapshotAt} />
+            <div className="grid gap-4 sm:gap-5 lg:grid-cols-[1.6fr_1fr]">
+                <DailyChart records={records} snapshotAt={snapshotAt} days={days} />
+                <RunnerProblems records={records} jobs={jobs} snapshotAt={snapshotAt} />
+            </div>
+            <History records={records} snapshotAt={snapshotAt} />
         </Shell>
     );
 }

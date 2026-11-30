@@ -35,7 +35,7 @@ export function HealthStrip({ health, installation, snapshotAt }: { health: Heal
         [
             'GitHub App access',
             `${installation.repositories.length} repositories`,
-            `Repositories the GitHub App can run jobs for: ${installation.repositories.join(', ')}.`,
+            `Repositories the GitHub App can run jobs for: ${installation.repositories.join(', ') || 'none yet'}.`,
         ],
         ['Runner version', installation.runnerVersion, 'The GitHub Actions runner version built into new containers.'],
     ];

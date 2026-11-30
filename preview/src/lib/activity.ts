@@ -1,4 +1,5 @@
 import { secondsBetween } from './jobs';
+import type { Onboarding } from './onboarding';
 import type { Job } from '../../proof';
 
 export const problemReasons = {
@@ -42,6 +43,7 @@ export type Snapshot = Readonly<{
     installation: Installation;
     health: Health;
     limits: Readonly<{ concurrent: number; unclaimed: number; lifetime: number }>;
+    onboarding: Onboarding;
     liveRunners: readonly Readonly<{ launchId: string; state: RunnerState }>[];
     launches: readonly Launch[];
     jobs: readonly Job[];

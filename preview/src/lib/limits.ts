@@ -29,6 +29,8 @@ export const limitsSchema = z
 
 export type Limits = z.infer<typeof limitsSchema>;
 
+export const releaseLimits: Limits = { concurrent: 2, unclaimed: 5, lifetime: 60 };
+
 const key = 'cloudflare-actions-runner:installation:limits';
 const listeners = new Set<() => void>();
 

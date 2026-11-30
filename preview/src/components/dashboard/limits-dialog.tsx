@@ -1,28 +1,12 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { LimitsForm } from '~/components/dashboard/limits-form';
 import { Button } from '~/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
-import { Input } from '~/components/ui/input';
-import { Label } from '~/components/ui/label';
-import { Separator } from '~/components/ui/separator';
-import { limitFields, limitsSchema, minimumLimit, saveLimits, type Limits } from '~/lib/limits';
+import type { Limits } from '~/lib/limits';
 
 export function LimitsDialog({ limits }: { limits: Limits }): ReactNode {
     const [open, setOpen] = useState(false);
-    function save(event: FormEvent<HTMLFormElement>): void {
-        event.preventDefault();
-        const form = event.currentTarget;
-        const parsed = limitsSchema.safeParse(Object.fromEntries(new FormData(form)));
-        if (!parsed.success) {
-            const [issue] = parsed.error.issues;
-            const input = form.elements.namedItem(String(issue?.path[0])) as HTMLInputElement;
-            input.setCustomValidity(issue?.message ?? '');
-            input.reportValidity();
-            return;
-        }
-        saveLimits(parsed.data);
-        setOpen(false);
-    }
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
@@ -37,44 +21,16 @@ export function LimitsDialog({ limits }: { limits: Limits }): ReactNode {
                     <DialogTitle className="text-2xl leading-tight">Runner limits</DialogTitle>
                     <DialogDescription>Applies to new runners on this installation.</DialogDescription>
                 </header>
-                <form
-                    onSubmit={save}
-                    onInput={(event) => (event.currentTarget.elements.namedItem('unclaimed') as HTMLInputElement).setCustomValidity('')}
-                    className="space-y-5"
-                >
-                    {limitFields.map(({ name, label, max, hint }) => (
-                        <div key={name} className="space-y-1.5">
-                            <Label htmlFor={`limit-${name}`}>{label}</Label>
-                            <Input
-                                id={`limit-${name}`}
-                                name={name}
-                                type="number"
-                                min={minimumLimit}
-                                max={max}
-                                step={1}
-                                inputMode="numeric"
-                                defaultValue={limits[name]}
-                                required
-                                aria-describedby={`hint-${name}`}
-                                className="h-11 font-mono"
-                            />
-                            <p id={`hint-${name}`} className="text-muted-foreground text-xs">
-                                {hint} Range: {minimumLimit}–{max}.
-                            </p>
-                        </div>
-                    ))}
-                    <Separator />
-                    <div className="flex justify-end gap-2">
-                        <DialogClose asChild>
-                            <Button type="button" variant="ghost" className="min-h-11">
-                                Cancel
-                            </Button>
-                        </DialogClose>
-                        <Button type="submit" className="min-h-11">
-                            Save limits
+                <LimitsForm limits={limits} onSaved={() => setOpen(false)}>
+                    <DialogClose asChild>
+                        <Button type="button" variant="ghost" className="min-h-11">
+                            Cancel
                         </Button>
-                    </div>
-                </form>
+                    </DialogClose>
+                    <Button type="submit" className="min-h-11">
+                        Save limits
+                    </Button>
+                </LimitsForm>
             </DialogContent>
         </Dialog>
     );

@@ -1,18 +1,22 @@
 import type { FormEvent, ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { Brand, FooterLogo, MockPill } from '~/components/app/shell';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
+import { snapshotQuery } from '~/lib/snapshot';
 
 export const Route = createFileRoute('/sign-in')({ component: SignIn });
 
 function SignIn(): ReactNode {
     const navigate = useNavigate();
-    function submit(event: FormEvent): void {
+    const queryClient = useQueryClient();
+    async function submit(event: FormEvent): Promise<void> {
         event.preventDefault();
-        navigate({ to: '/' });
+        const { onboarding } = await queryClient.fetchQuery(snapshotQuery());
+        await navigate({ to: onboarding.firstJob === 'succeeded' ? '/' : '/setup' });
     }
     return (
         <main className="bg-night flex flex-1 flex-col items-center justify-center gap-6 px-4 py-10 text-white">
