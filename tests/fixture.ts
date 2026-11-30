@@ -1,6 +1,8 @@
 import { route } from '../app/server/route';
 import { RunnerProof, type Env } from '../app/server/runner';
 
+export { Coordinator } from '../app/server/coordinator';
+
 export class TestRunner extends RunnerProof {
     protected starts: ContainerStartupOptions[] = [];
 

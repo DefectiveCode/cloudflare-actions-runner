@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
-import { Link } from '@tanstack/react-router';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useTapToggle } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Icon } from '~/components/ui/icon';
 import { Logo } from '~/components/ui/logo';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
+import { signOut } from '~/lib/auth';
 
 const dark = 'border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white';
 
@@ -44,6 +46,15 @@ export function FooterLogo(): ReactNode {
 }
 
 function AccountMenu(): ReactNode {
+    const navigate = useNavigate();
+    const queryClient = useQueryClient();
+    const { mutate } = useMutation({
+        mutationFn: () => signOut(),
+        onSuccess: async () => {
+            await navigate({ to: '/sign-in' });
+            queryClient.clear();
+        },
+    });
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -62,8 +73,8 @@ function AccountMenu(): ReactNode {
                     <Link to="/deploy">Before you deploy</Link>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem asChild className="min-h-10">
-                    <Link to="/sign-in">Sign out</Link>
+                <DropdownMenuItem className="min-h-10" onSelect={() => mutate()}>
+                    Sign out
                 </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>

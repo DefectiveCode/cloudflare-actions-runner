@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { HealthStrip } from '~/components/dashboard/health-strip';
 import { GitHubStep, LimitsStep, RepositoriesStep, TestStep } from '~/components/dashboard/setup-steps';
 import { Button } from '~/components/ui/button';
@@ -15,7 +15,6 @@ import type { Snapshot } from '~/lib/activity';
 export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const { onboarding, installation, health, snapshotAt } = snapshot;
     const queryClient = useQueryClient();
-    const navigate = useNavigate();
     const [selected, setSelected] = useState<StepId | null>(null);
     const current = currentStep(onboarding);
     const active = selected ?? setupSteps[current].id;
@@ -113,13 +112,6 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
             <div className="flex flex-wrap gap-2">
                 <Button variant="ghost" className="text-muted-foreground min-h-11" onClick={() => advance(newInstallation)}>
                     Restart mock setup
-                </Button>
-                <Button
-                    variant="ghost"
-                    className="text-muted-foreground min-h-11"
-                    onClick={() => advance({ claimed: false }).then(() => navigate({ to: '/sign-in' }))}
-                >
-                    Preview: unclaimed
                 </Button>
             </div>
         </>

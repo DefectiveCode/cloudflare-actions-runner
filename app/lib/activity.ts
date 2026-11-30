@@ -48,6 +48,7 @@ export type Snapshot = Readonly<{
     health: Health;
     limits: Readonly<{ concurrent: number; unclaimed: number; lifetime: number }>;
     onboarding: Onboarding;
+    resetOwnerEnabled: boolean;
     liveRunners: readonly Readonly<{ launchId: string; state: RunnerState }>[];
     launches: readonly Launch[];
     jobs: readonly Job[];

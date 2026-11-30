@@ -4,7 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
-    "types": ["bun", "vite/client"],
+    "types": ["@cloudflare/workers-types", "bun", "vite/client"],
     "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,

@@ -1,5 +1,5 @@
 import { useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { z } from 'zod';
 import { Shell } from '~/components/app/shell';
@@ -9,12 +9,10 @@ import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
+import { claimInstallation } from '~/lib/auth';
 import { claimSchema, minimumPassword, setupCodeExample } from '~/lib/claim';
 import { workerLogsUrl, workerName } from '~/lib/cloudflare';
-import { saveOnboarding } from '~/lib/onboarding';
-import { snapshotQuery } from '~/lib/snapshot';
 import { cn } from '~/lib/utils';
-import type { Onboarding } from '~/lib/onboarding';
 
 type Name = keyof typeof claimSchema.shape;
 
@@ -53,25 +51,24 @@ function Field({
     );
 }
 
-export function ClaimInstallation({ onboarding }: { onboarding: Onboarding }): ReactNode {
-    const queryClient = useQueryClient();
+export function ClaimInstallation(): ReactNode {
     const navigate = useNavigate();
     const [errors, setErrors] = useState<Partial<Record<Name, string[]>>>({});
 
-    function markClaimed(): Promise<void> {
-        saveOnboarding({ ...onboarding, claimed: true });
-        return queryClient.invalidateQueries({ queryKey: snapshotQuery().queryKey });
-    }
+    const { mutate, error, isPending } = useMutation({
+        mutationFn: (data: z.input<typeof claimSchema>) => claimInstallation({ data }),
+        onSuccess: () => navigate({ to: '/setup' }),
+    });
 
-    async function claim(event: FormEvent<HTMLFormElement>): Promise<void> {
+    function claim(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
         const parsed = claimSchema.safeParse(Object.fromEntries(new FormData(event.currentTarget)));
         if (!parsed.success) {
             setErrors(z.flattenError(parsed.error).fieldErrors);
             return;
         }
-        await navigate({ to: '/setup' });
-        await markClaimed();
+        setErrors({});
+        mutate(parsed.data);
     }
 
     return (
@@ -125,7 +122,12 @@ export function ClaimInstallation({ onboarding }: { onboarding: Onboarding }): R
                             error={errors.confirmation?.[0]}
                             autoComplete="new-password"
                         />
-                        <Button type="submit" variant="brand" className="min-h-11 w-full sm:w-auto">
+                        {error && (
+                            <p role="alert" className="text-destructive text-sm">
+                                {error.message}
+                            </p>
+                        )}
+                        <Button type="submit" variant="brand" disabled={isPending} className="min-h-11 w-full sm:w-auto">
                             Claim installation
                         </Button>
                     </form>
@@ -135,9 +137,6 @@ export function ClaimInstallation({ onboarding }: { onboarding: Onboarding }): R
                 Lost your password? Set <code className="font-mono">RESET_OWNER=true</code> in the Worker's variables and redeploy to get a new setup
                 code.
             </p>
-            <Button variant="ghost" className="text-muted-foreground min-h-11" onClick={markClaimed}>
-                Preview: claimed
-            </Button>
         </Shell>
     );
 }

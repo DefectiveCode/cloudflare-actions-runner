@@ -3,13 +3,13 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { Segmented } from '~/components/app/segmented';
 import { Shell } from '~/components/app/shell';
-import { ClaimInstallation } from '~/components/dashboard/claim-installation';
 import { DailyChart } from '~/components/dashboard/daily-chart';
 import { HealthStrip } from '~/components/dashboard/health-strip';
 import { History } from '~/components/dashboard/history';
 import { JobSearch } from '~/components/dashboard/job-search';
 import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { LiveRunners } from '~/components/dashboard/live-runners';
+import { ResetOwnerWarning } from '~/components/dashboard/reset-owner-warning';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { Summary } from '~/components/dashboard/summary';
 import { periodRecords, type Snapshot } from '~/lib/activity';
@@ -28,7 +28,7 @@ export const Route = createFileRoute('/')({
 
 function Home(): ReactNode {
     const { data } = useSuspenseQuery(snapshotQuery());
-    return data.onboarding.claimed ? <Dashboard data={data} /> : <ClaimInstallation onboarding={data.onboarding} />;
+    return <Dashboard data={data} />;
 }
 
 function Dashboard({ data }: { data: Snapshot }): ReactNode {
@@ -50,6 +50,7 @@ function Dashboard({ data }: { data: Snapshot }): ReactNode {
                 </>
             }
         >
+            {data.resetOwnerEnabled && <ResetOwnerWarning />}
             <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2 pb-1">
                 <div>
                     <h1 className="text-4xl font-semibold tracking-tight">Runner overview</h1>

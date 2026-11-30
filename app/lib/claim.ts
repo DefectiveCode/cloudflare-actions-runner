@@ -3,6 +3,8 @@ import { z } from 'zod';
 export const setupCodeExample = 'K7QF-2MXP-9VDA';
 export const minimumPassword = 12;
 
+export const signInSchema = z.object({ password: z.string() });
+
 export const claimSchema = z
     .object({
         code: z
