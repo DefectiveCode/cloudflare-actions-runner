@@ -43,5 +43,15 @@
     "typescript": "^7.0.2",
     "vite": "~7.3.0"
   },
+  "cloudflare": {
+    "bindings": {
+      "OWNER_KEY": {
+        "description": "The password you'll sign in with. Paste the key you generated on the setup page, or run `openssl rand -base64 32`."
+      },
+      "APP_SECRET_KEY": {
+        "description": "Encrypts your GitHub App credentials. Paste the second generated key, or run `openssl rand -base64 32`."
+      }
+    }
+  },
   "packageManager": "bun@1.4.5"
 }

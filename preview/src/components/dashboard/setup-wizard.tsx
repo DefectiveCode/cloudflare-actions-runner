@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { HealthStrip } from '~/components/dashboard/health-strip';
 import { GitHubStep, LimitsStep, RepositoriesStep, TestStep } from '~/components/dashboard/setup-steps';
 import { Button } from '~/components/ui/button';
@@ -15,14 +15,15 @@ import type { Snapshot } from '~/lib/activity';
 export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const { onboarding, installation, health, snapshotAt } = snapshot;
     const queryClient = useQueryClient();
+    const navigate = useNavigate();
     const [selected, setSelected] = useState<StepId | null>(null);
     const current = currentStep(onboarding);
     const active = selected ?? setupSteps[current].id;
 
-    function advance(change: Partial<Onboarding>, stay: StepId | null = null): void {
+    function advance(change: Partial<Onboarding>, stay: StepId | null = null): Promise<void> {
         saveOnboarding({ ...onboarding, ...change });
         setSelected(stay);
-        queryClient.invalidateQueries({ queryKey: snapshotQuery().queryKey });
+        return queryClient.invalidateQueries({ queryKey: snapshotQuery().queryKey });
     }
 
     const panels: Record<StepId, ReactNode> = {
@@ -109,9 +110,18 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                     </TabsContent>
                 ))}
             </Tabs>
-            <Button variant="ghost" className="text-muted-foreground min-h-11" onClick={() => advance(newInstallation)}>
-                Restart mock setup
-            </Button>
+            <div className="flex flex-wrap gap-2">
+                <Button variant="ghost" className="text-muted-foreground min-h-11" onClick={() => advance(newInstallation)}>
+                    Restart mock setup
+                </Button>
+                <Button
+                    variant="ghost"
+                    className="text-muted-foreground min-h-11"
+                    onClick={() => advance({ ownerKeySet: false }).then(() => navigate({ to: '/sign-in' }))}
+                >
+                    Preview: key missing
+                </Button>
+            </div>
         </>
     );
 }

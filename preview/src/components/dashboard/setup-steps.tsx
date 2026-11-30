@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
+import { CopyButton } from '~/components/app/copy-button';
 import { Help } from '~/components/dashboard/job-field';
 import { LimitsForm } from '~/components/dashboard/limits-form';
 import { Button } from '~/components/ui/button';
@@ -41,7 +42,7 @@ function Complete({ children }: { children: ReactNode }): ReactNode {
     );
 }
 
-function External({ href, children }: { href: string; children: ReactNode }): ReactNode {
+export function External({ href, children }: { href: string; children: ReactNode }): ReactNode {
     return (
         <Button asChild variant="link" className="h-auto min-h-11 px-0 whitespace-normal has-[>svg]:px-0">
             <a href={href} target="_blank" rel="noopener noreferrer">
@@ -170,7 +171,6 @@ export function LimitsStep({ onSaved }: { onSaved: () => void }): ReactNode {
 }
 
 export function TestStep({ firstJob, onRun }: { firstJob: Onboarding['firstJob']; onRun: (next: Onboarding['firstJob']) => void }): ReactNode {
-    const [copied, setCopied] = useState(false);
     const reached = stages.findIndex(([stage]) => stage === firstJob);
     const details = {
         none: 'No test job yet.',
@@ -188,14 +188,7 @@ export function TestStep({ firstJob, onRun }: { firstJob: Onboarding['firstJob']
                 <pre className="min-w-0 grow basis-64 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap">
                     <code>{line}</code>
                 </pre>
-                <Button
-                    variant="ghost"
-                    className="min-h-11 text-white hover:bg-white/15 hover:text-white"
-                    onClick={() => navigator.clipboard.writeText(line).then(() => setCopied(true))}
-                >
-                    <Icon name={copied ? 'check' : 'copy'} size={14} />
-                    <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
-                </Button>
+                <CopyButton value={line} variant="ghost" className="text-white hover:bg-white/15 hover:text-white" />
             </div>
             <div role="status" className="space-y-3 rounded-lg border p-3">
                 <ol className="flex flex-wrap gap-x-5 gap-y-2 text-sm">

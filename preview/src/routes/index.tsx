@@ -4,6 +4,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { Segmented } from '~/components/app/segmented';
 import { Shell } from '~/components/app/shell';
 import { DailyChart } from '~/components/dashboard/daily-chart';
+import { FinishSetup } from '~/components/dashboard/finish-setup';
 import { HealthStrip } from '~/components/dashboard/health-strip';
 import { History } from '~/components/dashboard/history';
 import { JobSearch } from '~/components/dashboard/job-search';
@@ -11,7 +12,7 @@ import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { LiveRunners } from '~/components/dashboard/live-runners';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { Summary } from '~/components/dashboard/summary';
-import { periodRecords } from '~/lib/activity';
+import { periodRecords, type Snapshot } from '~/lib/activity';
 import { utc } from '~/lib/jobs';
 import { useLimits } from '~/lib/limits';
 import { filterLabel, filterRecords, filterSchema } from '~/lib/search';
@@ -22,11 +23,15 @@ export const Route = createFileRoute('/')({
     loader: async ({ context }) => {
         await context.queryClient.ensureQueryData(snapshotQuery());
     },
-    component: Dashboard,
+    component: Home,
 });
 
-function Dashboard(): ReactNode {
+function Home(): ReactNode {
     const { data } = useSuspenseQuery(snapshotQuery());
+    return data.onboarding.ownerKeySet ? <Dashboard data={data} /> : <FinishSetup snapshot={data} />;
+}
+
+function Dashboard({ data }: { data: Snapshot }): ReactNode {
     const { snapshotAt, installation, health, jobs, runs } = data;
     const filter = Route.useSearch();
     const navigate = Route.useNavigate();

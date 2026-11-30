@@ -24,7 +24,17 @@ const statuses = {
     },
 };
 
-export function HealthStrip({ health, installation, snapshotAt }: { health: Health; installation: Installation; snapshotAt: string }): ReactNode {
+export function HealthStrip({
+    health,
+    installation,
+    snapshotAt,
+    statusHelp,
+}: {
+    health: Health;
+    installation: Installation;
+    snapshotAt: string;
+    statusHelp?: string;
+}): ReactNode {
     const status = statuses[health.status];
     const facts = [
         [
@@ -46,7 +56,7 @@ export function HealthStrip({ health, installation, snapshotAt }: { health: Heal
                     <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
                     {status.label}
                 </Badge>
-                <Help field="installation status">{status.help}</Help>
+                <Help field="installation status">{statusHelp ?? status.help}</Help>
             </div>
             <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
                 {facts.map(([label, value, help]) => (

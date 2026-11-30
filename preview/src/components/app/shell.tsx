@@ -58,6 +58,9 @@ function AccountMenu(): ReactNode {
                 <DropdownMenuItem asChild className="min-h-10">
                     <Link to="/setup">Setup guide</Link>
                 </DropdownMenuItem>
+                <DropdownMenuItem asChild className="min-h-10">
+                    <Link to="/deploy">Before you deploy</Link>
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild className="min-h-10">
                     <Link to="/sign-in">Sign out</Link>
@@ -67,7 +70,7 @@ function AccountMenu(): ReactNode {
     );
 }
 
-export function Shell({ actions, children }: { actions?: ReactNode; children: ReactNode }): ReactNode {
+export function Shell({ actions, signedIn = true, children }: { actions?: ReactNode; signedIn?: boolean; children: ReactNode }): ReactNode {
     return (
         <>
             <a href="#main" className="bg-card sr-only focus:not-sr-only focus:absolute focus:z-50 focus:rounded focus:p-3">
@@ -81,7 +84,7 @@ export function Shell({ actions, children }: { actions?: ReactNode; children: Re
                     </div>
                     <div className="ms-auto flex items-center gap-2">
                         {actions}
-                        <AccountMenu />
+                        {signedIn && <AccountMenu />}
                     </div>
                 </div>
             </header>

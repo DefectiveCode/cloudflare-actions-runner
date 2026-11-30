@@ -1,14 +1,25 @@
 import type { FormEvent, ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { Brand, FooterLogo, MockPill } from '~/components/app/shell';
+import { FinishSetup } from '~/components/dashboard/finish-setup';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
 import { snapshotQuery } from '~/lib/snapshot';
 
-export const Route = createFileRoute('/sign-in')({ component: SignIn });
+export const Route = createFileRoute('/sign-in')({
+    loader: async ({ context }) => {
+        await context.queryClient.ensureQueryData(snapshotQuery());
+    },
+    component: SignInGate,
+});
+
+function SignInGate(): ReactNode {
+    const { data } = useSuspenseQuery(snapshotQuery());
+    return data.onboarding.ownerKeySet ? <SignIn /> : <FinishSetup snapshot={data} />;
+}
 
 function SignIn(): ReactNode {
     const navigate = useNavigate();
