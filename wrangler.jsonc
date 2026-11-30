@@ -1,6 +1,6 @@
 {
     "$schema": "./node_modules/wrangler/config-schema.json",
-    "name": "actions-runner-proof",
+    "name": "cloudflare-actions-runner",
     "main": "app/server.ts",
     "compatibility_date": "2026-11-27",
     "compatibility_flags": ["nodejs_compat"],
