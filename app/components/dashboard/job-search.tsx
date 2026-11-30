@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { JobBadge } from '~/components/dashboard/job-badge';
 import { JobDialog } from '~/components/dashboard/job-dialog';
 import { Button } from '~/components/ui/button';
-import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '~/components/ui/command';
+import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandLoading } from '~/components/ui/command';
 import { DialogClose } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
 import { clock, quantity, shortDate } from '~/lib/jobs';
@@ -100,11 +100,7 @@ export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilt
                     maxLength={searchSchema.shape.query.maxLength!}
                 />
                 <CommandList className="max-h-[min(24rem,60dvh)]">
-                    {isPending && (
-                        <p role="status" className="py-6 text-center text-sm">
-                            Searching…
-                        </p>
-                    )}
+                    {isPending && <CommandLoading label="Searching…">Searching…</CommandLoading>}
                     {isError && (
                         <p role="alert" className="text-destructive py-6 text-center text-sm">
                             Search failed. Try again.

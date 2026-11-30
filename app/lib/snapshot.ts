@@ -25,10 +25,10 @@ export const saveLimits = createServerFn({ method: 'POST' })
     .validator(limitsSchema)
     .handler(({ data }) => coordinator().saveSettings(data));
 
-export const liveKey = ['live'];
-export const snapshotKey = [...liveKey, 'snapshot'];
+export const snapshotKey = ['snapshot'];
+export const searchKey = ['search'];
 
 export const snapshotQuery = (days: Period = defaultPeriod) =>
     queryOptions({ queryKey: [...snapshotKey, days], queryFn: () => getSnapshot({ data: { days } }) });
 
-export const searchQuery = (query: string) => queryOptions({ queryKey: [...liveKey, 'search', query], queryFn: () => search({ data: { query } }) });
+export const searchQuery = (query: string) => queryOptions({ queryKey: [...searchKey, query], queryFn: () => search({ data: { query } }) });

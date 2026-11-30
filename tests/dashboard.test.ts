@@ -3,6 +3,7 @@ import type { Miniflare } from 'miniflare';
 import { createHash } from 'node:crypto';
 import { toJSON } from 'seroval';
 import { limitFields, releaseLimits } from '../app/lib/limits';
+import { changedMessage, livePath, sessionCookie, sessionEnded, signedOutMessage } from '../app/lib/session';
 import { repository, workflowJob } from './payloads';
 import { bundle, claim, coordinator, password, start, storage } from './runtime';
 
@@ -34,7 +35,7 @@ beforeAll(async () => {
     script = await bundle('dist/server/index.js');
     runtime = deploy();
     origin = await runtime.ready;
-    cookie = `__Host-runner_session=${(await claim(runtime)).token}`;
+    cookie = `${sessionCookie}=${(await claim(runtime)).token}`;
 }, 60_000);
 afterAll(() => runtime.dispose());
 
@@ -57,7 +58,7 @@ test('claiming through the server function sets a host-only session cookie', asy
     const response = await call('claimInstallation', 'POST', {}, { code, password, confirmation: password }, base);
     expect(response.status).toBe(200);
     const session = response.headers.get('Set-Cookie')!;
-    expect(session).toMatch(/^__Host-runner_session=[0-9a-f]{64}; Max-Age=604800; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
+    expect(session).toMatch(new RegExp(`^${sessionCookie}=[0-9a-f]{64}; Max-Age=604800; Path=/; HttpOnly; Secure; SameSite=Lax$`));
     const dashboard = await fetch(new URL('/', base), { redirect: 'manual', headers: { Cookie: session.split(';')[0] } });
     expect(dashboard.status).toBe(200);
     await fresh.dispose();
@@ -82,7 +83,7 @@ test('a requested setup code is logged and leaves earlier codes usable', async (
 
 test('signed-out pages and server functions are sent to sign-in', async () => {
     for (const path of ['/', '/setup', '/deploy']) {
-        const response = await fetch(new URL(path, origin), { redirect: 'manual', headers: { Cookie: '__Host-runner_session=forged' } });
+        const response = await fetch(new URL(path, origin), { redirect: 'manual', headers: { Cookie: `${sessionCookie}=forged` } });
         expect([path, response.status, response.headers.get('Location')]).toEqual([path, 307, '/sign-in']);
     }
     expect(await (await call('verifyOwner', 'GET', {})).text()).toContain('/sign-in');
@@ -147,34 +148,30 @@ test('a mutation from a foreign origin is refused and changes nothing', async ()
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(200);
     const signedOut = await call('signOut', 'POST', { Cookie: cookie });
     expect(signedOut.status).toBe(200);
-    expect(signedOut.headers.get('Set-Cookie')).toContain('__Host-runner_session=;');
+    expect(signedOut.headers.get('Set-Cookie')).toContain(`${sessionCookie}=;`);
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(307);
 });
 
 function upgrade(runtime: Miniflare, base: URL, headers: Record<string, string>) {
-    return runtime.dispatchFetch(`${base.origin}/live`, { headers: { Upgrade: 'websocket', ...headers } });
+    return runtime.dispatchFetch(`${base.origin}${livePath}`, { headers: { Upgrade: 'websocket', ...headers } });
 }
 
-function connect(base: URL, headers: Record<string, string>) {
-    const socket = new WebSocket(`${base.origin.replace(/^http/, 'ws')}/live`, { headers } as never);
+async function connect(runtime: Miniflare, base: URL, headers: Record<string, string>) {
+    const socket = (await upgrade(runtime, base, headers)).webSocket!;
     const messages: string[] = [];
+    const closed = Promise.withResolvers<number>();
     let arrived = Promise.withResolvers<void>();
-    socket.onmessage = ({ data }) => {
+    socket.addEventListener('message', ({ data }) => {
         messages.push(String(data));
         arrived.resolve();
-    };
-    const opened = new Promise<boolean>((resolve) => {
-        socket.onopen = () => resolve(true);
-        socket.onerror = () => resolve(false);
     });
+    socket.addEventListener('close', ({ code }) => closed.resolve(code));
+    socket.accept();
     const next = async () => {
         await arrived.promise;
         arrived = Promise.withResolvers();
     };
-    const closing = async () => {
-        while (socket.readyState === WebSocket.OPEN) await Bun.sleep(5);
-    };
-    return { socket, messages, opened, next, closing };
+    return { socket, messages, next, closed: closed.promise };
 }
 
 async function twoSessions() {
@@ -182,50 +179,56 @@ async function twoSessions() {
     const base = await fresh.ready;
     const { owner, token } = await claim(fresh);
     const { token: other } = (await owner.signIn(password, 'owner')) as { token: string };
-    const session = (value: string) => ({ Cookie: `__Host-runner_session=${value}`, Origin: base.origin });
+    const session = (value: string) => ({ Cookie: `${sessionCookie}=${value}`, Origin: base.origin });
     return { fresh, base, owner, token, other, session };
 }
 
-test('the live socket needs a session and the same origin, hears job writes and closes on sign-out', async () => {
-    const { fresh, base, owner, token, other, session } = await twoSessions();
-    const status = async (headers: Record<string, string>) => (await upgrade(fresh, base, headers)).status;
-    expect(await status({ Origin: base.origin })).toBe(401);
-    expect(await status(session('forged'))).toBe(401);
-    expect(await status({ ...session(token), Origin: 'https://attacker.example' })).toBe(403);
-    expect(await status({ Cookie: session(token).Cookie })).toBe(403);
+test.concurrent(
+    'the live socket needs a session and the same origin, hears job writes and closes on sign-out',
+    async () => {
+        const { fresh, base, owner, token, other, session } = await twoSessions();
+        const status = async (headers: Record<string, string>) => (await upgrade(fresh, base, headers)).status;
+        expect(await status({ Origin: base.origin })).toBe(401);
+        expect(await status(session('forged'))).toBe(401);
+        expect(await status({ ...session(token), Origin: 'https://attacker.example' })).toBe(403);
+        expect(await status({ Cookie: session(token).Cookie })).toBe(403);
 
-    const leaving = connect(base, session(token));
-    const staying = connect(base, session(other));
-    expect(await Promise.all([leaving.opened, staying.opened])).toEqual([true, true]);
-    await owner.recordJob('live', repository, workflowJob as never);
-    await Promise.all([leaving.next(), staying.next()]);
-    expect(leaving.messages).toEqual(['changed']);
+        const leaving = await connect(fresh, base, session(token));
+        const staying = await connect(fresh, base, session(other));
+        await owner.recordJob('live', repository, workflowJob as never);
+        await Promise.all([leaving.next(), staying.next()]);
+        expect(leaving.messages).toEqual([changedMessage]);
 
-    expect((await call('signOut', 'POST', session(token), undefined, base)).status).toBe(200);
-    await leaving.next();
-    await leaving.closing();
-    await owner.recordJob('after-sign-out', repository, { ...workflowJob, id: 25 } as never);
-    await staying.next();
-    expect(staying.messages).toEqual(['changed', 'changed']);
-    expect(leaving.messages).toEqual(['changed', 'changed']);
-    staying.socket.close();
-    await fresh.dispose();
-});
+        expect((await call('signOut', 'POST', session(token), undefined, base)).status).toBe(200);
+        await leaving.next();
+        await owner.recordJob('after-sign-out', repository, { ...workflowJob, id: 25 } as never);
+        await staying.next();
+        expect(staying.messages).toEqual([changedMessage, changedMessage]);
+        expect(await leaving.closed).toBe(sessionEnded);
+        expect(leaving.messages).toEqual([changedMessage, signedOutMessage]);
+        staying.socket.close();
+        await fresh.dispose();
+    },
+    60_000
+);
 
-test('a burst of writes is one message, and an expired session is closed without it', async () => {
-    const { fresh, base, owner, token, other, session } = await twoSessions();
-    const expiring = connect(base, session(token));
-    const staying = connect(base, session(other));
-    expect(await Promise.all([expiring.opened, staying.opened])).toEqual([true, true]);
-    await (
-        await storage(fresh)
-    ).exec('UPDATE sessions SET expires_at = 1 WHERE lower(hex(id)) = ?', createHash('sha256').update(token).digest('hex'));
-    await Promise.all([24, 25, 26].map((id) => owner.recordJob(`burst-${id}`, repository, { ...workflowJob, id } as never)));
-    await staying.next();
-    await expiring.closing();
-    expect(expiring.messages).toEqual([]);
-    await Bun.sleep(300);
-    expect(staying.messages).toEqual(['changed']);
-    staying.socket.close();
-    await fresh.dispose();
-});
+test.concurrent(
+    'a burst of writes is one message, and an expired session is only told it signed out',
+    async () => {
+        const { fresh, base, owner, token, other, session } = await twoSessions();
+        const expiring = await connect(fresh, base, session(token));
+        const staying = await connect(fresh, base, session(other));
+        await (
+            await storage(fresh)
+        ).exec('UPDATE sessions SET expires_at = 1 WHERE lower(hex(id)) = ?', createHash('sha256').update(token).digest('hex'));
+        await Promise.all([24, 25, 26].map((id) => owner.recordJob(`burst-${id}`, repository, { ...workflowJob, id } as never)));
+        await staying.next();
+        expect(await expiring.closed).toBe(sessionEnded);
+        expect(expiring.messages).toEqual([signedOutMessage]);
+        await Bun.sleep(300);
+        expect(staying.messages).toEqual([changedMessage]);
+        staying.socket.close();
+        await fresh.dispose();
+    },
+    60_000
+);

@@ -1,10 +1,11 @@
 import type { EmitterWebhookEvent } from '@octokit/webhooks';
 import { DurableObject } from 'cloudflare:workers';
 import { parse } from 'cookie-es';
+import { throttle } from 'es-toolkit';
 import { timingSafeEqual } from 'node:crypto';
 import { retryableReasons, runnerLabel, runnerProfile, type StopReason } from '../lib/cloudflare';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
-import { sessionCookie, sessionEnded } from '../lib/session';
+import { changedMessage, sessionCookie, sessionEnded, signedOutMessage } from '../lib/session';
 import { disconnected, type GitHubClient } from './github';
 import { readSnapshot, searchRecords } from './queries';
 import type { Env } from './runner';
@@ -22,6 +23,7 @@ const tickMs = 5 * 60 * 1000;
 const retryDelayMs = 30 * 1000;
 const backoffCapMs = 5 * 60 * 1000;
 const broadcastWindowMs = 100;
+const unexpiredSession = 'expires_at > ?';
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
 WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
@@ -112,7 +114,7 @@ export class Coordinator extends DurableObject<Env> {
     protected github: GitHubClient = disconnected;
     protected launching = new Set<string>();
     protected passing?: Promise<void>;
-    protected broadcasting?: ReturnType<typeof setTimeout>;
+    protected changed = throttle(() => this.broadcast(), broadcastWindowMs, { edges: ['trailing'] });
     protected callTimeoutMs = 30 * 1000;
 
     constructor(ctx: DurableObjectState, env: Env) {
@@ -282,20 +284,15 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected activeSession(id: ArrayBuffer) {
-        return this.ctx.storage.sql.exec('SELECT 1 FROM sessions WHERE id = ? AND expires_at > ?', id, Date.now()).toArray().length > 0;
-    }
-
-    protected changed() {
-        this.broadcasting ??= setTimeout(() => this.broadcast(), broadcastWindowMs);
+        return this.ctx.storage.sql.exec(`SELECT 1 FROM sessions WHERE id = ? AND ${unexpiredSession}`, id, Date.now()).toArray().length > 0;
     }
 
     protected broadcast() {
-        this.broadcasting = undefined;
         const sockets = this.openSockets(this.ctx.getWebSockets()).map((socket) => ({ socket, tag: this.ctx.getTags(socket)[0] }));
         const signedIn = new Set(
             this.ctx.storage.sql
                 .exec<{ tag: string }>(
-                    'SELECT lower(hex(id)) AS tag FROM sessions WHERE expires_at > ? AND lower(hex(id)) IN (SELECT value FROM json_each(?))',
+                    `SELECT lower(hex(id)) AS tag FROM sessions WHERE ${unexpiredSession} AND lower(hex(id)) IN (SELECT value FROM json_each(?))`,
                     Date.now(),
                     JSON.stringify(sockets.map(({ tag }) => tag))
                 )
@@ -303,8 +300,8 @@ export class Coordinator extends DurableObject<Env> {
                 .map(({ tag }) => tag)
         );
         for (const { socket, tag } of sockets) {
-            if (signedIn.has(tag)) socket.send('changed');
-            else socket.close(sessionEnded, 'Session expired');
+            if (signedIn.has(tag)) socket.send(changedMessage);
+            else this.closeSockets([socket]);
         }
     }
 
@@ -314,7 +311,7 @@ export class Coordinator extends DurableObject<Env> {
 
     protected closeSockets(sockets: WebSocket[]) {
         for (const socket of this.openSockets(sockets)) {
-            socket.send('changed');
+            socket.send(signedOutMessage);
             socket.close(sessionEnded, 'Signed out');
         }
     }
