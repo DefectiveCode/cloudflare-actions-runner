@@ -1,7 +1,7 @@
 import type { EmitterWebhookEvent } from '@octokit/webhooks';
 import { DurableObject } from 'cloudflare:workers';
 import { timingSafeEqual } from 'node:crypto';
-import { runnerLabel, runnerProfile } from '../lib/cloudflare';
+import { retryableReasons, runnerLabel, runnerProfile, type StopReason } from '../lib/cloudflare';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { disconnected, type GitHubClient } from './github';
 import type { Env } from './runner';
@@ -15,7 +15,20 @@ const attemptLimit = 5;
 const iterations = 100_000;
 const encoder = new TextEncoder();
 const deliveryRetentionMs = 7 * 24 * 60 * 60 * 1000;
-
+const tickMs = 5 * 60 * 1000;
+const retryDelayMs = 30 * 1000;
+const backoffCapMs = 5 * 60 * 1000;
+const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
+    completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
+WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
+const pendingCleanup = "stopped_at IS NOT NULL AND cleanup IS NULL AND runner_id IS NOT NULL AND stop_reason != 'completed'";
+const claimedOutcome = (down: 'exited_at' | 'stopped_at') => `CASE
+    WHEN launches.${down} >= launches.stop_by THEN 'lifetime_limit'
+    WHEN EXISTS (
+        SELECT 1 FROM jobs WHERE jobs.repo_id = launches.repo_id AND jobs.runner_id = launches.runner_id AND jobs.completed_at <= launches.${down}
+    ) THEN 'completed'
+    ELSE 'lost'
+END`;
 type Owner = { hash: ArrayBuffer; salt: ArrayBuffer; iterations: number };
 
 export type SignedIn = { token: string } | { error: 'refused' | 'limited' };
@@ -26,7 +39,21 @@ type RunPayload = EmitterWebhookEvent<'workflow_run'>['payload']['workflow_run']
 
 export type Repository = Pick<EmitterWebhookEvent<'workflow_job'>['payload']['repository'], 'id' | 'full_name'>;
 
-type Admitted = { name: string; label: string; repository: string; lifetimeMs: number };
+type Admitted = { name: string; label: string; repository: string; lifetimeMs: number; stopBy: number };
+
+type LiveLaunch = { name: string; runner_id: number | null };
+
+type StoppingLaunch = { runner_id: number | null; claimed_at: number | null; stop_reason: StopReason | null; cleanup: string | null };
+
+type ClosedLaunch = {
+    repo_id: number;
+    label: string;
+    runner_id: number | null;
+    launched_at: number;
+    claimed_at: number | null;
+    stop_reason: StopReason;
+    cleanup: string | null;
+};
 
 export type WorkflowJob = Pick<
     JobPayload,
@@ -43,6 +70,12 @@ export const installation = (env: Env) => env.COORDINATOR.getByName('installatio
 
 export const hasRunnerLabel = ({ labels, run_id }: { labels: string[]; run_id: number }) => labels.length === 1 && labels[0] === runnerLabel(run_id);
 
+async function settle(work: Promise<unknown>[]) {
+    for (const result of await Promise.allSettled(work)) {
+        if (result.status === 'rejected') console.error(result.reason);
+    }
+}
+
 const digest = (value: string) => crypto.subtle.digest('SHA-256', encoder.encode(value));
 
 async function derive(password: string, salt: BufferSource, rounds: number) {
@@ -58,6 +91,9 @@ function createSetupCode() {
 export class Coordinator extends DurableObject<Env> {
     protected issuedUntil = 0;
     protected github: GitHubClient = disconnected;
+    protected launching = new Set<string>();
+    protected passing?: Promise<void>;
+    protected callTimeoutMs = 30 * 1000;
 
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
@@ -74,13 +110,15 @@ export class Coordinator extends DurableObject<Env> {
                 PRIMARY KEY (repo_id, run_id, attempt));
             CREATE TABLE IF NOT EXISTS jobs (repo_id INTEGER NOT NULL, job_id INTEGER NOT NULL, attempt INTEGER NOT NULL, run_id INTEGER NOT NULL, name TEXT, label TEXT,
                 html_url TEXT, status TEXT, conclusion TEXT, queued_at INTEGER, started_at INTEGER, completed_at INTEGER,
-                runner_id INTEGER, launch_failures INTEGER NOT NULL DEFAULT 0, gave_up_at INTEGER,
+                runner_id INTEGER, queued_since INTEGER, misses INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (repo_id, job_id, attempt));
             CREATE TABLE IF NOT EXISTS repositories (repo_id INTEGER PRIMARY KEY, full_name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS launches (name TEXT PRIMARY KEY NOT NULL, repo_id INTEGER NOT NULL, label TEXT NOT NULL, runner_id INTEGER,
                 profile TEXT NOT NULL, launched_at INTEGER NOT NULL, pickup_by INTEGER NOT NULL, stop_by INTEGER NOT NULL,
-                claimed_at INTEGER, stop_requested_at INTEGER, stopped_at INTEGER, stop_reason TEXT, cleanup TEXT,
+                claimed_at INTEGER, stop_requested_at INTEGER, stopped_at INTEGER, stop_reason TEXT, cleanup TEXT, retry_at INTEGER, exited_at INTEGER, exit_pending INTEGER,
                 UNIQUE (repo_id, runner_id));
+            CREATE TABLE IF NOT EXISTS labels (repo_id INTEGER NOT NULL, label TEXT NOT NULL, failures INTEGER NOT NULL DEFAULT 0,
+                last_counted_at INTEGER, next_launch_at INTEGER, PRIMARY KEY (repo_id, label));
         `);
         if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
     }
@@ -93,14 +131,7 @@ export class Coordinator extends DurableObject<Env> {
         if (!hasRunnerLabel(job)) return;
         this.once(delivery, () => {
             this.upsertRepository(repository);
-            this.insertJob(
-                repository.id,
-                job,
-                `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
-                    completed_at = excluded.completed_at, runner_id = excluded.runner_id
-                WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`
-            );
-            if (job.status === 'in_progress') this.claimLaunch(repository.id, job.runner_id);
+            this.applyJob(repository.id, job);
         });
         await this.reconcile();
     }
@@ -118,22 +149,24 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async saveSettings(limits: Limits) {
-        this.ctx.storage.kv.put('settings', limitsSchema.parse(limits));
+        const settings = limitsSchema.parse(limits);
+        this.ctx.storage.transactionSync(() => {
+            this.ctx.storage.kv.put('settings', settings);
+            this.ctx.storage.sql.exec('UPDATE labels SET failures = 0, next_launch_at = NULL');
+        });
         await this.reconcile();
     }
 
-    async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {
-        for (const { repository, jobs } of await listQueued()) {
-            this.upsertRepository(repository);
-            for (const job of jobs.filter(hasRunnerLabel)) {
-                this.insertJob(
-                    repository.id,
-                    job,
-                    "DO UPDATE SET status = excluded.status WHERE jobs.status = 'waiting' AND excluded.status = 'queued'"
-                );
-            }
-        }
-        await this.reconcile();
+    async exited(name: string) {
+        this.recordExit(name);
+        await this.arm();
+    }
+
+    alarm() {
+        this.passing ??= this.pass().finally(() => {
+            this.passing = undefined;
+        });
+        return this.passing;
     }
 
     async issueSetupCode() {
@@ -199,35 +232,343 @@ export class Coordinator extends DurableObject<Env> {
         this.ctx.storage.sql.exec('DELETE FROM sessions WHERE id = ?', await digest(token));
     }
 
+    protected async pass() {
+        const { kv } = this.ctx.storage;
+        const now = Date.now();
+        const tickDue = kv.get<number>('tick_at')! <= now;
+        if (tickDue) kv.put('tick_at', now + tickMs);
+        kv.put('recovery_at', now + retryDelayMs);
+        const decisions = this.persistDecisions();
+        await this.arm();
+        await this.maintain(decisions);
+        if (tickDue)
+            await this.backfillQueued(() => this.within(this.github.queuedJobs())).catch((error) => console.error('Backfill skipped', error));
+        await this.reconcile();
+        kv.delete('recovery_at');
+        await this.arm();
+    }
+
+    protected async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {
+        for (const { repository, jobs } of await listQueued()) {
+            this.upsertRepository(repository);
+            for (const job of jobs.filter(hasRunnerLabel)) {
+                this.insertJob(
+                    repository.id,
+                    job,
+                    "DO UPDATE SET status = excluded.status, queued_since = excluded.queued_since WHERE jobs.status = 'waiting' AND excluded.status = 'queued'"
+                );
+            }
+        }
+    }
+
+    protected within<T>(call: PromiseLike<T>) {
+        let timer: ReturnType<typeof setTimeout>;
+        const expired = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Call timed out')), this.callTimeoutMs);
+        });
+        return Promise.race([call, expired]).finally(() => clearTimeout(timer));
+    }
+
+    protected recordExit(name: string) {
+        this.markDown(name);
+        this.ctx.storage.sql.exec('UPDATE launches SET exit_pending = 1 WHERE name = ? AND stopped_at IS NULL', name);
+    }
+
+    protected markDown(name: string) {
+        this.ctx.storage.sql.exec('UPDATE launches SET exited_at = COALESCE(exited_at, ?) WHERE name = ? AND stopped_at IS NULL', Date.now(), name);
+    }
+
+    protected saveClaimedOutcomes() {
+        this.ctx.storage.sql.exec(
+            `UPDATE launches SET stop_reason = ${claimedOutcome('exited_at')}
+            WHERE stopped_at IS NULL AND claimed_at IS NOT NULL AND exited_at IS NOT NULL AND stop_reason IS NULL`
+        );
+    }
+
     protected async reconcile() {
         const admitted = this.ctx.storage.transactionSync(() => this.admit());
-        const results = await Promise.allSettled(admitted.map((launch) => this.launch(launch)));
-        for (const [index, result] of results.entries()) {
-            if (result.status === 'rejected') console.error(`Launch ${admitted[index].name} failed`, result.reason);
+        for (const { name } of admitted) this.launching.add(name);
+        await this.arm();
+        await settle(
+            admitted.map((launch) =>
+                this.launch(launch)
+                    .finally(() => this.launching.delete(launch.name))
+                    .catch((error) => console.error(`Launch ${launch.name} failed`, error))
+            )
+        );
+        await this.arm();
+    }
+
+    protected async arm() {
+        const { kv, sql } = this.ctx.storage;
+        const tickAt = kv.get<number>('tick_at') ?? Date.now() + tickMs;
+        kv.put('tick_at', tickAt);
+        const { at } = sql
+            .exec<{ at: number | null }>(
+                `SELECT MIN(at) AS at FROM (
+                    SELECT CASE
+                        WHEN stop_requested_at IS NOT NULL THEN COALESCE(retry_at, stop_requested_at)
+                        WHEN claimed_at IS NOT NULL THEN stop_by
+                        ELSE MIN(COALESCE(retry_at, pickup_by), stop_by)
+                    END AS at FROM launches WHERE stopped_at IS NULL
+                    UNION ALL SELECT exited_at FROM launches WHERE stopped_at IS NULL AND exit_pending = 1
+                    UNION ALL SELECT COALESCE(retry_at, stopped_at) FROM launches WHERE ${pendingCleanup}
+                    UNION ALL SELECT next_launch_at FROM labels
+                )`
+            )
+            .one();
+        await this.within(this.ctx.storage.setAlarm(Math.min(tickAt, kv.get<number>('recovery_at') ?? tickAt, at ?? tickAt)));
+    }
+
+    protected persistDecisions() {
+        const sql = this.ctx.storage.sql;
+        const now = Date.now();
+        const retryAt = now + retryDelayMs;
+        sql.exec('UPDATE launches SET retry_at = NULL, exit_pending = NULL WHERE stopped_at IS NULL AND exit_pending = 1');
+        sql.exec(
+            `UPDATE launches SET stop_requested_at = exited_at, retry_at = NULL
+            WHERE stopped_at IS NULL AND stop_requested_at IS NULL AND exited_at < stop_by`
+        );
+        sql.exec(
+            `UPDATE launches SET stop_requested_at = ?, retry_at = NULL,
+                stop_reason = CASE
+                    WHEN claimed_at IS NULL AND runner_id IS NOT NULL AND pickup_by = stop_by THEN 'unclaimed_timeout'
+                    ELSE 'lifetime_limit'
+                END
+            WHERE stopped_at IS NULL AND stop_requested_at IS NULL AND stop_by <= ?`,
+            now,
+            now
+        );
+        this.saveClaimedOutcomes();
+        const stopping = sql
+            .exec<{ name: string }>(
+                `UPDATE launches SET retry_at = ?
+                WHERE stopped_at IS NULL AND stop_requested_at IS NOT NULL AND (retry_at IS NULL OR retry_at <= ?)
+                RETURNING name`,
+                retryAt,
+                now
+            )
+            .toArray();
+        const expiring = sql
+            .exec<{ name: string }>(
+                `UPDATE launches SET retry_at = ?, stop_reason = CASE WHEN runner_id IS NOT NULL THEN 'unclaimed_timeout' END
+                WHERE stopped_at IS NULL AND stop_requested_at IS NULL AND exited_at IS NULL AND claimed_at IS NULL AND pickup_by <= ?
+                    AND (retry_at IS NULL OR retry_at <= ?)
+                RETURNING name`,
+                retryAt,
+                now,
+                now
+            )
+            .toArray();
+        sql.exec('UPDATE labels SET next_launch_at = NULL WHERE next_launch_at <= ?', now);
+        return { stopping: stopping.map(({ name }) => name), expiring: new Set(expiring.map(({ name }) => name)) };
+    }
+
+    protected async maintain({ stopping, expiring }: { stopping: string[]; expiring: Set<string> }) {
+        await settle(stopping.map((name) => this.close(name)));
+        const live = this.ctx.storage.sql
+            .exec<LiveLaunch>('SELECT name, runner_id FROM launches WHERE stopped_at IS NULL AND stop_requested_at IS NULL')
+            .toArray();
+        await settle(live.map((launch) => this.inspect(launch, expiring.has(launch.name))));
+        await this.cleanup();
+    }
+
+    protected async inspect({ name, runner_id }: LiveLaunch, expiring: boolean) {
+        if (!this.launching.has(name) && (runner_id === null || !(await this.running(name)))) {
+            this.markDown(name);
+            const requested = this.requestStop(name);
+            this.saveClaimedOutcomes();
+            if (requested) await this.close(name);
+            return;
         }
+        if (!expiring || runner_id === null) return;
+        const removed =
+            this.unclaimed(name) &&
+            (await this.deregister(name).then(
+                () => true,
+                (error) => console.error(`Runner ${name} was not removed`, error)
+            ));
+        if (removed && this.requestStop(name, 'unclaimed_timeout')) await this.close(name);
+        else this.forgetExpiry(name);
+    }
+
+    protected forgetExpiry(name: string) {
+        this.ctx.storage.sql.exec(
+            'UPDATE launches SET stop_reason = NULL WHERE name = ? AND stop_requested_at IS NULL AND exited_at IS NULL AND stopped_at IS NULL',
+            name
+        );
+    }
+
+    protected running(name: string) {
+        return this.within(this.env.RUNNER.getByName(name).isRunning()).then(
+            (running) => running,
+            (error) => {
+                console.error(`Runner ${name} could not be probed`, error);
+                return true;
+            }
+        );
+    }
+
+    protected unclaimed(name: string) {
+        return (
+            this.ctx.storage.sql
+                .exec('SELECT 1 FROM launches WHERE name = ? AND claimed_at IS NULL AND stopped_at IS NULL AND stop_requested_at IS NULL', name)
+                .toArray().length > 0
+        );
+    }
+
+    protected requestStop(name: string, reason: StopReason | null = null) {
+        const now = Date.now();
+        return (
+            this.ctx.storage.sql
+                .exec(
+                    `UPDATE launches SET stop_requested_at = COALESCE(stop_requested_at, ?), stop_reason = COALESCE(stop_reason, ?),
+                        retry_at = CASE WHEN retry_at > ? THEN retry_at ELSE ? END
+                    WHERE name = ? AND stopped_at IS NULL AND (claimed_at IS NULL OR ? IS NOT 'unclaimed_timeout') RETURNING name`,
+                    now,
+                    reason,
+                    now,
+                    now + retryDelayMs,
+                    name,
+                    reason
+                )
+                .toArray().length > 0
+        );
+    }
+
+    protected async close(name: string) {
+        const { sql } = this.ctx.storage;
+        const stopping = () =>
+            sql
+                .exec<StoppingLaunch>('SELECT runner_id, claimed_at, stop_reason, cleanup FROM launches WHERE name = ? AND stopped_at IS NULL', name)
+                .toArray()[0];
+        if (!stopping()) return;
+        await this.within(this.env.RUNNER.getByName(name).stop());
+        const stoppedAt = Date.now();
+        if (!(await this.running(name))) this.markDown(name);
+        const launch = stopping();
+        if (!launch) return;
+        if (launch.claimed_at === null && launch.runner_id !== null && launch.cleanup === null && launch.stop_reason !== 'lifetime_limit') {
+            await this.deregister(name);
+        }
+        this.ctx.storage.transactionSync(() => {
+            const stopped = sql.exec(
+                'UPDATE launches SET stopped_at = COALESCE(exited_at, ?), retry_at = NULL WHERE name = ? AND stopped_at IS NULL RETURNING name',
+                stoppedAt,
+                name
+            );
+            if (!stopped.toArray().length) return;
+            const closed = sql
+                .exec<ClosedLaunch>(
+                    `UPDATE launches SET stop_reason = CASE
+                        WHEN stop_reason = 'lifetime_limit' THEN stop_reason
+                        WHEN claimed_at IS NULL THEN COALESCE(stop_reason, 'failed_to_start')
+                        ELSE ${claimedOutcome('stopped_at')}
+                    END
+                    WHERE name = ?
+                    RETURNING repo_id, label, runner_id, launched_at, claimed_at, stop_reason, cleanup`,
+                    name
+                )
+                .one();
+            this.countFailure(closed);
+        });
+    }
+
+    protected countFailure({ repo_id, label, runner_id, launched_at, claimed_at, stop_reason, cleanup }: ClosedLaunch) {
+        if (claimed_at !== null || !retryableReasons.some((reason) => reason === stop_reason)) return;
+        if (runner_id !== null && cleanup !== 'removed') return;
+        const { sql } = this.ctx.storage;
+        const [state] = sql
+            .exec<{ failures: number; last_counted_at: number | null }>(
+                'SELECT failures, last_counted_at FROM labels WHERE repo_id = ? AND label = ?',
+                repo_id,
+                label
+            )
+            .toArray();
+        if (state && launched_at <= state.last_counted_at!) return;
+        const { retries } = this.currentSettings();
+        if (stop_reason === 'unclaimed_timeout') {
+            const missed = sql.exec(
+                `UPDATE jobs SET misses = misses + 1
+                WHERE repo_id = ? AND label = ? AND status = 'queued' AND queued_since <= ? AND misses <= ? RETURNING job_id`,
+                repo_id,
+                label,
+                launched_at,
+                retries
+            );
+            if (!missed.toArray().length) return;
+        }
+        const failures = (state?.failures ?? 0) + 1;
+        const now = Date.now();
+        sql.exec(
+            `INSERT INTO labels (repo_id, label, failures, last_counted_at, next_launch_at) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (repo_id, label) DO UPDATE SET failures = excluded.failures, last_counted_at = excluded.last_counted_at,
+                next_launch_at = excluded.next_launch_at`,
+            repo_id,
+            label,
+            failures,
+            now,
+            now + (failures > retries ? backoffCapMs : Math.min(retryDelayMs * failures, backoffCapMs))
+        );
+    }
+
+    protected async cleanup() {
+        const now = Date.now();
+        const stopped = this.ctx.storage.sql
+            .exec<{ name: string }>(
+                `UPDATE launches SET retry_at = ? WHERE ${pendingCleanup} AND (retry_at IS NULL OR retry_at <= ?) RETURNING name`,
+                now + retryDelayMs,
+                now
+            )
+            .toArray();
+        await settle(stopped.map(({ name }) => this.deregister(name)));
+    }
+
+    protected async deregister(name: string) {
+        const sql = this.ctx.storage.sql;
+        const { runner_id, repository } = sql
+            .exec<{ runner_id: number; repository: string }>(
+                `SELECT runner_id, full_name AS repository FROM launches JOIN repositories ON repositories.repo_id = launches.repo_id
+                WHERE name = ?`,
+                name
+            )
+            .one();
+        const [owner, repo] = repository.split('/');
+        const deletion = await this.within(this.github.deleteRunner({ owner, repo, runnerId: runner_id }));
+        sql.exec('UPDATE launches SET cleanup = ? WHERE name = ?', deletion === 'deleted' ? 'removed' : 'absent', name);
     }
 
     protected admit() {
         const sql = this.ctx.storage.sql;
-        const { concurrent, unclaimed, lifetime } = this.currentSettings();
+        const now = Date.now();
+        if (!this.github.connected) return [];
+        const { concurrent, unclaimed, lifetime, retries } = this.currentSettings();
         let free = concurrent - sql.exec<{ total: number }>('SELECT COUNT(*) AS total FROM launches WHERE stopped_at IS NULL').one().total;
         const labels = sql
-            .exec<{ repo_id: number; label: string; repository: string; wanted: number }>(
-                `SELECT jobs.repo_id, jobs.label, repositories.full_name AS repository, COUNT(*) - (
+            .exec<{ repo_id: number; label: string; repository: string; wanted: number; failures: number }>(
+                `SELECT jobs.repo_id, jobs.label, repositories.full_name AS repository, COALESCE(labels.failures, 0) AS failures, COUNT(*) - (
                     SELECT COUNT(*) FROM launches
                     WHERE launches.repo_id = jobs.repo_id AND launches.label = jobs.label AND claimed_at IS NULL AND stopped_at IS NULL
                 ) AS wanted
-                FROM jobs JOIN repositories ON repositories.repo_id = jobs.repo_id
-                WHERE jobs.status = 'queued' AND jobs.gave_up_at IS NULL
+                FROM jobs
+                JOIN repositories ON repositories.repo_id = jobs.repo_id
+                LEFT JOIN labels ON labels.repo_id = jobs.repo_id AND labels.label = jobs.label
+                WHERE jobs.status = 'queued' AND jobs.misses <= ? AND (labels.next_launch_at IS NULL OR labels.next_launch_at <= ?)
                 GROUP BY jobs.repo_id, jobs.label
-                ORDER BY MIN(jobs.queued_at)`
+                ORDER BY MIN(jobs.queued_at)`,
+                retries,
+                now
             )
             .toArray();
         const admitted: Admitted[] = [];
-        const now = Date.now();
         const lifetimeMs = lifetime * 60_000;
-        for (const { repo_id, label, repository, wanted } of labels) {
-            for (let count = Math.min(wanted, free); count > 0; count--, free--) {
+        for (const { repo_id, label, repository, wanted, failures } of labels) {
+            const paused = failures > retries;
+            let count = Math.min(wanted, free, paused ? 1 : free);
+            if (paused && count > 0) {
+                sql.exec('UPDATE labels SET next_launch_at = ? WHERE repo_id = ? AND label = ?', now + backoffCapMs, repo_id, label);
+            }
+            for (; count > 0; count--, free--) {
                 const name = `runner-${crypto.randomUUID()}`;
                 sql.exec(
                     'INSERT INTO launches (name, repo_id, label, profile, launched_at, pickup_by, stop_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -239,25 +580,48 @@ export class Coordinator extends DurableObject<Env> {
                     now + unclaimed * 60_000,
                     now + lifetimeMs
                 );
-                admitted.push({ name, label, repository, lifetimeMs });
+                admitted.push({ name, label, repository, lifetimeMs, stopBy: now + lifetimeMs });
             }
         }
         return admitted;
     }
 
-    protected async launch({ name, label, repository, lifetimeMs }: Admitted) {
+    protected async launch({ name, label, repository, lifetimeMs, stopBy }: Admitted) {
         const [owner, repo] = repository.split('/');
-        const { runnerId, encodedJitConfig } = await this.github.jitConfig({ owner, repo, name, labels: [label] });
+        const { runnerId, encodedJitConfig } = await this.within(this.github.jitConfig({ owner, repo, name, labels: [label] })).catch((error) => {
+            this.recordExit(name);
+            throw error;
+        });
         this.ctx.storage.sql.exec('UPDATE launches SET runner_id = ? WHERE name = ?', runnerId, name);
-        await this.env.RUNNER.getByName(name).start(encodedJitConfig, lifetimeMs);
+        await this.within(this.env.RUNNER.getByName(name).start(encodedJitConfig, lifetimeMs, stopBy)).catch(async (error) => {
+            if (!(await this.running(name))) this.recordExit(name);
+            throw error;
+        });
     }
 
-    protected claimLaunch(repositoryId: number, runnerId: number | null) {
-        this.ctx.storage.sql.exec(
-            'UPDATE launches SET claimed_at = ? WHERE repo_id = ? AND runner_id = ? AND claimed_at IS NULL',
-            Date.now(),
+    protected applyJob(repositoryId: number, job: WorkflowJob) {
+        this.insertJob(repositoryId, job, advanceJob);
+        if (job.status === 'in_progress' || job.status === 'completed') this.claimLaunch(repositoryId, job);
+    }
+
+    protected claimLaunch(repositoryId: number, { runner_id }: WorkflowJob) {
+        const { sql } = this.ctx.storage;
+        const [claimed] = sql
+            .exec<{ label: string }>(
+                'UPDATE launches SET claimed_at = ? WHERE repo_id = ? AND runner_id = ? AND claimed_at IS NULL RETURNING label',
+                Date.now(),
+                repositoryId,
+                runner_id
+            )
+            .toArray();
+        if (claimed) {
+            sql.exec('UPDATE labels SET failures = 0, next_launch_at = NULL WHERE repo_id = ? AND label = ?', repositoryId, claimed.label);
+        }
+        sql.exec(
+            `UPDATE launches SET stop_reason = ${claimedOutcome('stopped_at')}
+            WHERE repo_id = ? AND runner_id = ? AND stopped_at IS NOT NULL AND stop_reason NOT IN ('lifetime_limit', 'completed')`,
             repositoryId,
-            runnerId
+            runner_id
         );
     }
 
@@ -294,8 +658,9 @@ export class Coordinator extends DurableObject<Env> {
     protected insertJob(repositoryId: number, job: WorkflowJob, onConflict: string) {
         const pending = job.status === 'queued' || job.status === 'waiting';
         this.ctx.storage.sql.exec(
-            `INSERT INTO jobs (repo_id, job_id, attempt, run_id, name, label, html_url, status, conclusion, queued_at, started_at, completed_at, runner_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `INSERT INTO jobs (repo_id, job_id, attempt, run_id, name, label, html_url, status, conclusion, queued_at, started_at, completed_at, runner_id,
+                queued_since)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (repo_id, job_id, attempt) ${onConflict}`,
             repositoryId,
             job.id,
@@ -309,7 +674,8 @@ export class Coordinator extends DurableObject<Env> {
             Date.parse(job.created_at),
             pending ? null : job.started_at && Date.parse(job.started_at),
             job.completed_at && Date.parse(job.completed_at),
-            job.runner_id
+            job.runner_id,
+            job.status === 'queued' ? Date.now() : null
         );
     }
 

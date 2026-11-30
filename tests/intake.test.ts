@@ -56,8 +56,8 @@ test('signed job deliveries apply once and never move a job backwards', async ()
         started_at: null,
         completed_at: null,
         runner_id: null,
-        launch_failures: 0,
-        gave_up_at: null,
+        queued_since: expect.any(Number),
+        misses: 0,
     };
     await send('late-waiting', { status: 'waiting' });
     await send('queued', finished);
@@ -89,6 +89,9 @@ test('signed job deliveries apply once and never move a job backwards', async ()
         runner_id: null,
     });
     expect(await jobRow(6)).toMatchObject({ attempt: 2, run_id: 42, status: 'queued' });
+    await send('rerun-started', running, 6);
+    await send('rerun-canceled', canceled, 6);
+    expect(await jobRow(6)).toMatchObject({ status: 'completed', runner_id: 4 });
 });
 
 test('runs keep their title and pull request number, and fork runs have none', async () => {
@@ -118,6 +121,17 @@ test('runs keep their title and pull request number, and fork runs have none', a
 
     await send('rerun-completed', 'completed', { run_attempt: 2 });
     expect(await runs()).toEqual([row, { ...rerun, title: row.title, pr_number: 2 }, fork]);
+});
+
+test('without a connected GitHub App jobs are recorded, nothing is launched and the tick waits', async () => {
+    const installation = (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName('disconnected') as unknown as TestCoordinator;
+    const rows = async (sql: string) => (await storage(runtime, 'TestCoordinator', 'disconnected')).exec(sql);
+    await installation.recordJob('queued', repository, job(1) as never);
+    await installation.makeTickDue();
+    await installation.tick();
+    expect(await rows('SELECT * FROM launches')).toEqual([]);
+    expect(await rows('SELECT status, misses FROM jobs')).toEqual([{ status: 'queued', misses: 0 }]);
+    expect(Number(await installation.armed())).toBeGreaterThan(Date.now() + 4 * 60_000);
 });
 
 test('backfill inserts missing jobs and only advances waiting ones, and unrelated jobs are neither stored nor journaled', async () => {

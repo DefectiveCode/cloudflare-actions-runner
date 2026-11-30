@@ -1,3 +1,4 @@
+import { claimedProblemReasons, type StopReason } from './cloudflare';
 import { secondsBetween } from './jobs';
 import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
@@ -6,17 +7,21 @@ import type { Job } from './proof';
 export const problemReasons = {
     failed_to_start: {
         label: 'Failed to start',
-        help: 'Cloudflare did not bring the container up, so no runner registered. A replacement runner was launched.',
+        help: 'Cloudflare did not bring the container up, so no runner registered. Retried automatically; repeated failures pause this label until a runner succeeds or settings are saved.',
     },
     unclaimed_timeout: {
         label: 'Never claimed',
-        help: 'The runner started but GitHub gave it no job before the unclaimed timeout. A replacement runner was launched.',
+        help: 'The runner started but GitHub gave it no job before the unclaimed timeout. Retried automatically; repeated failures pause this label until a runner succeeds or settings are saved.',
     },
     lifetime_limit: {
         label: 'Hit time limit',
         help: 'The runner reached its maximum lifetime while the job was still running, so it was stopped and the job failed.',
     },
-} as const;
+    lost: {
+        label: 'Runner lost',
+        help: 'The container stopped while its job was still running, before GitHub reported the job complete.',
+    },
+} as const satisfies Record<Exclude<StopReason, 'completed'>, { label: string; help: string }>;
 
 export type ProblemReason = keyof typeof problemReasons;
 
@@ -28,7 +33,7 @@ export type Launch = Readonly<{
     launchedAt: string;
     claimedAt: string | null;
     stoppedAt: string | null;
-    stopReason: ProblemReason | 'job_completed' | null;
+    stopReason: StopReason | null;
 }>;
 
 export type ProblemLaunch = Launch & { stoppedAt: string; stopReason: ProblemReason };
@@ -67,7 +72,7 @@ export const cost = (launch: Launch, snapshotAt: string) => secondsBetween(launc
 export const totalCost = (launches: readonly Launch[], snapshotAt: string) => launches.reduce((sum, launch) => sum + cost(launch, snapshotAt), 0);
 export const money = (value: number) => (value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`);
 
-export const isProblem = (launch: Launch): launch is ProblemLaunch => launch.stopReason !== null && launch.stopReason !== 'job_completed';
+export const isProblem = (launch: Launch): launch is ProblemLaunch => launch.stopReason !== null && launch.stopReason !== 'completed';
 
 export const claimedLaunches = (launches: readonly Launch[]) =>
     new Map(launches.filter((launch) => launch.claimedAt).map((launch) => [launch.jobId, launch]));
@@ -77,7 +82,11 @@ export type Result = (typeof results)[number] | 'Running';
 
 const conclusions: Record<string, Result> = { success: 'Succeeded', failure: 'Job failed', cancelled: 'Canceled' };
 export const result = (job: Job, launch: Launch): Result =>
-    launch.stopReason === 'lifetime_limit' ? 'Runner problem' : job.conclusion ? conclusions[job.conclusion] : 'Running';
+    claimedProblemReasons.some((reason) => reason === launch.stopReason)
+        ? 'Runner problem'
+        : job.conclusion
+          ? conclusions[job.conclusion]
+          : 'Running';
 
 export type Records = Readonly<{ jobs: readonly Job[]; launches: readonly Launch[] }>;
 

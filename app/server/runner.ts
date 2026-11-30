@@ -22,11 +22,6 @@ interface Launch {
 const lifetimeMs = 10 * 60 * 1000;
 
 export class RunnerProof extends RunnerObject {
-    constructor(ctx: DurableObjectState, env: Env) {
-        super(ctx, env);
-        if (ctx.container?.running) ctx.waitUntil(this.observeExit(ctx.container));
-    }
-
     async start(jobId: string) {
         if (!this.env.JIT_CONFIG || this.env.EXPECTED_JOB_ID !== jobId) return;
 
@@ -39,22 +34,20 @@ export class RunnerProof extends RunnerObject {
         try {
             await super.boot(container, jitConfig);
         } catch {
-            storage.kv.put('lifecycle', 'start-error');
+            this.transition([undefined], 'start-error');
             await storage.sync();
             throw new Error('Runner container start rejected');
         }
-        storage.kv.put('lifecycle', 'start-accepted');
-        this.ctx.waitUntil(this.observeExit(container));
+        this.transition([undefined], 'start-accepted');
     }
 
-    protected async observeExit(container: Container) {
-        const outcome = await container.monitor().then(
-            () => 'exit-observed',
-            () => 'monitor-error'
-        );
+    protected async exited(_container: Container, outcome: string) {
+        this.transition([undefined, 'start-accepted'], outcome);
+    }
+
+    protected transition(from: (string | undefined)[], to: string) {
         const kv = this.ctx.storage.kv;
-        const lifecycle = kv.get<string>('lifecycle');
-        if (lifecycle !== 'alarm-stopping' && lifecycle !== 'alarm-destroyed') kv.put('lifecycle', outcome);
+        if (from.includes(kv.get<string>('lifecycle'))) kv.put('lifecycle', to);
     }
 
     async status() {
@@ -75,9 +68,7 @@ export class RunnerProof extends RunnerObject {
         const container = this.ctx.container!;
         const storage = this.ctx.storage;
         if (!container.running && storage.kv.get('lifecycle') !== 'alarm-stopping') return;
-        storage.kv.put('lifecycle', 'alarm-stopping');
-        await storage.sync();
-        await container.destroy();
-        storage.kv.put('lifecycle', 'alarm-destroyed');
+        await this.persistAndDestroy('lifecycle', 'alarm-stopping');
+        this.transition(['alarm-stopping'], 'alarm-destroyed');
     }
 }
