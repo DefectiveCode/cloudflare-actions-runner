@@ -9,7 +9,6 @@ import { History } from '~/components/dashboard/history';
 import { JobSearch } from '~/components/dashboard/job-search';
 import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { LiveRunners } from '~/components/dashboard/live-runners';
-import { ResetOwnerWarning } from '~/components/dashboard/reset-owner-warning';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { Summary } from '~/components/dashboard/summary';
 import { periodRecords, type Snapshot } from '~/lib/activity';
@@ -18,7 +17,7 @@ import { useLimits } from '~/lib/limits';
 import { filterLabel, filterRecords, filterSchema } from '~/lib/search';
 import { snapshotQuery } from '~/lib/snapshot';
 
-export const Route = createFileRoute('/')({
+export const Route = createFileRoute('/_owner/')({
     validateSearch: filterSchema,
     loader: async ({ context }) => {
         await context.queryClient.ensureQueryData(snapshotQuery());
@@ -50,7 +49,6 @@ function Dashboard({ data }: { data: Snapshot }): ReactNode {
                 </>
             }
         >
-            {data.resetOwnerEnabled && <ResetOwnerWarning />}
             <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2 pb-1">
                 <div>
                     <h1 className="text-4xl font-semibold tracking-tight">Runner overview</h1>

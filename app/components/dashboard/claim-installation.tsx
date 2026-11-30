@@ -1,6 +1,6 @@
 import { useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
+import { useServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { Shell } from '~/components/app/shell';
 import { Help } from '~/components/dashboard/job-field';
@@ -55,10 +55,9 @@ export function ClaimInstallation(): ReactNode {
     const navigate = useNavigate();
     const [errors, setErrors] = useState<Partial<Record<Name, string[]>>>({});
 
-    const { mutate, error, isPending } = useMutation({
-        mutationFn: (data: z.input<typeof claimSchema>) => claimInstallation({ data }),
-        onSuccess: () => navigate({ to: '/setup' }),
-    });
+    const submitClaim = useServerFn(claimInstallation);
+    const [failure, setFailure] = useState<string>();
+    const [pending, setPending] = useState(false);
 
     function claim(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
@@ -68,7 +67,15 @@ export function ClaimInstallation(): ReactNode {
             return;
         }
         setErrors({});
-        mutate(parsed.data);
+        setFailure(undefined);
+        setPending(true);
+        void submitClaim({ data: parsed.data }).then(
+            () => navigate({ to: '/setup' }),
+            (error: Error) => {
+                setFailure(error.message);
+                setPending(false);
+            }
+        );
     }
 
     return (
@@ -122,12 +129,12 @@ export function ClaimInstallation(): ReactNode {
                             error={errors.confirmation?.[0]}
                             autoComplete="new-password"
                         />
-                        {error && (
+                        {failure && (
                             <p role="alert" className="text-destructive text-sm">
-                                {error.message}
+                                {failure}
                             </p>
                         )}
-                        <Button type="submit" variant="brand" disabled={isPending} className="min-h-11 w-full sm:w-auto">
+                        <Button type="submit" variant="brand" disabled={pending} className="min-h-11 w-full sm:w-auto">
                             Claim installation
                         </Button>
                     </form>

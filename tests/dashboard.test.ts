@@ -1,12 +1,23 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
-import type { Coordinator } from '../app/server/coordinator';
+import type { Miniflare } from 'miniflare';
+import { toJSON } from 'seroval';
+import { bundle, claim, coordinator, password, start } from './runtime';
 
-const config = Bun.JSONC.parse(await Bun.file('wrangler.jsonc').text()) as { compatibility_date: string; compatibility_flags: string[] };
 const functions: Record<string, string> = {};
+let script: string;
 let runtime: Miniflare;
 let origin: URL;
 let cookie: string;
+
+function deploy() {
+    return start(script, {
+        bindings: { CF_VERSION_METADATA: { id: 'first' } },
+        durableObjects: {
+            COORDINATOR: { className: 'Coordinator', useSQLite: true },
+            RUNNER_PROOF: { className: 'RunnerProof', useSQLite: true },
+        },
+    });
+}
 
 beforeAll(async () => {
     const build = Bun.spawn(['bun', 'run', '--bun', 'vite', 'build'], { stdout: 'ignore', stderr: 'ignore' });
@@ -16,41 +27,41 @@ beforeAll(async () => {
             functions[name] = id;
         }
     }
-    const bundle = await Bun.build({ entrypoints: ['dist/server/index.js'], target: 'node', external: ['cloudflare:*'] });
-    runtime = new Miniflare(
-        convertV4MiniflareOptions({
-            modules: true,
-            script: await bundle.outputs[0].text(),
-            cf: false,
-            compatibilityDate: config.compatibility_date,
-            compatibilityFlags: config.compatibility_flags,
-            bindings: { CF_VERSION_METADATA: { id: 'first' } },
-            durableObjects: {
-                COORDINATOR: { className: 'Coordinator', useSQLite: true },
-                RUNNER_PROOF: { className: 'RunnerProof', useSQLite: true },
-            },
-        })
-    );
+    script = await bundle('dist/server/index.js');
+    runtime = deploy();
     origin = await runtime.ready;
-    const owner = (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName('installation') as unknown as Coordinator;
-    const result = await owner.claim((await owner.setupCode())!, 'correct horse battery', 'owner');
-    cookie = `runner_session=${(result as { token: string }).token}`;
+    cookie = `__Host-runner_session=${(await claim(runtime)).token}`;
 }, 60_000);
 afterAll(() => runtime.dispose());
 
-function call(name: string, method: 'GET' | 'POST', headers: Record<string, string>) {
-    return fetch(new URL(`/_serverFn/${functions[name]}`, origin), {
+function call(name: string, method: 'GET' | 'POST', headers: Record<string, string>, data?: unknown, base = origin) {
+    return fetch(new URL(`/_serverFn/${functions[name]}`, base), {
         method,
         redirect: 'manual',
-        headers: { 'x-tsr-serverFn': 'true', Origin: origin.origin, ...headers },
+        headers: { 'x-tsr-serverFn': 'true', Origin: base.origin, ...(data ? { 'Content-Type': 'application/json' } : {}), ...headers },
+        body: data ? JSON.stringify(toJSON({ data })) : undefined,
     });
 }
 
+test('claiming through the server function sets a host-only session cookie', async () => {
+    const fresh = deploy();
+    const base = await fresh.ready;
+    const { code } = await (await coordinator(fresh)).issueSetupCode();
+    const response = await call('claimInstallation', 'POST', {}, { code, password, confirmation: password }, base);
+    expect(response.status).toBe(200);
+    const session = response.headers.get('Set-Cookie')!;
+    expect(session).toMatch(/^__Host-runner_session=[0-9a-f]{64}; Max-Age=604800; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
+    const dashboard = await fetch(new URL('/', base), { redirect: 'manual', headers: { Cookie: session.split(';')[0] } });
+    expect(dashboard.status).toBe(200);
+    await fresh.dispose();
+});
+
 test('signed-out pages and server functions are sent to sign-in', async () => {
     for (const path of ['/', '/setup', '/deploy']) {
-        const response = await fetch(new URL(path, origin), { redirect: 'manual', headers: { Cookie: 'runner_session=forged' } });
+        const response = await fetch(new URL(path, origin), { redirect: 'manual', headers: { Cookie: '__Host-runner_session=forged' } });
         expect([path, response.status, response.headers.get('Location')]).toEqual([path, 307, '/sign-in']);
     }
+    expect(await (await call('verifyOwner', 'GET', {})).text()).toContain('/sign-in');
     const read = await (await call('getSnapshot', 'GET', {})).text();
     expect(read).toContain('/sign-in');
     expect(read).not.toContain('acme-labs');
@@ -63,6 +74,6 @@ test('a mutation from a foreign origin is refused and changes nothing', async ()
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(200);
     const signedOut = await call('signOut', 'POST', { Cookie: cookie });
     expect(signedOut.status).toBe(200);
-    expect(signedOut.headers.get('Set-Cookie')).toContain('runner_session=;');
+    expect(signedOut.headers.get('Set-Cookie')).toContain('__Host-runner_session=;');
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(307);
 });

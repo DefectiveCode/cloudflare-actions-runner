@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate, useRouteContext } from '@tanstack/react-router';
 import { useTapToggle } from '~/components/dashboard/job-field';
+import { ResetOwnerWarning } from '~/components/dashboard/reset-owner-warning';
 import { Button } from '~/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Icon } from '~/components/ui/icon';
@@ -82,6 +83,7 @@ function AccountMenu(): ReactNode {
 }
 
 export function Shell({ actions, signedIn = true, children }: { actions?: ReactNode; signedIn?: boolean; children: ReactNode }): ReactNode {
+    const resetOwnerEnabled = useRouteContext({ strict: false, select: (context) => context.resetOwnerEnabled });
     return (
         <>
             <a href="#main" className="bg-card sr-only focus:not-sr-only focus:absolute focus:z-50 focus:rounded focus:p-3">
@@ -100,6 +102,7 @@ export function Shell({ actions, signedIn = true, children }: { actions?: ReactN
                 </div>
             </header>
             <main id="main" className="frame space-y-4 pt-6 pb-7 sm:space-y-5 sm:pt-8">
+                {resetOwnerEnabled && <ResetOwnerWarning />}
                 {children}
             </main>
             <footer className="bg-night mt-auto text-white">

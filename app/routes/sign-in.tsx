@@ -1,6 +1,7 @@
-import type { FormEvent, ReactNode } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useServerFn } from '@tanstack/react-start';
 import { Brand, FooterLogo, MockPill } from '~/components/app/shell';
 import { ClaimInstallation } from '~/components/dashboard/claim-installation';
 import { Button } from '~/components/ui/button';
@@ -22,18 +23,24 @@ function SignInGate(): ReactNode {
 function SignIn(): ReactNode {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
-    const { mutate, error, isPending } = useMutation({
-        mutationFn: (password: string) => signIn({ data: { password } }),
-        onSuccess: async () => {
-            queryClient.clear();
-            const { onboarding } = await queryClient.fetchQuery(snapshotQuery());
-            await navigate({ to: onboarding.firstJob === 'succeeded' ? '/' : '/setup' });
-        },
-    });
+    const submitPassword = useServerFn(signIn);
+    const [failure, setFailure] = useState<string>();
+    const [pending, setPending] = useState(false);
+
+    async function enter(): Promise<void> {
+        queryClient.clear();
+        const { onboarding } = await queryClient.fetchQuery(snapshotQuery());
+        await navigate({ to: onboarding.firstJob === 'succeeded' ? '/' : '/setup' });
+    }
 
     function submit(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
-        mutate(String(new FormData(event.currentTarget).get('password')));
+        setFailure(undefined);
+        setPending(true);
+        void submitPassword({ data: { password: String(new FormData(event.currentTarget).get('password')) } }).then(enter, (error: Error) => {
+            setFailure(error.message);
+            setPending(false);
+        });
     }
     return (
         <main className="bg-night flex flex-1 flex-col items-center justify-center gap-6 px-4 py-10 text-white">
@@ -50,12 +57,12 @@ function SignIn(): ReactNode {
                             <Label htmlFor="password">Password</Label>
                             <Input id="password" name="password" type="password" autoComplete="current-password" required className="h-11" />
                         </div>
-                        {error && (
+                        {failure && (
                             <p role="alert" className="text-destructive text-sm">
-                                {error.message}
+                                {failure}
                             </p>
                         )}
-                        <Button type="submit" variant="brand" disabled={isPending} className="min-h-11 w-full">
+                        <Button type="submit" variant="brand" disabled={pending} className="min-h-11 w-full">
                             Sign in
                         </Button>
                         <p className="text-muted-foreground text-xs">

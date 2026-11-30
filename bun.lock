@@ -36,6 +36,7 @@
         "react-dom": "19.2.9",
         "react-is": "19.2.9",
         "recharts": "^3.11.3",
+        "seroval": "^1.8.2",
         "tailwindcss": "~4.2.0",
         "typescript": "^7.0.2",
         "vite": "~7.3.0",

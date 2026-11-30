@@ -6,10 +6,11 @@ import { claimSchema, signInSchema } from './claim';
 import { sessionSeconds, type SignedIn } from '../server/coordinator';
 import type { Env } from '../server/runner';
 
-const sessionCookie = 'runner_session';
+const sessionCookie = '__Host-runner_session';
 const cookieOptions = { path: '/', secure: true, httpOnly: true, sameSite: 'lax' } as const;
 
-const coordinator = () => (env as unknown as Env).COORDINATOR.getByName('installation');
+const bindings = () => env as unknown as Env;
+const coordinator = () => bindings().COORDINATOR.getByName('installation');
 const client = () => getRequestHeader('cf-connecting-ip') ?? 'unknown';
 
 function startSession(result: SignedIn, refused: string): void {
@@ -27,10 +28,14 @@ export const requireOwner = createMiddleware({ type: 'function' }).server(async 
     return next();
 });
 
+export const verifyOwner = createServerFn({ method: 'GET' })
+    .middleware([requireOwner])
+    .handler(() => ({ resetOwnerEnabled: bindings().RESET_OWNER === 'true' }));
+
 export const getGate = createServerFn({ method: 'GET' }).handler(async () => {
-    const code = await coordinator().setupCode();
+    const { claimed, code } = await coordinator().issueSetupCode();
     if (code) console.log(`Setup code: ${code}`);
-    return { claimed: !code };
+    return { claimed };
 });
 
 export const claimInstallation = createServerFn({ method: 'POST' })

@@ -56,7 +56,7 @@ const todayAt = (clockTime: string) => Date.parse(`${snapshotAt.slice(0, 10)}T${
 
 export const mockTestRun = { runnerName: 'cf-18000000000-a3f1', elapsedSeconds: 24 };
 
-export function mockSnapshot(onboarding: Onboarding): Omit<Snapshot, 'resetOwnerEnabled'> {
+export function mockSnapshot(onboarding: Onboarding): Snapshot {
     let seed = 41;
     const next = (bound: number) => {
         seed = (seed * 48271) % 2147483647;

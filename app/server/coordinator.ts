@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { timingSafeEqual } from 'node:crypto';
 import type { Env } from './runner';
 
 export const sessionSeconds = 7 * 24 * 60 * 60;
@@ -27,7 +28,7 @@ function createSetupCode() {
 }
 
 export class Coordinator extends DurableObject<Env> {
-    protected issued?: { code: string; expiresAt: number };
+    protected issuedUntil = 0;
 
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
@@ -36,37 +37,38 @@ export class Coordinator extends DurableObject<Env> {
             CREATE TABLE IF NOT EXISTS setup_code (hash BLOB PRIMARY KEY, expires_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS sessions (id BLOB PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS attempts (key TEXT NOT NULL, at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS reset_versions (version TEXT PRIMARY KEY);
         `);
         if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
     }
 
-    async setupCode() {
-        if (this.owner()) return null;
+    async issueSetupCode() {
+        const claimed = Boolean(this.owner());
         const now = Date.now();
-        if (!this.issued || this.issued.expiresAt <= now) {
-            const issued = { code: createSetupCode(), expiresAt: now + codeLifetimeMs };
-            const hash = await digest(issued.code);
-            this.ctx.storage.sql.exec('DELETE FROM setup_code WHERE expires_at <= ?', now);
-            this.ctx.storage.sql.exec('INSERT INTO setup_code (hash, expires_at) VALUES (?, ?)', hash, issued.expiresAt);
-            this.issued = issued;
-        }
-        return this.issued.code;
+        if (claimed || this.issuedUntil > now) return { claimed, code: null };
+        this.issuedUntil = now + codeLifetimeMs;
+        const code = createSetupCode();
+        const hash = await digest(code);
+        this.ctx.storage.sql.exec('DELETE FROM setup_code WHERE expires_at <= ?', now);
+        this.ctx.storage.sql.exec('INSERT INTO setup_code (hash, expires_at) VALUES (?, ?)', hash, now + codeLifetimeMs);
+        return { claimed, code };
     }
 
     async claim(code: string, password: string, client: string): Promise<SignedIn> {
         const key = `claim:${client}`;
         if (!this.attempt(key)) return { error: 'limited' };
         const submitted = await digest(code.toUpperCase());
-        const valid = this.ctx.storage.sql
-            .exec<{ hash: ArrayBuffer }>('SELECT hash FROM setup_code WHERE expires_at > ?', Date.now())
-            .toArray()
-            .some(({ hash }) => crypto.subtle.timingSafeEqual(hash, submitted));
-        if (!valid) return { error: 'refused' };
+        const matches = () =>
+            this.ctx.storage.sql
+                .exec<{ hash: ArrayBuffer }>('SELECT hash FROM setup_code WHERE expires_at > ?', Date.now())
+                .toArray()
+                .some((row) => timingSafeEqual(new Uint8Array(row.hash), new Uint8Array(submitted)));
+        if (!matches()) return { error: 'refused' };
 
         const salt = crypto.getRandomValues(new Uint8Array(16));
         const hash = await derive(password, salt, iterations);
         const claimed = this.ctx.storage.transactionSync(() => {
-            if (this.owner()) return false;
+            if (this.owner() || !matches()) return false;
             this.ctx.storage.sql.exec(
                 'INSERT INTO owner (id, hash, salt, iterations, created_at) VALUES (1, ?, ?, ?, ?)',
                 hash,
@@ -79,7 +81,6 @@ export class Coordinator extends DurableObject<Env> {
             return true;
         });
         if (!claimed) return { error: 'refused' };
-        this.issued = undefined;
         return this.createSession();
     }
 
@@ -87,7 +88,8 @@ export class Coordinator extends DurableObject<Env> {
         const key = `sign-in:${client}`;
         if (!this.attempt(key)) return { error: 'limited' };
         const owner = this.owner();
-        if (!owner || !crypto.subtle.timingSafeEqual(owner.hash, await derive(password, owner.salt, owner.iterations))) return { error: 'refused' };
+        if (!owner || !timingSafeEqual(new Uint8Array(owner.hash), new Uint8Array(await derive(password, owner.salt, owner.iterations))))
+            return { error: 'refused' };
         this.ctx.storage.sql.exec('DELETE FROM attempts WHERE key = ?', key);
         return this.createSession();
     }
@@ -126,9 +128,9 @@ export class Coordinator extends DurableObject<Env> {
     protected resetOwner(version: string) {
         const storage = this.ctx.storage;
         storage.transactionSync(() => {
-            if (storage.kv.get('resetVersion') === version) return;
+            const recorded = storage.sql.exec('INSERT INTO reset_versions (version) VALUES (?) ON CONFLICT DO NOTHING RETURNING version', version);
+            if (!recorded.toArray().length) return;
             for (const table of ['owner', 'setup_code', 'sessions', 'attempts']) storage.sql.exec(`DELETE FROM ${table}`);
-            storage.kv.put('resetVersion', version);
         });
     }
 }

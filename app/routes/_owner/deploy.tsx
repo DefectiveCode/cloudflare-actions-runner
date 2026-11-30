@@ -4,14 +4,8 @@ import { Shell } from '~/components/app/shell';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
-import { snapshotQuery } from '~/lib/snapshot';
 
-export const Route = createFileRoute('/deploy')({
-    loader: async ({ context }) => {
-        await context.queryClient.ensureQueryData(snapshotQuery());
-    },
-    component: Deploy,
-});
+export const Route = createFileRoute('/_owner/deploy')({ component: Deploy });
 
 const deployUrl = 'https://deploy.workers.cloudflare.com/?url=https://github.com/DefectiveCode/cloudflare-actions-runner';
 

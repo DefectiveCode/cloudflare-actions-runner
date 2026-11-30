@@ -2,6 +2,7 @@ import { afterEach, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import type { RunnerProof } from '../app/server/runner';
+import { bundle } from './runtime';
 
 const bindings = { WEBHOOK_SECRET: 'test-webhook', STATUS_TOKEN: 'test-status', EXPECTED_JOB_ID: '24', JIT_CONFIG: 'test-jit' };
 const job = {
@@ -20,8 +21,7 @@ let runtime: Miniflare | undefined;
 let origin: URL;
 
 beforeAll(async () => {
-    const build = await Bun.build({ entrypoints: ['tests/fixture.ts'], external: ['cloudflare:workers'] });
-    script = await build.outputs[0].text();
+    script = await bundle('tests/fixture.ts');
 });
 afterEach(async () => {
     await runtime?.dispose();
