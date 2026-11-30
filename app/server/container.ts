@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { installation } from './coordinator';
 import type { Env } from './runner';
 
 type Launch = { lifetimeMs: number };
@@ -22,7 +23,7 @@ export abstract class RunnerObject extends DurableObject<Env> {
         });
         if (!claimed) return;
         await storage.sync();
-        if (deadline && Date.now() >= deadline) return;
+        if (storage.kv.get('stopped') || (deadline && Date.now() >= deadline)) return;
 
         const container = this.ctx.container!;
         await this.boot(container, jitConfig);
@@ -35,7 +36,33 @@ export abstract class RunnerObject extends DurableObject<Env> {
 }
 
 export class RunnerContainer extends RunnerObject {
+    constructor(ctx: DurableObjectState, env: Env) {
+        super(ctx, env);
+        if (ctx.container?.running) ctx.waitUntil(this.reportExit(ctx.container));
+    }
+
     async start(jitConfig: string, lifetimeMs: number) {
         await this.startOnce(jitConfig, { lifetimeMs });
+    }
+
+    async isRunning() {
+        return this.ctx.container!.running;
+    }
+
+    async stop() {
+        this.ctx.storage.kv.put('stopped', true);
+        await this.ctx.storage.sync();
+        const container = this.ctx.container!;
+        if (container.running) await container.destroy();
+    }
+
+    protected async boot(container: Container, jitConfig: string) {
+        await super.boot(container, jitConfig);
+        this.ctx.waitUntil(this.reportExit(container));
+    }
+
+    protected async reportExit(container: Container) {
+        await container.monitor().catch((error) => console.error('Runner container exited with an error', error));
+        if (!container.running) await installation(this.env).exited(this.ctx.id.name!);
     }
 }

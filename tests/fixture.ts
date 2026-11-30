@@ -3,6 +3,7 @@ import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
 import type { GitHubClient, JitRequest } from '../app/server/github';
 import { route } from '../app/server/route';
 import { RunnerProof, type Env } from '../app/server/runner';
+import { workflowJob } from './payloads';
 
 export { Coordinator };
 
@@ -10,12 +11,27 @@ export class TestCoordinator extends Coordinator {
     async backfill(queued: QueuedJobs[]) {
         await this.backfillQueued(async () => queued);
     }
+
+    async tick() {
+        await this.alarm();
+    }
+
+    async armed() {
+        return this.ctx.storage.getAlarm();
+    }
+
+    async makeTickDue() {
+        this.ctx.storage.kv.put('tick_at', 0);
+    }
 }
 
 export class AdmissionCoordinator extends TestCoordinator {
     protected requested: JitRequest[] = [];
     protected failures = 0;
     protected jitConfig?: string;
+    protected deleted: number[] = [];
+    protected refusing = false;
+    protected jobStatuses = new Map<number, string>();
 
     protected github: GitHubClient = {
         jitConfig: async (request) => {
@@ -24,9 +40,15 @@ export class AdmissionCoordinator extends TestCoordinator {
                 this.failures--;
                 throw new Error('JIT refused');
             }
-            const runnerId = this.requested.filter(({ repo }) => repo === request.repo).length;
+            const runnerId = this.requested.filter(({ repo }) => request.repo === 'renamed' || repo === request.repo).length;
             return { runnerId, encodedJitConfig: this.jitConfig ?? `jit-${request.name}` };
         },
+        deleteRunner: async ({ runnerId }) => {
+            if (this.refusing) throw new Error('Runner is busy');
+            this.deleted.push(runnerId);
+        },
+        job: async ({ jobId }) => ({ ...workflowJob, id: jobId, status: (this.jobStatuses.get(jobId) ?? 'queued') as 'queued' }),
+        queuedJobs: async () => [],
     };
 
     async failJit(count: number) {
@@ -39,6 +61,18 @@ export class AdmissionCoordinator extends TestCoordinator {
 
     async requests() {
         return this.requested;
+    }
+
+    async refuseDelete(refusing: boolean) {
+        this.refusing = refusing;
+    }
+
+    async deletions() {
+        return this.deleted;
+    }
+
+    async reportJob(id: number, status: string) {
+        this.jobStatuses.set(id, status);
     }
 }
 
@@ -88,6 +122,10 @@ export class TestContainer extends RunnerContainer {
 
     async starts() {
         return this.started;
+    }
+
+    async exit() {
+        await this.ctx.container!.destroy();
     }
 }
 
