@@ -46,7 +46,7 @@ export function Truncated({ value, display = value, className }: { value: string
         return () => observer.disconnect();
     }, []);
     const text = (
-        <span ref={measure} title={value} className="block truncate">
+        <span ref={measure} className="block truncate">
             {display}
         </span>
     );
