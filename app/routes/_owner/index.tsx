@@ -11,14 +11,14 @@ import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { LiveRunners } from '~/components/dashboard/live-runners';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { Summary } from '~/components/dashboard/summary';
-import { periodRecords, type Period, type Snapshot } from '~/lib/activity';
+import { defaultPeriod, historyPeriod, periodLabel, periodRecords, periods, type Period, type Snapshot } from '~/lib/activity';
 import { utc } from '~/lib/jobs';
 import { filterLabel, filterRecords, filterSchema } from '~/lib/search';
 import { snapshotQuery } from '~/lib/snapshot';
 
 export const Route = createFileRoute('/_owner/')({
     validateSearch: filterSchema,
-    loaderDeps: ({ search }) => ({ days: filterLabel(search) ? 30 : 7 }) as const,
+    loaderDeps: ({ search }) => ({ days: filterLabel(search) ? historyPeriod : defaultPeriod }),
     loader: async ({ context, deps }) => {
         await context.queryClient.ensureQueryData(snapshotQuery(deps.days));
     },
@@ -28,10 +28,10 @@ export const Route = createFileRoute('/_owner/')({
 type PeriodOption = `${Period}`;
 
 function Home(): ReactNode {
-    const [period, setPeriod] = useState<PeriodOption>('7');
+    const [period, setPeriod] = useState<PeriodOption>(`${defaultPeriod}`);
     const filtered = filterLabel(Route.useSearch()) !== null;
     const days = useDeferredValue(Number(period) as Period);
-    const { data } = useSuspenseQuery(snapshotQuery(useDeferredValue(filtered) ? 30 : days));
+    const { data } = useSuspenseQuery(snapshotQuery(useDeferredValue(filtered) ? historyPeriod : days));
     return <Dashboard data={data} days={days} period={period} onPeriodChange={setPeriod} />;
 }
 
@@ -48,7 +48,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
         <Shell
             actions={
                 <>
-                    <JobSearch snapshotAt={snapshotAt} />
+                    <JobSearch snapshotAt={snapshotAt} onFilter={() => onPeriodChange(`${historyPeriod}`)} />
                     <LimitsDialog limits={data.limits} />
                 </>
             }
@@ -69,11 +69,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                 <Segmented
                     label="UTC date range"
                     value={period}
-                    options={[
-                        ['1', 'Today'],
-                        ['7', '7 days'],
-                        ['30', '30 days'],
-                    ]}
+                    options={periods.map((option) => [`${option}`, periodLabel(option)] as const)}
                     onChange={onPeriodChange}
                 />
             </div>

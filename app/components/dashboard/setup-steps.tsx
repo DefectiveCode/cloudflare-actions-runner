@@ -7,6 +7,7 @@ import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { costHelp, money, rate } from '~/lib/activity';
 import { runnerLabel } from '~/lib/cloudflare';
+import { quantity } from '~/lib/jobs';
 import { cn } from '~/lib/utils';
 import type { Installation } from '~/lib/activity';
 import type { Limits } from '~/lib/limits';
@@ -106,7 +107,7 @@ export function RepositoriesStep({
             <p className="text-sm">Install your app on GitHub and pick which repositories can use these runners.</p>
             {done ? (
                 <>
-                    <Complete>Installed on {installation.repositories.length} repositories</Complete>
+                    <Complete>Installed on {quantity(installation.repositories.length, 'repository', 'repositories')}</Complete>
                     <ul aria-label="Selected repositories" className="divide-y rounded-lg border font-mono text-sm">
                         {installation.repositories.map((repository) => (
                             <li key={repository} className="px-3 py-2.5 wrap-anywhere">

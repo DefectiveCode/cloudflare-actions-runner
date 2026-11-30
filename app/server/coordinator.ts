@@ -1,9 +1,10 @@
 import type { EmitterWebhookEvent } from '@octokit/webhooks';
 import { DurableObject } from 'cloudflare:workers';
+import { parse } from 'cookie-es';
 import { timingSafeEqual } from 'node:crypto';
 import { retryableReasons, runnerLabel, runnerProfile, type StopReason } from '../lib/cloudflare';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
-import { sessionCookie } from '../lib/session';
+import { sessionCookie, sessionEnded } from '../lib/session';
 import { disconnected, type GitHubClient } from './github';
 import { readSnapshot, searchRecords } from './queries';
 import type { Env } from './runner';
@@ -20,6 +21,7 @@ const deliveryRetentionMs = 7 * 24 * 60 * 60 * 1000;
 const tickMs = 5 * 60 * 1000;
 const retryDelayMs = 30 * 1000;
 const backoffCapMs = 5 * 60 * 1000;
+const broadcastWindowMs = 100;
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
 WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
@@ -110,6 +112,7 @@ export class Coordinator extends DurableObject<Env> {
     protected github: GitHubClient = disconnected;
     protected launching = new Set<string>();
     protected passing?: Promise<void>;
+    protected broadcasting?: ReturnType<typeof setTimeout>;
     protected callTimeoutMs = 30 * 1000;
 
     constructor(ctx: DurableObjectState, env: Env) {
@@ -145,7 +148,7 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async fetch(request: Request) {
-        const token = request.headers.get('Cookie')?.match(new RegExp(`(?:^|; )${sessionCookie}=([^;]+)`))?.[1] ?? '';
+        const token = parse(request.headers.get('Cookie') ?? '')[sessionCookie] ?? '';
         const id = await digest(token);
         if (!this.activeSession(id)) return new Response(null, { status: 401 });
         const [client, server] = Object.values(new WebSocketPair());
@@ -282,15 +285,38 @@ export class Coordinator extends DurableObject<Env> {
         return this.ctx.storage.sql.exec('SELECT 1 FROM sessions WHERE id = ? AND expires_at > ?', id, Date.now()).toArray().length > 0;
     }
 
-    protected changed(sockets = this.ctx.getWebSockets()) {
-        for (const socket of sockets) {
-            if (socket.readyState === WebSocket.OPEN) socket.send('changed');
+    protected changed() {
+        this.broadcasting ??= setTimeout(() => this.broadcast(), broadcastWindowMs);
+    }
+
+    protected broadcast() {
+        this.broadcasting = undefined;
+        const sockets = this.openSockets(this.ctx.getWebSockets()).map((socket) => ({ socket, tag: this.ctx.getTags(socket)[0] }));
+        const signedIn = new Set(
+            this.ctx.storage.sql
+                .exec<{ tag: string }>(
+                    'SELECT lower(hex(id)) AS tag FROM sessions WHERE expires_at > ? AND lower(hex(id)) IN (SELECT value FROM json_each(?))',
+                    Date.now(),
+                    JSON.stringify(sockets.map(({ tag }) => tag))
+                )
+                .toArray()
+                .map(({ tag }) => tag)
+        );
+        for (const { socket, tag } of sockets) {
+            if (signedIn.has(tag)) socket.send('changed');
+            else socket.close(sessionEnded, 'Session expired');
         }
     }
 
+    protected openSockets(sockets: WebSocket[]) {
+        return sockets.filter((socket) => socket.readyState === WebSocket.OPEN);
+    }
+
     protected closeSockets(sockets: WebSocket[]) {
-        this.changed(sockets);
-        for (const socket of sockets) socket.close(1008, 'Signed out');
+        for (const socket of this.openSockets(sockets)) {
+            socket.send('changed');
+            socket.close(sessionEnded, 'Signed out');
+        }
     }
 
     protected async pass() {

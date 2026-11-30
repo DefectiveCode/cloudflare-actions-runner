@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
-import { request } from 'node:http';
+import { createHash } from 'node:crypto';
 import { toJSON } from 'seroval';
 import { limitFields, releaseLimits } from '../app/lib/limits';
 import { repository, workflowJob } from './payloads';
-import { bundle, claim, coordinator, password, start } from './runtime';
+import { bundle, claim, coordinator, password, start, storage } from './runtime';
 
 const functions: Record<string, string> = {};
 let script: string;
@@ -151,6 +151,10 @@ test('a mutation from a foreign origin is refused and changes nothing', async ()
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(307);
 });
 
+function upgrade(runtime: Miniflare, base: URL, headers: Record<string, string>) {
+    return runtime.dispatchFetch(`${base.origin}/live`, { headers: { Upgrade: 'websocket', ...headers } });
+}
+
 function connect(base: URL, headers: Record<string, string>) {
     const socket = new WebSocket(`${base.origin.replace(/^http/, 'ws')}/live`, { headers } as never);
     const messages: string[] = [];
@@ -167,38 +171,28 @@ function connect(base: URL, headers: Record<string, string>) {
         await arrived.promise;
         arrived = Promise.withResolvers();
     };
-    return { socket, messages, opened, next };
+    const closing = async () => {
+        while (socket.readyState === WebSocket.OPEN) await Bun.sleep(5);
+    };
+    return { socket, messages, opened, next, closing };
 }
 
-test('the live socket needs a session and the same origin, hears job writes and closes on sign-out', async () => {
+async function twoSessions() {
     const fresh = deploy();
     const base = await fresh.ready;
     const { owner, token } = await claim(fresh);
     const { token: other } = (await owner.signIn(password, 'owner')) as { token: string };
     const session = (value: string) => ({ Cookie: `__Host-runner_session=${value}`, Origin: base.origin });
-    const upgrade = (headers: Record<string, string>) =>
-        new Promise<number>((resolve, reject) => {
-            request(`${base.origin}/live`, {
-                headers: {
-                    Connection: 'Upgrade',
-                    Upgrade: 'websocket',
-                    'Sec-WebSocket-Version': '13',
-                    'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
-                    ...headers,
-                },
-            })
-                .on('response', (response) => resolve(response.statusCode!))
-                .on('upgrade', (response, socket) => {
-                    socket.destroy();
-                    resolve(response.statusCode!);
-                })
-                .on('error', reject)
-                .end();
-        });
-    expect(await upgrade({ Origin: base.origin })).toBe(401);
-    expect(await upgrade(session('forged'))).toBe(401);
-    expect(await upgrade({ ...session(token), Origin: 'https://attacker.example' })).toBe(403);
-    expect(await upgrade({ Cookie: session(token).Cookie })).toBe(403);
+    return { fresh, base, owner, token, other, session };
+}
+
+test('the live socket needs a session and the same origin, hears job writes and closes on sign-out', async () => {
+    const { fresh, base, owner, token, other, session } = await twoSessions();
+    const status = async (headers: Record<string, string>) => (await upgrade(fresh, base, headers)).status;
+    expect(await status({ Origin: base.origin })).toBe(401);
+    expect(await status(session('forged'))).toBe(401);
+    expect(await status({ ...session(token), Origin: 'https://attacker.example' })).toBe(403);
+    expect(await status({ Cookie: session(token).Cookie })).toBe(403);
 
     const leaving = connect(base, session(token));
     const staying = connect(base, session(other));
@@ -209,11 +203,29 @@ test('the live socket needs a session and the same origin, hears job writes and 
 
     expect((await call('signOut', 'POST', session(token), undefined, base)).status).toBe(200);
     await leaving.next();
-    while (leaving.socket.readyState === WebSocket.OPEN) await Bun.sleep(5);
+    await leaving.closing();
     await owner.recordJob('after-sign-out', repository, { ...workflowJob, id: 25 } as never);
     await staying.next();
     expect(staying.messages).toEqual(['changed', 'changed']);
     expect(leaving.messages).toEqual(['changed', 'changed']);
+    staying.socket.close();
+    await fresh.dispose();
+});
+
+test('a burst of writes is one message, and an expired session is closed without it', async () => {
+    const { fresh, base, owner, token, other, session } = await twoSessions();
+    const expiring = connect(base, session(token));
+    const staying = connect(base, session(other));
+    expect(await Promise.all([expiring.opened, staying.opened])).toEqual([true, true]);
+    await (
+        await storage(fresh)
+    ).exec('UPDATE sessions SET expires_at = 1 WHERE lower(hex(id)) = ?', createHash('sha256').update(token).digest('hex'));
+    await Promise.all([24, 25, 26].map((id) => owner.recordJob(`burst-${id}`, repository, { ...workflowJob, id } as never)));
+    await staying.next();
+    await expiring.closing();
+    expect(expiring.messages).toEqual([]);
+    await Bun.sleep(300);
+    expect(staying.messages).toEqual(['changed']);
     staying.socket.close();
     await fresh.dispose();
 });

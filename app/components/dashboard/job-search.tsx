@@ -16,7 +16,7 @@ const isApple = () => /Mac|iPhone|iPad/.test(navigator.platform);
 const item = 'min-h-11 flex-col items-start gap-0.5 py-2';
 const detail = 'text-muted-foreground text-xs wrap-anywhere';
 
-export function JobSearch({ snapshotAt }: { snapshotAt: string }): ReactNode {
+export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilter: () => void }): ReactNode {
     const navigate = useNavigate();
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
@@ -25,7 +25,7 @@ export function JobSearch({ snapshotAt }: { snapshotAt: string }): ReactNode {
     const trigger = useRef<HTMLButtonElement>(null);
     const handedOff = useRef(false);
     const apple = useSyncExternalStore(subscribe, isApple, () => true);
-    const { data: found } = useQuery({ ...searchQuery(query), enabled: open });
+    const { data: found, isPending, isError } = useQuery({ ...searchQuery(query), enabled: open });
     const focusTrigger = (event: Event) => {
         event.preventDefault();
         trigger.current?.focus({ preventScroll: true });
@@ -56,6 +56,7 @@ export function JobSearch({ snapshotAt }: { snapshotAt: string }): ReactNode {
     }
     function filterHistory(filter: Filter): void {
         setOpen(false);
+        onFilter();
         navigate({ to: '/', search: filter, hash: 'history' });
     }
     return (
@@ -99,6 +100,16 @@ export function JobSearch({ snapshotAt }: { snapshotAt: string }): ReactNode {
                     maxLength={searchSchema.shape.query.maxLength!}
                 />
                 <CommandList className="max-h-[min(24rem,60dvh)]">
+                    {isPending && (
+                        <p role="status" className="py-6 text-center text-sm">
+                            Searching…
+                        </p>
+                    )}
+                    {isError && (
+                        <p role="alert" className="text-destructive py-6 text-center text-sm">
+                            Search failed. Try again.
+                        </p>
+                    )}
                     {found && <CommandEmpty>No jobs match</CommandEmpty>}
                     {found && found.pullRequests.length > 0 && (
                         <CommandGroup heading="Pull requests">

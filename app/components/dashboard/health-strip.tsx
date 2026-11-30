@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Help } from '~/components/dashboard/job-field';
 import { Badge } from '~/components/ui/badge';
 import { Card } from '~/components/ui/card';
-import { ago } from '~/lib/jobs';
+import { ago, quantity } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
 import type { Health, Installation } from '~/lib/activity';
@@ -36,7 +36,7 @@ export function HealthStrip({ health, installation, snapshotAt }: { health: Heal
         ],
         [
             'GitHub App access',
-            `${installation.repositories.length} repositories`,
+            quantity(installation.repositories.length, 'repository', 'repositories'),
             `Repositories the GitHub App can run jobs for: ${installation.repositories.join(', ') || 'none yet'}.`,
         ],
         ['Runner version', installation.runnerVersion, 'The GitHub Actions runner version built into new containers.'],
