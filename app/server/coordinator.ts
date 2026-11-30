@@ -1,9 +1,8 @@
-import type { components } from '@octokit/openapi-webhooks-types';
+import type { EmitterWebhookEvent } from '@octokit/webhooks';
 import { DurableObject } from 'cloudflare:workers';
 import { timingSafeEqual } from 'node:crypto';
 import type { Env } from './runner';
 
-export const installationName = 'installation';
 export const sessionSeconds = 7 * 24 * 60 * 60;
 
 const codeAlphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -12,33 +11,32 @@ const attemptWindowMs = 15 * 60 * 1000;
 const attemptLimit = 5;
 const iterations = 100_000;
 const encoder = new TextEncoder();
+const deliveryRetentionMs = 7 * 24 * 60 * 60 * 1000;
 
 type Owner = { hash: ArrayBuffer; salt: ArrayBuffer; iterations: number };
 
 export type SignedIn = { token: string } | { error: 'refused' | 'limited' };
 
-export type WorkflowJob = Pick<
-    components['schemas']['webhook-workflow-job-queued']['workflow_job'],
-    | 'id'
-    | 'run_id'
-    | 'run_attempt'
-    | 'name'
-    | 'labels'
-    | 'html_url'
-    | 'status'
-    | 'conclusion'
-    | 'created_at'
-    | 'started_at'
-    | 'completed_at'
-    | 'runner_id'
->;
+type JobPayload = EmitterWebhookEvent<'workflow_job'>['payload']['workflow_job'];
 
-export type WorkflowRun = Pick<
-    components['schemas']['webhook-workflow-run-requested']['workflow_run'],
-    'id' | 'run_attempt' | 'head_branch' | 'head_sha' | 'event' | 'actor' | 'display_title' | 'path' | 'pull_requests'
->;
+type RunPayload = EmitterWebhookEvent<'workflow_run'>['payload']['workflow_run'];
+
+export type WorkflowJob = Pick<
+    JobPayload,
+    'id' | 'run_id' | 'run_attempt' | 'name' | 'labels' | 'html_url' | 'status' | 'conclusion' | 'created_at' | 'completed_at' | 'runner_id'
+> & { started_at: string | null };
+
+export type WorkflowRun = Pick<RunPayload, 'id' | 'run_attempt' | 'head_branch' | 'head_sha' | 'event' | 'actor' | 'path' | 'pull_requests'> & {
+    display_title?: string;
+};
 
 export type QueuedJobs = { repositoryId: number; jobs: WorkflowJob[] };
+
+export const installation = (env: Env) => env.COORDINATOR.getByName('installation');
+
+const runnerLabel = (runId: number) => `cloudflare=${runId}/runner=2cpu-linux-x64`;
+
+export const hasRunnerLabel = ({ labels, run_id }: { labels: string[]; run_id: number }) => labels.length === 1 && labels[0] === runnerLabel(run_id);
 
 const digest = (value: string) => crypto.subtle.digest('SHA-256', encoder.encode(value));
 
@@ -63,11 +61,12 @@ export class Coordinator extends DurableObject<Env> {
             CREATE TABLE IF NOT EXISTS sessions (id BLOB PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS attempts (key TEXT NOT NULL, at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS reset_versions (version TEXT PRIMARY KEY);
-            CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY);
-            CREATE TABLE IF NOT EXISTS runs (repo_id INTEGER, run_id INTEGER, attempt INTEGER, head_branch TEXT, head_sha TEXT,
+            CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY NOT NULL, received_at INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS deliveries_received_at ON deliveries (received_at);
+            CREATE TABLE IF NOT EXISTS runs (repo_id INTEGER NOT NULL, run_id INTEGER NOT NULL, attempt INTEGER NOT NULL, head_branch TEXT, head_sha TEXT,
                 event TEXT, actor TEXT, title TEXT, workflow_path TEXT, pr_number INTEGER,
                 PRIMARY KEY (repo_id, run_id, attempt));
-            CREATE TABLE IF NOT EXISTS jobs (repo_id INTEGER, job_id INTEGER, attempt INTEGER, run_id INTEGER, name TEXT, label TEXT,
+            CREATE TABLE IF NOT EXISTS jobs (repo_id INTEGER NOT NULL, job_id INTEGER NOT NULL, attempt INTEGER NOT NULL, run_id INTEGER NOT NULL, name TEXT, label TEXT,
                 html_url TEXT, status TEXT, conclusion TEXT, queued_at INTEGER, started_at INTEGER, completed_at INTEGER,
                 runner_id INTEGER, launch_failures INTEGER NOT NULL DEFAULT 0, gave_up_at INTEGER,
                 PRIMARY KEY (repo_id, job_id, attempt));
@@ -80,7 +79,16 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async recordJob(delivery: string, repositoryId: number, job: WorkflowJob) {
-        this.once(delivery, () => this.upsertJob(repositoryId, job));
+        if (!hasRunnerLabel(job)) return;
+        this.once(delivery, () =>
+            this.insertJob(
+                repositoryId,
+                job,
+                `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
+                    completed_at = excluded.completed_at, runner_id = excluded.runner_id
+                WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`
+            )
+        );
     }
 
     async recordRun(delivery: string, repositoryId: number, run: WorkflowRun) {
@@ -89,7 +97,7 @@ export class Coordinator extends DurableObject<Env> {
 
     async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {
         for (const { repositoryId, jobs } of await listQueued()) {
-            for (const job of jobs) this.upsertJob(repositoryId, job);
+            for (const job of jobs.filter(hasRunnerLabel)) this.insertJob(repositoryId, job, 'DO NOTHING');
         }
     }
 
@@ -159,32 +167,38 @@ export class Coordinator extends DurableObject<Env> {
     protected once(delivery: string, write: () => void) {
         const storage = this.ctx.storage;
         storage.transactionSync(() => {
-            const recorded = storage.sql.exec('INSERT INTO deliveries (id) VALUES (?) ON CONFLICT DO NOTHING RETURNING id', delivery);
-            if (recorded.toArray().length) write();
+            const now = Date.now();
+            const recorded = storage.sql.exec(
+                'INSERT INTO deliveries (id, received_at) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING id',
+                delivery,
+                now
+            );
+            if (!recorded.toArray().length) return;
+            storage.sql.exec(
+                'DELETE FROM deliveries WHERE id IN (SELECT id FROM deliveries WHERE received_at <= ? LIMIT 500)',
+                now - deliveryRetentionMs
+            );
+            write();
         });
     }
 
-    protected upsertJob(repositoryId: number, job: WorkflowJob) {
-        const label = `cloudflare=${job.run_id}/runner=2cpu-linux-x64`;
-        if (job.labels.length !== 1 || job.labels[0] !== label) return;
+    protected insertJob(repositoryId: number, job: WorkflowJob, onConflict: string) {
         const pending = job.status === 'queued' || job.status === 'waiting';
         this.ctx.storage.sql.exec(
             `INSERT INTO jobs (repo_id, job_id, attempt, run_id, name, label, html_url, status, conclusion, queued_at, started_at, completed_at, runner_id)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (repo_id, job_id, attempt) DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion,
-                started_at = excluded.started_at, completed_at = excluded.completed_at, runner_id = excluded.runner_id
-            WHERE jobs.status != 'completed' AND (jobs.status != 'in_progress' OR excluded.status = 'completed')`,
+            ON CONFLICT (repo_id, job_id, attempt) ${onConflict}`,
             repositoryId,
             job.id,
             job.run_attempt,
             job.run_id,
             job.name,
-            label,
+            runnerLabel(job.run_id),
             job.html_url,
             job.status,
             job.conclusion,
             Date.parse(job.created_at),
-            pending ? null : Date.parse(job.started_at),
+            pending ? null : job.started_at && Date.parse(job.started_at),
             job.completed_at && Date.parse(job.completed_at),
             job.runner_id
         );
@@ -194,7 +208,7 @@ export class Coordinator extends DurableObject<Env> {
         this.ctx.storage.sql.exec(
             `INSERT INTO runs (repo_id, run_id, attempt, head_branch, head_sha, event, actor, title, workflow_path, pr_number)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (repo_id, run_id, attempt) DO UPDATE SET title = excluded.title, pr_number = COALESCE(excluded.pr_number, runs.pr_number)`,
+            ON CONFLICT (repo_id, run_id, attempt) DO UPDATE SET title = COALESCE(excluded.title, runs.title), pr_number = COALESCE(excluded.pr_number, runs.pr_number)`,
             repositoryId,
             run.id,
             run.run_attempt,
@@ -202,7 +216,7 @@ export class Coordinator extends DurableObject<Env> {
             run.head_sha,
             run.event,
             run.actor?.login ?? null,
-            run.display_title,
+            run.display_title ?? null,
             run.path,
             run.pull_requests[0]?.number ?? null
         );

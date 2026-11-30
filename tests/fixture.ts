@@ -8,11 +8,6 @@ export class TestCoordinator extends Coordinator {
     async backfill(queued: QueuedJobs[]) {
         await this.backfillQueued(async () => queued);
     }
-
-    async facts() {
-        const sql = this.ctx.storage.sql;
-        return { runs: sql.exec('SELECT * FROM runs ORDER BY run_id').toArray(), jobs: sql.exec('SELECT * FROM jobs ORDER BY job_id').toArray() };
-    }
 }
 
 export class TestRunner extends RunnerProof {

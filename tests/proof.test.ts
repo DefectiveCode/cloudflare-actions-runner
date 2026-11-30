@@ -1,11 +1,11 @@
 import { afterEach, beforeAll, expect, test } from 'bun:test';
-import { createHmac, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import type { RunnerProof } from '../app/server/runner';
 import { repository, workflowJob as job } from './payloads';
-import { bundle } from './runtime';
+import { bundle, deliver, storage, webhookSecret } from './runtime';
 
-const bindings = { WEBHOOK_SECRET: 'test-webhook', STATUS_TOKEN: 'test-status', EXPECTED_JOB_ID: '24', JIT_CONFIG: 'test-jit' };
+const bindings = { WEBHOOK_SECRET: webhookSecret, STATUS_TOKEN: 'test-status', EXPECTED_JOB_ID: '24', JIT_CONFIG: 'test-jit' };
 const queued = { action: 'queued', repository, workflow_job: job };
 const unclaimed = { stagedJobId: '24', jobId: null, startedAt: null, state: 'stopped', lifecycle: null };
 const config = Bun.JSONC.parse(await Bun.file('wrangler.jsonc').text()) as { compatibility_date: string; compatibility_flags: string[] };
@@ -27,6 +27,7 @@ async function setup(overrides: Partial<typeof bindings> = {}) {
         modules: true,
         script,
         cf: false,
+        unsafeInspectDurableObjects: true,
         compatibilityDate: config.compatibility_date,
         compatibilityFlags: config.compatibility_flags,
         bindings: { ...bindings, ...overrides },
@@ -41,20 +42,8 @@ async function setup(overrides: Partial<typeof bindings> = {}) {
     origin = await runtime.ready;
 }
 
-function deliver(payload: unknown = queued, options: { signedBody?: string; signature?: string; event?: string } = {}) {
-    const body = JSON.stringify(payload, null, 2);
-    const signature = createHmac('sha256', bindings.WEBHOOK_SECRET)
-        .update(options.signedBody ?? body)
-        .digest('hex');
-    return fetch(new URL('/github/webhook', origin), {
-        method: 'POST',
-        body,
-        headers: {
-            'X-GitHub-Event': options.event ?? 'workflow_job',
-            'X-GitHub-Delivery': randomUUID(),
-            'X-Hub-Signature-256': options.signature ?? `sha256=${signature}`,
-        },
-    });
+function send(payload: unknown = queued, options: Parameters<typeof deliver>[4] & { event?: string; delivery?: string } = {}) {
+    return deliver(origin, options.event ?? 'workflow_job', options.delivery ?? randomUUID(), payload, options);
 }
 
 function status(token = bindings.STATUS_TOKEN) {
@@ -63,14 +52,17 @@ function status(token = bindings.STATUS_TOKEN) {
 
 test('validates raw signatures and requires an independent status token', async () => {
     await setup();
-    expect((await deliver(queued, { signedBody: JSON.stringify(queued) })).status).toBe(401);
-    expect((await deliver(queued, { signature: 'sha1=invalid' })).status).toBe(401);
-    expect((await deliver(queued, { signature: '' })).status).toBe(401);
+    expect((await send(queued, { signedBody: JSON.stringify(queued) })).status).toBe(401);
+    expect((await send(queued, { signature: 'sha1=invalid' })).status).toBe(401);
+    expect((await send(queued, { signature: '' })).status).toBe(401);
+    expect((await send(queued, { delivery: '' })).status).toBe(400);
+    const invalid = new Uint8Array([0x22, 0xff, 0x22]);
+    expect((await send(queued, { body: invalid, signedBody: invalid })).status).toBe(400);
     expect(await (await status()).json()).toEqual(unclaimed);
     expect((await status(bindings.WEBHOOK_SECRET)).status).toBe(401);
     expect((await status('test-statuZ')).status).toBe(401);
     await setup({ WEBHOOK_SECRET: '', STATUS_TOKEN: '' });
-    expect((await deliver()).status).toBe(401);
+    expect((await send()).status).toBe(401);
     expect((await status('undefined')).status).toBe(401);
     expect((await status('')).status).toBe(401);
 });
@@ -90,7 +82,7 @@ test('other methods and paths fall through to the dashboard handler', async () =
 
 test('ignores other deliveries, repositories, branches, jobs and label sets', async () => {
     await setup();
-    expect((await deliver(queued, { event: 'ping' })).status).toBe(204);
+    expect((await send(queued, { event: 'ping' })).status).toBe(204);
     for (const payload of [
         { ...queued, action: 'completed' },
         { ...queued, repository: { ...queued.repository, private: false } },
@@ -105,7 +97,7 @@ test('ignores other deliveries, repositories, branches, jobs and label sets', as
             { labels: ['cloudflare=42/runner=other'] },
         ].map((override) => ({ ...queued, workflow_job: { ...job, ...override } })),
     ]) {
-        expect((await deliver(payload)).status).toBe(204);
+        expect((await send(payload)).status).toBe(204);
     }
     expect(await (await status()).json()).toEqual(unclaimed);
 });
@@ -113,7 +105,7 @@ test('ignores other deliveries, repositories, branches, jobs and label sets', as
 test('exposes the staged numeric ID only when the object has both bindings', async () => {
     for (const partial of [{ JIT_CONFIG: '' }, { EXPECTED_JOB_ID: '' }, { EXPECTED_JOB_ID: bindings.JIT_CONFIG }]) {
         await setup(partial);
-        expect((await deliver()).status).toBe(204);
+        expect((await send()).status).toBe(204);
         expect(await (await status()).json()).toEqual({ ...unclaimed, stagedJobId: null });
     }
     await setup();
@@ -122,7 +114,7 @@ test('exposes the staged numeric ID only when the object has both bindings', asy
 
 test('concurrent redelivery starts once; status and alarm never restart it', async () => {
     await setup();
-    const responses = await Promise.all([deliver(), deliver()]);
+    const responses = await Promise.all([send(), send()]);
     expect(responses.map((res) => res.status)).toEqual([204, 204]);
     const result = (await (await status()).json()) as Awaited<ReturnType<RunnerProof['status']>>;
     expect(result).toEqual({ stagedJobId: '24', jobId: '24', startedAt: expect.any(Number), state: 'running', lifecycle: 'start-accepted' });
@@ -133,17 +125,24 @@ test('concurrent redelivery starts once; status and alarm never restart it', asy
     };
     expect(await evidence()).toEqual(recorded);
     expect((await fetch(new URL('/test/expire', origin))).status).toBe(204);
-    expect((await deliver()).status).toBe(204);
+    expect((await send()).status).toBe(204);
     expect(await (await status()).json()).toEqual({ ...result, state: 'stopped', lifecycle: 'alarm-destroyed' });
     expect(await evidence()).toEqual(recorded);
 });
 
+test('a proof job starts even when recording it fails', async () => {
+    await setup();
+    await (await storage(runtime!)).exec('DROP TABLE jobs');
+    expect((await send()).status).toBe(500);
+    expect(await (await status()).json()).toMatchObject({ jobId: '24', lifecycle: 'start-accepted' });
+});
+
 test('startup failure consumes the attempt', async () => {
     await setup({ JIT_CONFIG: 'test-start-failure' });
-    const failure = await deliver();
+    const failure = await send();
     expect(failure.status).toBe(500);
     expect(await failure.text()).not.toContain('Sensitive start error fixture');
-    expect((await deliver()).status).toBe(204);
+    expect((await send()).status).toBe(204);
     expect((await fetch(new URL('/test/expire', origin))).status).toBe(204);
     expect(await (await status()).json()).toEqual({
         stagedJobId: '24',
@@ -159,7 +158,7 @@ test.each([
     ['test-monitor-error', 'monitor-error'],
 ])('records %s separately from an alarm without exposing monitor details', async (jit, lifecycle) => {
     await setup({ JIT_CONFIG: jit });
-    expect((await deliver()).status).toBe(204);
+    expect((await send()).status).toBe(204);
     expect((await fetch(new URL('/test/expire', origin))).status).toBe(204);
     expect(await (await status()).json()).toEqual({ stagedJobId: '24', jobId: '24', startedAt: expect.any(Number), state: 'stopped', lifecycle });
 });
