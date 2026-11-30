@@ -16,7 +16,7 @@ const timestamp = new Intl.DateTimeFormat('en-GB', {
 });
 const shortDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 const utc = (value: string) => `${timestamp.format(new Date(value))} UTC`;
-const secondsBetween = (start: string, end: string) => (Date.parse(end) - Date.parse(start)) / 1000;
+const secondsBetween = (start: string, end: string) => Math.round((Date.parse(end) - Date.parse(start)) / 1000);
 const started = (job: Job): job is Job & { startedAt: string; runnerId: number } => job.runnerId !== null && job.startedAt !== null;
 const runtime = (job: Job) => (started(job) ? secondsBetween(job.startedAt, job.completedAt ?? snapshotAt) : null);
 const wait = (job: Job) => secondsBetween(job.createdAt, (started(job) ? job.startedAt : job.completedAt) ?? snapshotAt);
@@ -25,7 +25,8 @@ const quantity = (count: number, noun: string) => `${count} ${noun}${count === 1
 const mean = (seconds: number[]) =>
     seconds.length ? duration(Math.round(seconds.reduce((total, value) => total + value, 0) / seconds.length)) : '—';
 const outcomes: Record<string, string> = { success: 'Succeeded', cancelled: 'Canceled', failure: 'Failed', in_progress: 'Running', queued: 'Queued' };
-const outcome = (job: Job) => outcomes[job.conclusion ?? job.status] ?? (job.conclusion ?? job.status).replaceAll('_', ' ');
+const outcome = ({ conclusion, status }: { conclusion: string | null; status: string }) =>
+    outcomes[conclusion ?? status] ?? (conclusion ?? status).replaceAll('_', ' ');
 const cost = (seconds: number | null) => {
     if (seconds === null) return 'Unavailable';
     const { low, high } = estimateCompute(seconds);
@@ -158,7 +159,7 @@ function JobDialog({ job, trigger }: { job: Job; trigger: ReactElement }) {
                                 <li key={`${index}-${step.name}`} className="flex items-baseline justify-between gap-3 py-2.5 text-sm">
                                     <span className="min-w-0 wrap-anywhere">{step.name}</span>
                                     <span className="shrink-0 text-xs text-muted">
-                                        {step.conclusion === 'success' ? 'Succeeded' : (step.conclusion ?? step.status)}
+                                        {outcome(step)}
                                         {step.startedAt && step.completedAt && ` · ${duration(secondsBetween(step.startedAt, step.completedAt))}`}
                                     </span>
                                 </li>
@@ -366,7 +367,7 @@ function AttemptChart({ records }: { records: readonly Job[] }) {
                             <BarChart
                                 data={points}
                                 layout="vertical"
-                                title="Time by attempt. Tap a bar or focus the chart and use the arrow keys for values."
+                                title="Time by attempt. Tap a bar or focus the chart and use the left and right arrow keys for values."
                                 accessibilityLayer
                                 margin={{ top: 2, right: 12, bottom: 0, left: 0 }}
                                 barSize={18}
@@ -395,12 +396,13 @@ function AttemptChart({ records }: { records: readonly Job[] }) {
                                     <Tooltip
                                         active
                                         portal={readout}
+                                        wrapperStyle={{ visibility: 'visible' }}
                                         trigger={trigger}
                                         defaultIndex={points.length - 1}
                                         cursor={{ fill: 'var(--color-wait)', opacity: 0.08 }}
                                         isAnimationActive={false}
                                         content={({ activeIndex }) => {
-                                            const point = points[Number(activeIndex)];
+                                            const point = points[Number(activeIndex ?? points.length - 1)];
                                             if (!point) return null;
                                             return (
                                                 <div role="status" className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs">
