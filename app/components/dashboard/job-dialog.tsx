@@ -5,16 +5,16 @@ import { Field, Help, Truncated } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
 import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
-import { cost, costHelp, money, result, type Launch, type PullRequest } from '~/lib/activity';
+import { conclusions, cost, costHelp, money, result, type Launch, type PullRequest } from '~/lib/activity';
 import { duration, outcome, pullRequestUrl, runtime, secondsBetween, shortRefs, started, utc, wait } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 
-type JobDialogProps = DetailControl & { job: Job; pullRequest: PullRequest | undefined; launch: Launch; snapshotAt: string };
+type JobDialogProps = DetailControl & { job: Job; pullRequest: PullRequest | undefined; launch: Launch | undefined; snapshotAt: string };
 
 export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: JobDialogProps): ReactNode {
     const run = runtime(job, snapshotAt);
     const start = started(job) ? job.startedAt : null;
-    const canceled = job.conclusion === 'cancelled';
+    const canceled = conclusions[job.conclusion!] === 'Canceled';
     const [waitLabel, waitHelp] = start
         ? ['Queue to start', 'Time from GitHub queuing the job to a runner starting it, including container boot and registration.']
         : canceled
@@ -129,7 +129,7 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: 
                         {run === null ? 'Not started' : duration(run)}
                     </Field>
                     <Field
-                        label={launch.stoppedAt ? 'Estimated cost' : 'Estimated cost so far'}
+                        label={launch && !launch.stoppedAt ? 'Estimated cost so far' : 'Estimated cost'}
                         help={costHelp}
                         className="flex flex-col justify-between"
                     >

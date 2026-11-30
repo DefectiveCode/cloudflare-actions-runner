@@ -1,5 +1,5 @@
 import { claimedProblemReasons, type StopReason } from './cloudflare';
-import { secondsBetween } from './jobs';
+import { elapsedMs } from './jobs';
 import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
 import type { Job } from './proof';
@@ -27,7 +27,8 @@ export type ProblemReason = keyof typeof problemReasons;
 
 export type Launch = Readonly<{
     id: string;
-    jobId: number;
+    jobId: number | null;
+    repository: string;
     runnerName: string;
     profile: string;
     launchedAt: string;
@@ -56,19 +57,20 @@ export type Snapshot = Readonly<{
     onboarding: Onboarding;
     liveRunners: readonly Readonly<{ launchId: string; state: RunnerState }>[];
     launches: readonly Launch[];
+    stalled: readonly Readonly<{ repository: string; label: string; jobId: number | null }>[];
     jobs: readonly Job[];
-    runs: Readonly<Record<number, Run>>;
+    runs: Readonly<Record<string, Run>>;
 }>;
 
-const memoryRate = 8 * 0.0000025;
-const diskRate = 16 * 0.00000007;
-const cpuRate = 2 * 0.00002;
-export const listRate = memoryRate + diskRate + cpuRate;
+export const runKey = ({ repository, runId, attempt }: Pick<Job, 'repository' | 'runId' | 'attempt'>) => `${repository}/${runId}/${attempt}`;
+
+export const rate = { since: '2026-11-13', perSecond: 8 * 0.0000025 + 16 * 0.00000007 + 2 * 0.00002 };
 
 export const costHelp =
     'Upper-bound estimate at Cloudflare list price from container launch to stop, assuming full CPU. Excludes included allowances, Workers/Durable Object fees and egress. Not an invoice.';
 
-export const cost = (launch: Launch, snapshotAt: string) => secondsBetween(launch.launchedAt, launch.stoppedAt ?? snapshotAt) * listRate;
+export const cost = (launch: Launch | undefined, snapshotAt: string) =>
+    launch ? (elapsedMs(launch.launchedAt, launch.stoppedAt ?? snapshotAt) / 1000) * rate.perSecond : 0;
 export const totalCost = (launches: readonly Launch[], snapshotAt: string) => launches.reduce((sum, launch) => sum + cost(launch, snapshotAt), 0);
 export const money = (value: number) => (value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`);
 
@@ -80,9 +82,19 @@ export const claimedLaunches = (launches: readonly Launch[]) =>
 export const results = ['Succeeded', 'Job failed', 'Runner problem', 'Canceled'] as const;
 export type Result = (typeof results)[number] | 'Running';
 
-const conclusions: Record<string, Result> = { success: 'Succeeded', failure: 'Job failed', cancelled: 'Canceled' };
-export const result = (job: Job, launch: Launch): Result =>
-    claimedProblemReasons.some((reason) => reason === launch.stopReason)
+export const conclusions: Record<string, Result> = {
+    success: 'Succeeded',
+    neutral: 'Succeeded',
+    failure: 'Job failed',
+    timed_out: 'Job failed',
+    startup_failure: 'Job failed',
+    cancelled: 'Canceled',
+    skipped: 'Canceled',
+    action_required: 'Canceled',
+    stale: 'Canceled',
+};
+export const result = (job: Job, launch: Launch | undefined): Result =>
+    claimedProblemReasons.some((reason) => reason === launch?.stopReason)
         ? 'Runner problem'
         : job.conclusion
           ? conclusions[job.conclusion]
@@ -90,15 +102,25 @@ export const result = (job: Job, launch: Launch): Result =>
 
 export type Records = Readonly<{ jobs: readonly Job[]; launches: readonly Launch[] }>;
 
+export const periodStart = (snapshotAt: string, days: number) =>
+    new Date(Date.parse(`${snapshotAt.slice(0, 10)}T00:00:00Z`) - (days - 1) * 86_400_000).toISOString();
+
+const jobTime = (job: Job, claimed: ReturnType<typeof claimedLaunches>) => claimed.get(job.id)?.launchedAt ?? job.createdAt;
+
 export function periodRecords({ jobs, launches, snapshotAt }: Snapshot, days: number): Records {
-    const from = new Date(Date.parse(`${snapshotAt.slice(0, 10)}T00:00:00Z`) - (days - 1) * 86_400_000).toISOString();
-    return { jobs: jobs.filter((job) => job.createdAt >= from), launches: launches.filter((launch) => launch.launchedAt >= from) };
+    const from = periodStart(snapshotAt, days);
+    const claimed = claimedLaunches(launches);
+    const within = (time: string) => time >= from && time <= snapshotAt;
+    return {
+        jobs: jobs.filter((job) => within(jobTime(job, claimed))),
+        launches: launches.filter((launch) => within(launch.launchedAt)),
+    };
 }
 
 export function summarize({ jobs, launches }: Records, snapshotAt: string) {
     const claimed = claimedLaunches(launches);
     const finished = jobs.filter((job) => job.status === 'completed');
-    const counted = finished.map((job) => result(job, claimed.get(job.id)!));
+    const counted = finished.map((job) => result(job, claimed.get(job.id)));
     const count = (value: Result) => counted.filter((item) => item === value).length;
     return {
         run: finished.length,
@@ -119,7 +141,7 @@ export function buckets({ jobs, launches }: Records, snapshotAt: string, days: n
     return Array.from({ length: count }, (_, index) => {
         const at = new Date(Date.parse(snapshotAt) - (count - 1 - index) * step).toISOString();
         const key = at.slice(0, length);
-        const own = jobs.filter((job) => job.createdAt.startsWith(key));
+        const own = jobs.filter((job) => jobTime(job, claimed).startsWith(key));
         const outcomes = summarize({ jobs: own, launches: own.flatMap((job) => claimed.get(job.id) ?? []) }, snapshotAt);
         const opened = launches.filter((launch) => launch.launchedAt.startsWith(key));
         return { at, ...outcomes, problems: opened.filter(isProblem).length, cost: totalCost(opened, snapshotAt) };

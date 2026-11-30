@@ -17,11 +17,11 @@ import { Icon } from '~/components/ui/icon';
 import { Label } from '~/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { claimedLaunches, cost, costHelp, money, result, results, type Launch, type Records, type Snapshot } from '~/lib/activity';
+import { claimedLaunches, cost, costHelp, money, result, results, runKey, type Launch, type Records, type Snapshot } from '~/lib/activity';
 import { clock, duration, quantity, runtime, shortDate } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 
-type Row = { job: Job; launch: Launch };
+type Row = { job: Job; launch: Launch | undefined };
 
 const column = createColumnHelper<Row>();
 const allOutcomes = 'all';
@@ -40,7 +40,7 @@ export function History({ records, runs, snapshotAt, filter, onClearFilter }: Hi
         const claimed = claimedLaunches(records.launches);
         return records.jobs
             .filter((job) => job.status === 'completed')
-            .map((job) => ({ job, launch: claimed.get(job.id)! }))
+            .map((job) => ({ job, launch: claimed.get(job.id) }))
             .reverse();
     }, [records]);
     const columns = useMemo(
@@ -50,7 +50,7 @@ export function History({ records, runs, snapshotAt, filter, onClearFilter }: Hi
                 header: 'Job',
                 cell: ({ row }) => {
                     const { job, launch } = row.original;
-                    const pullRequest = runs[job.runId].pullRequest;
+                    const pullRequest = runs[runKey(job)].pullRequest;
                     return (
                         <JobDialog
                             job={job}
@@ -85,7 +85,10 @@ export function History({ records, runs, snapshotAt, filter, onClearFilter }: Hi
             column.display({
                 id: 'duration',
                 header: 'Duration',
-                cell: ({ row }) => <span className="tabular-nums">{duration(runtime(row.original.job, snapshotAt)!)}</span>,
+                cell: ({ row }) => {
+                    const seconds = runtime(row.original.job, snapshotAt);
+                    return <span className="tabular-nums">{seconds === null ? 'Not started' : duration(seconds)}</span>;
+                },
             }),
             column.display({
                 id: 'cost',

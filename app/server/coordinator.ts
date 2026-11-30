@@ -4,6 +4,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { retryableReasons, runnerLabel, runnerProfile, type StopReason } from '../lib/cloudflare';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { disconnected, type GitHubClient } from './github';
+import { readSnapshot, searchRecords } from './queries';
 import type { Env } from './runner';
 
 export const sessionSeconds = 7 * 24 * 60 * 60;
@@ -57,7 +58,20 @@ type ClosedLaunch = {
 
 export type WorkflowJob = Pick<
     JobPayload,
-    'id' | 'run_id' | 'run_attempt' | 'name' | 'labels' | 'html_url' | 'status' | 'conclusion' | 'created_at' | 'completed_at' | 'runner_id'
+    | 'id'
+    | 'run_id'
+    | 'run_attempt'
+    | 'workflow_name'
+    | 'head_branch'
+    | 'head_sha'
+    | 'name'
+    | 'labels'
+    | 'html_url'
+    | 'status'
+    | 'conclusion'
+    | 'created_at'
+    | 'completed_at'
+    | 'runner_id'
 > & { started_at: string | null };
 
 export type WorkflowRun = Pick<RunPayload, 'id' | 'run_attempt' | 'head_branch' | 'head_sha' | 'event' | 'actor' | 'path' | 'pull_requests'> & {
@@ -110,13 +124,17 @@ export class Coordinator extends DurableObject<Env> {
                 PRIMARY KEY (repo_id, run_id, attempt));
             CREATE TABLE IF NOT EXISTS jobs (repo_id INTEGER NOT NULL, job_id INTEGER NOT NULL, attempt INTEGER NOT NULL, run_id INTEGER NOT NULL, name TEXT, label TEXT,
                 html_url TEXT, status TEXT, conclusion TEXT, queued_at INTEGER, started_at INTEGER, completed_at INTEGER,
-                runner_id INTEGER, queued_since INTEGER, misses INTEGER NOT NULL DEFAULT 0,
+                runner_id INTEGER, queued_since INTEGER, misses INTEGER NOT NULL DEFAULT 0, workflow_name TEXT, head_branch TEXT, head_sha TEXT,
                 PRIMARY KEY (repo_id, job_id, attempt));
             CREATE TABLE IF NOT EXISTS repositories (repo_id INTEGER PRIMARY KEY, full_name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS launches (name TEXT PRIMARY KEY NOT NULL, repo_id INTEGER NOT NULL, label TEXT NOT NULL, runner_id INTEGER,
                 profile TEXT NOT NULL, launched_at INTEGER NOT NULL, pickup_by INTEGER NOT NULL, stop_by INTEGER NOT NULL,
                 claimed_at INTEGER, stop_requested_at INTEGER, stopped_at INTEGER, stop_reason TEXT, cleanup TEXT, retry_at INTEGER, exited_at INTEGER, exit_pending INTEGER,
                 UNIQUE (repo_id, runner_id));
+            CREATE INDEX IF NOT EXISTS jobs_status_queued_at ON jobs (status, queued_at);
+            CREATE INDEX IF NOT EXISTS jobs_runner ON jobs (repo_id, runner_id);
+            CREATE INDEX IF NOT EXISTS launches_launched_at ON launches (launched_at);
+            CREATE INDEX IF NOT EXISTS launches_stopped_at ON launches (stopped_at);
             CREATE TABLE IF NOT EXISTS labels (repo_id INTEGER NOT NULL, label TEXT NOT NULL, failures INTEGER NOT NULL DEFAULT 0,
                 last_counted_at INTEGER, next_launch_at INTEGER, PRIMARY KEY (repo_id, label));
         `);
@@ -146,6 +164,18 @@ export class Coordinator extends DurableObject<Env> {
 
     async settings(): Promise<Limits> {
         return this.currentSettings();
+    }
+
+    async snapshot(days: number) {
+        return readSnapshot(this.ctx.storage.sql, days, {
+            limits: this.currentSettings(),
+            connected: this.github.connected,
+            limitsConfirmed: this.ctx.storage.kv.get('settings') !== undefined,
+        });
+    }
+
+    async search(query: string) {
+        return searchRecords(this.ctx.storage.sql, query);
     }
 
     async saveSettings(limits: Limits) {
@@ -659,8 +689,9 @@ export class Coordinator extends DurableObject<Env> {
         const pending = job.status === 'queued' || job.status === 'waiting';
         this.ctx.storage.sql.exec(
             `INSERT INTO jobs (repo_id, job_id, attempt, run_id, name, label, html_url, status, conclusion, queued_at, started_at, completed_at, runner_id,
-                queued_since)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                queued_since, workflow_name, head_branch,
+                head_sha)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (repo_id, job_id, attempt) ${onConflict}`,
             repositoryId,
             job.id,
@@ -675,7 +706,10 @@ export class Coordinator extends DurableObject<Env> {
             pending ? null : job.started_at && Date.parse(job.started_at),
             job.completed_at && Date.parse(job.completed_at),
             job.runner_id,
-            job.status === 'queued' ? Date.now() : null
+            job.status === 'queued' ? Date.now() : null,
+            job.workflow_name,
+            job.head_branch,
+            job.head_sha
         );
     }
 
