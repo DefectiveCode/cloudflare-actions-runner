@@ -41,7 +41,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                 onContinue={() => setSelected(null)}
             />
         ),
-        limits: <LimitsStep onSaved={() => advance({ limitsConfirmed: true })} />,
+        limits: <LimitsStep limits={snapshot.limits} onSaved={() => advance({ limitsConfirmed: true })} />,
         test: <TestStep firstJob={onboarding.firstJob} onRun={(firstJob) => advance({ firstJob }, 'test')} />,
     };
 

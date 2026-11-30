@@ -18,7 +18,7 @@ const states: Record<RunnerState, { label: string; tone: string }> = {
 
 const row = 'flex w-full flex-col items-stretch gap-2 px-2 py-3 text-left';
 
-export function LiveRunners({ snapshot, concurrent }: { snapshot: Snapshot; concurrent: number }): ReactNode {
+export function LiveRunners({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const { liveRunners, launches, jobs, runs, limits, snapshotAt } = snapshot;
     const live = liveRunners.map(({ launchId, state }) => {
         const launch = launches.find((item) => item.id === launchId)!;
@@ -35,7 +35,7 @@ export function LiveRunners({ snapshot, concurrent }: { snapshot: Snapshot; conc
                     </CardTitle>
                 </div>
                 <Badge variant="outline" className="text-muted-foreground font-mono">
-                    {live.length} live · limit {concurrent} · {queued.length} queued
+                    {live.length} live · limit {limits.concurrent} · {queued.length} queued
                 </Badge>
             </CardHeader>
             <CardContent className="px-4 sm:px-5">

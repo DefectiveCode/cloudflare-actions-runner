@@ -13,7 +13,6 @@ import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { Summary } from '~/components/dashboard/summary';
 import { periodRecords, type Snapshot } from '~/lib/activity';
 import { utc } from '~/lib/jobs';
-import { useLimits } from '~/lib/limits';
 import { filterLabel, filterRecords, filterSchema } from '~/lib/search';
 import { snapshotQuery } from '~/lib/snapshot';
 
@@ -35,7 +34,6 @@ function Dashboard({ data }: { data: Snapshot }): ReactNode {
     const filter = Route.useSearch();
     const navigate = Route.useNavigate();
     const label = filterLabel(filter);
-    const limits = useLimits(data.limits);
     const [period, setPeriod] = useState<'1' | '7' | '30'>('7');
     const days = Number(period);
     const records = useMemo(() => periodRecords(data, days), [data, days]);
@@ -45,7 +43,7 @@ function Dashboard({ data }: { data: Snapshot }): ReactNode {
             actions={
                 <>
                     <JobSearch snapshot={data} />
-                    <LimitsDialog limits={limits} />
+                    <LimitsDialog limits={data.limits} />
                 </>
             }
         >
@@ -59,7 +57,7 @@ function Dashboard({ data }: { data: Snapshot }): ReactNode {
                 </time>
             </div>
             <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
-            <LiveRunners snapshot={data} concurrent={limits.concurrent} />
+            <LiveRunners snapshot={data} />
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
                 <h2 className="text-2xl font-semibold tracking-tight">Activity</h2>
                 <Segmented

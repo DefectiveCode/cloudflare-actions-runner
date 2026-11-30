@@ -1,9 +1,10 @@
-import { DurableObject } from 'cloudflare:workers';
+import { RunnerObject, type RunnerContainer } from './container';
 import type { Coordinator } from './coordinator';
 
 export interface Env {
     RUNNER_PROOF: DurableObjectNamespace<RunnerProof>;
     COORDINATOR: DurableObjectNamespace<Coordinator>;
+    RUNNER: DurableObjectNamespace<RunnerContainer>;
     CF_VERSION_METADATA: WorkerVersionMetadata;
     RESET_OWNER?: string;
     WEBHOOK_SECRET?: string;
@@ -15,39 +16,28 @@ export interface Env {
 interface Launch {
     jobId: string;
     startedAt: number;
+    lifetimeMs: number;
 }
 
 const lifetimeMs = 10 * 60 * 1000;
 
-export class RunnerProof extends DurableObject<Env> {
+export class RunnerProof extends RunnerObject {
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
-        const container = ctx.container;
-        if (!container?.running) return;
-
-        ctx.waitUntil(this.observeExit(container));
-        void ctx.blockConcurrencyWhile(() => container.setInactivityTimeout(lifetimeMs));
+        if (ctx.container?.running) ctx.waitUntil(this.observeExit(ctx.container));
     }
 
     async start(jobId: string) {
         if (!this.env.JIT_CONFIG || this.env.EXPECTED_JOB_ID !== jobId) return;
 
         const startedAt = Date.now();
-        const deadline = startedAt + lifetimeMs;
-        const storage = this.ctx.storage;
-        const claimed = await storage.transaction(async (txn) => {
-            if (await txn.get('launch')) return false;
-            await txn.put('launch', { jobId, startedAt } satisfies Launch);
-            await txn.setAlarm(deadline);
-            return true;
-        });
-        if (!claimed) return;
-        await storage.sync();
-        if (Date.now() >= deadline) return;
+        await this.startOnce(this.env.JIT_CONFIG, { jobId, startedAt, lifetimeMs } satisfies Launch, startedAt + lifetimeMs);
+    }
 
-        const container = this.ctx.container!;
+    protected async boot(container: Container, jitConfig: string) {
+        const storage = this.ctx.storage;
         try {
-            container.start({ env: { ACTIONS_RUNNER_INPUT_JITCONFIG: this.env.JIT_CONFIG }, enableInternet: true });
+            await super.boot(container, jitConfig);
         } catch {
             storage.kv.put('lifecycle', 'start-error');
             await storage.sync();
@@ -55,7 +45,6 @@ export class RunnerProof extends DurableObject<Env> {
         }
         storage.kv.put('lifecycle', 'start-accepted');
         this.ctx.waitUntil(this.observeExit(container));
-        await container.setInactivityTimeout(lifetimeMs);
     }
 
     protected async observeExit(container: Container) {
