@@ -7,6 +7,7 @@ import {
     cost,
     isProblem,
     periodRecords,
+    queueStates,
     result,
     runKey,
     summarize,
@@ -105,7 +106,6 @@ test('card totals equal the chart sums and history rows for each period', async 
     await seed(10, at(7, 86_340), 'success', 'completed', at(6, 60));
     await launch('unused', { launched: at(2), stopped: at(2, 300), reason: 'unclaimed_timeout' });
     await job(7, { queued: at(2), completed: at(2, 60), conclusion: 'cancelled' });
-    await job(8, { queued: at(2), completed: at(2, 60), conclusion: 'skipped' });
     await job(9, { queued: at(20), completed: at(20, 60), conclusion: 'cancelled' });
 
     const later = Date.now() + 3_600_000;
@@ -113,7 +113,7 @@ test('card totals equal the chart sums and history rows for each period', async 
     await job(12, { queued: later });
 
     const data = await snapshot(7);
-    expect(data.jobs.map(({ id }) => id).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 7, 8, 10, 12]);
+    expect(data.jobs.map(({ id }) => id).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 7, 10, 12]);
     expect(periodRecords(data, 7).jobs.map(({ id }) => id)).not.toContain(12);
     const [first] = buckets(periodRecords(data, 7), data.snapshotAt, 7);
     expect(first).toMatchObject({ run: 1, succeeded: 1 });
@@ -135,15 +135,14 @@ test('card totals equal the chart sums and history rows for each period', async 
         expect(history.filter((value) => value === 'Succeeded')).toHaveLength(cards.succeeded);
         expect(history.filter((value) => value === 'Job failed')).toHaveLength(cards.failed);
     }
-    expect(summarize(periodRecords(data, 7), data.snapshotAt)).toMatchObject({ run: 7, succeeded: 2, failed: 1, canceled: 3, problems: 2 });
-    expect(summarize(periodRecords(await snapshot(30), 30), data.snapshotAt)).toMatchObject({ run: 10, succeeded: 4, canceled: 4, problems: 2 });
+    expect(summarize(periodRecords(data, 7), data.snapshotAt)).toMatchObject({ run: 6, succeeded: 2, failed: 1, canceled: 2, problems: 2 });
+    expect(summarize(periodRecords(await snapshot(30), 30), data.snapshotAt)).toMatchObject({ run: 9, succeeded: 4, canceled: 3, problems: 2 });
     expect(Object.keys(conclusions).map((conclusion) => result({ ...data.jobs[0], conclusion }, undefined))).toEqual([
         'Succeeded',
         'Succeeded',
         'Job failed',
         'Job failed',
         'Job failed',
-        'Canceled',
         'Canceled',
         'Canceled',
         'Canceled',
@@ -190,12 +189,16 @@ test('stop reasons are classified at read time, stalled work is listed and cost 
             .sort()
     ).toEqual(['failed', 'runner-1', 'runner-3', 'unclaimed']);
     expect(data.liveRunners).toEqual([
-        { launchId: 'live', state: 'waiting' },
-        { launchId: 'booting', state: 'starting' },
+        { launchId: 'live', label: 'label', state: 'waiting' },
+        { launchId: 'booting', label: 'label', state: 'starting' },
     ]);
     expect(data.stalled).toEqual([
         { repository: repository.full_name, label: runnerLabel(5), jobId: 5 },
         { repository: repository.full_name, label: runnerLabel(6), jobId: null },
+    ]);
+    expect([...queueStates(data)]).toEqual([
+        [5, 'dropped'],
+        [6, 'paused'],
     ]);
     expect(data.jobs.find(({ id }) => id === 1)).toMatchObject({
         createdAt: iso(at(1)),
@@ -211,6 +214,25 @@ test('stop reasons are classified at read time, stalled work is listed and cost 
     expect(cost(launches.live, data.snapshotAt)).toBeCloseTo(60 * 0.00006112, 5);
     expect(totalCost([launches.failed, launches.unclaimed], data.snapshotAt)).toBeCloseTo(390 * 0.00006112, 10);
     await stub.idle();
+});
+
+test('the oldest queued jobs of a label read as starting, one per unassigned live runner', async () => {
+    const { query, job, launch, snapshot } = await installation('queued');
+    for (const id of [4, 1, 2, 3]) await job(id, { run: 1, queued: at(1, id) });
+    await job(5, { run: 2, queued: at(1) });
+    await launch('booting', { launched: Date.now() });
+    await launch('registered', { runner: 20, launched: Date.now() });
+    await launch('claimed', { runner: 21, launched: Date.now(), claimed: true });
+    await launch('stopped', { launched: Date.now(), stopped: Date.now() });
+    await query('UPDATE launches SET label = ?', runnerLabel(1));
+
+    expect([...queueStates(await snapshot(7))]).toEqual([
+        [5, 'waiting'],
+        [1, 'starting'],
+        [2, 'starting'],
+        [3, 'waiting'],
+        [4, 'waiting'],
+    ]);
 });
 
 test('only a job that succeeded, stopped and was deregistered verifies an installed app', async () => {

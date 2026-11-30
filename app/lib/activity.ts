@@ -1,3 +1,4 @@
+import { countBy } from 'es-toolkit';
 import { z } from 'zod';
 import { claimedProblemReasons, type StopReason } from './cloudflare';
 import { elapsedMs } from './jobs';
@@ -61,12 +62,36 @@ export type Snapshot = Readonly<{
     health: Health;
     limits: Readonly<Limits>;
     onboarding: Onboarding;
-    liveRunners: readonly Readonly<{ launchId: string; state: RunnerState }>[];
+    liveRunners: readonly Readonly<{ launchId: string; label: string; state: RunnerState }>[];
     launches: readonly Launch[];
     stalled: readonly Readonly<{ repository: string; label: string; jobId: number | null }>[];
     jobs: readonly Job[];
     runs: Readonly<Record<string, Run>>;
 }>;
+
+export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped';
+
+export function queueStates({ jobs, launches, liveRunners, stalled }: Snapshot) {
+    const key = (repository: string, label: string) => `${repository} ${label}`;
+    const repositories = new Map(launches.map((launch) => [launch.id, launch.repository]));
+    const unassigned = countBy(
+        liveRunners.filter(({ state }) => state === 'starting' || state === 'waiting'),
+        ({ launchId, label }) => key(repositories.get(launchId)!, label)
+    );
+    return new Map(
+        jobs
+            .filter((job) => job.status === 'queued')
+            .map((job): [number, QueueState] => {
+                if (stalled.some((entry) => entry.jobId === job.id)) return [job.id, 'dropped'];
+                if (stalled.some((entry) => entry.jobId === null && entry.repository === job.repository && entry.label === job.label))
+                    return [job.id, 'paused'];
+                const own = key(job.repository, job.label);
+                if (!unassigned[own]) return [job.id, 'waiting'];
+                unassigned[own]--;
+                return [job.id, 'starting'];
+            })
+    );
+}
 
 export const runKey = ({ repository, runId, attempt }: Pick<Job, 'repository' | 'runId' | 'attempt'>) => `${repository}/${runId}/${attempt}`;
 
@@ -95,7 +120,6 @@ export const conclusions: Record<string, Result> = {
     timed_out: 'Job failed',
     startup_failure: 'Job failed',
     cancelled: 'Canceled',
-    skipped: 'Canceled',
     action_required: 'Canceled',
     stale: 'Canceled',
 };

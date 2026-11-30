@@ -161,6 +161,24 @@ test('runs keep their title and pull request number, and fork runs have none', a
     expect(await runs()).toEqual([row, { ...rerun, title: row.title, pr_number: 2 }, fork]);
 });
 
+test('skipped jobs are not recorded, and stored ones are removed when the coordinator restarts', async () => {
+    const before = await journal();
+    const skipped = { status: 'completed', conclusion: 'skipped', completed_at: finished.completed_at };
+    expect(await deliver('workflow_job', 'skipped', { action: 'completed', workflow_job: job(92, skipped) })).toBe(204);
+    expect(await jobRow(92)).toBeUndefined();
+    expect(await journal()).toEqual(before);
+
+    const installation = (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName('skipped') as unknown as TestCoordinator;
+    const rows = async (sql: string) => (await storage(runtime, 'TestCoordinator', 'skipped')).exec(sql);
+    await installation.recordJob('success', repository, job(1, finished) as never);
+    await installation.recordJob('stored', repository, job(2, finished) as never);
+    await rows("UPDATE jobs SET conclusion = 'skipped' WHERE job_id = 2");
+    await installation.recreate().catch(() => {});
+    const restarted = (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName('skipped') as unknown as TestCoordinator;
+    await restarted.idle();
+    expect(await rows('SELECT job_id FROM jobs')).toEqual([{ job_id: 1 }]);
+});
+
 test('without a connected GitHub App jobs are recorded, nothing is launched and the tick waits', async () => {
     const installation = (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName('disconnected') as unknown as TestCoordinator;
     const rows = async (sql: string) => (await storage(runtime, 'TestCoordinator', 'disconnected')).exec(sql);

@@ -127,7 +127,7 @@ export function readSnapshot(
         onboarding,
         liveRunners: sql
             .exec(
-                `SELECT name AS launchId, CASE
+                `SELECT name AS launchId, label, CASE
                     WHEN stop_requested_at IS NOT NULL OR exited_at IS NOT NULL THEN 'stopping'
                     WHEN claimed_at IS NOT NULL THEN 'running'
                     WHEN runner_id IS NOT NULL THEN 'waiting'
