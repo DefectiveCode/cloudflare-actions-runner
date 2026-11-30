@@ -3,12 +3,14 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ESNext"],
-    "types": ["@cloudflare/workers-types", "bun"],
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": ["bun", "vite/client"],
+    "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
+    "paths": { "~/*": ["./preview/src/*"] },
     "skipLibCheck": true
   },
-  "include": ["**/*.ts", "**/*.mts"],
-  "exclude": ["node_modules"]
+  "include": ["**/*.ts", "**/*.tsx", "**/*.mts"],
+  "exclude": ["node_modules", "src", "tests"]
 }
