@@ -23,6 +23,10 @@ bun --bun run package:check
 
 Run `bun --bun run format` to apply formatting.
 
+## Dashboard preview
+
+Run `bun ./preview/index.html --host 127.0.0.1` and open the local URL Bun prints. The dashboard uses sample jobs; changing a limit or completing a job in the preview has no effect on a runner.
+
 ## Community support
 
 Ask GitHub Actions questions on [Stack Overflow](https://stackoverflow.com/questions/tagged/github-actions).
