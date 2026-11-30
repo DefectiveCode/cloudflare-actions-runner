@@ -82,21 +82,23 @@ function launchRecords(sql: SqlStorage, where: string, ...values: SqlStorageValu
 export function readSnapshot(
     sql: SqlStorage,
     days: number,
-    { limits, connected, limitsConfirmed }: { limits: Limits; connected: boolean; limitsConfirmed: boolean }
+    {
+        limits,
+        app,
+        installed,
+        limitsConfirmed,
+    }: { limits: Limits; app?: { slug: string; owner: string }; installed: string[]; limitsConfirmed: boolean }
 ): Snapshot {
     const snapshotAt = new Date().toISOString();
     const from = Date.parse(periodStart(snapshotAt, days));
     const until = Date.parse(snapshotAt);
-    const repositories = sql
-        .exec<{ full_name: string }>('SELECT full_name FROM repositories ORDER BY full_name')
-        .toArray()
-        .map(({ full_name }) => full_name);
+    const [seen] = sql.exec<{ full_name: string }>('SELECT full_name FROM repositories ORDER BY full_name LIMIT 1').toArray();
     const { firstJob } = sql
         .exec<{ firstJob: Onboarding['firstJob'] }>(
             `SELECT CASE
                 WHEN EXISTS (
                     SELECT 1 FROM launches CROSS JOIN jobs ON ${assigned}
-                    WHERE launches.stopped_at > 0 AND ${outcome} = 'Succeeded'
+                    WHERE launches.stopped_at > 0 AND launches.cleanup IS NOT NULL AND ${outcome} = 'Succeeded'
                 ) THEN 'succeeded'
                 WHEN EXISTS (SELECT 1 FROM jobs WHERE status = 'in_progress') THEN 'running'
                 WHEN EXISTS (SELECT 1 FROM jobs WHERE status = 'queued') THEN 'queued'
@@ -106,15 +108,20 @@ export function readSnapshot(
         )
         .one();
     const onboarding: Onboarding = {
-        githubApp: connected ? 'registered' : 'none',
-        repositories: repositories.length,
+        githubApp: app ? 'registered' : 'none',
+        repositories: installed.length,
         limitsConfirmed,
         firstJob,
     };
     const { lastEventAt } = sql.exec<{ lastEventAt: string | null }>(`SELECT ${iso('MAX(received_at)')} AS lastEventAt FROM deliveries`).one();
     return {
         snapshotAt,
-        installation: { organization: repositories[0]?.split('/')[0] ?? '', repositories, runnerVersion },
+        installation: {
+            organization: app?.owner ?? seen?.full_name.split('/')[0] ?? '',
+            appSlug: app?.slug ?? null,
+            repositories: installed,
+            runnerVersion,
+        },
         health: { status: onboardingHealth(onboarding), lastEventAt },
         limits,
         onboarding,

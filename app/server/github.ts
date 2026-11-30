@@ -1,4 +1,9 @@
-import type { QueuedJobs } from './coordinator';
+import { App } from '@octokit/app';
+import { Octokit } from '@octokit/core';
+import { RequestError } from '@octokit/request-error';
+import { limitAsync } from 'es-toolkit';
+import { createPrivateKey } from 'node:crypto';
+import type { QueuedJobs, Repository, WorkflowJob } from './coordinator';
 
 export type RepositoryName = { owner: string; repo: string };
 
@@ -13,8 +18,89 @@ export interface GitHubClient {
     queuedJobs(): Promise<QueuedJobs[]>;
 }
 
+type Credentials = { appId: number; privateKey: string; installationId: number };
+
+const defaultRunnerGroupId = 1;
+const repositoriesAtOnce = 5;
+const activeRunStatuses = ['queued', 'in_progress'] as const;
+const per_page = 100;
+
 const refuse = async (): Promise<never> => {
     throw new Error('GitHub App not connected');
 };
 
 export const disconnected: GitHubClient = { connected: false, jitConfig: refuse, deleteRunner: refuse, queuedJobs: refuse };
+
+export async function convertManifest(code: string) {
+    const { data } = await new Octokit().request('POST /app-manifests/{code}/conversions', { code });
+    return {
+        appId: data.id,
+        slug: data.slug!,
+        owner: (data.owner as { login: string }).login,
+        clientId: data.client_id!,
+        privateKey: createPrivateKey(data.pem).export({ type: 'pkcs8', format: 'pem' }) as string,
+        webhookSecret: data.webhook_secret!,
+    };
+}
+
+export function connectGitHub({ appId, privateKey, installationId }: Credentials) {
+    const app = new App({ appId, privateKey });
+    const octokit = () => app.getInstallationOctokit(installationId);
+
+    const repositories = async () => {
+        const found: Repository[] = [];
+        for await (const { repository } of app.eachRepository.iterator({ installationId })) {
+            found.push({ id: Number(repository.id), full_name: repository.full_name });
+        }
+        return found;
+    };
+
+    const queuedIn = async (repository: Repository): Promise<QueuedJobs> => {
+        const client = await octokit();
+        const [owner, repo] = repository.full_name.split('/');
+        const jobs: WorkflowJob[] = [];
+        for (const status of activeRunStatuses) {
+            const { data } = await client.request('GET /repos/{owner}/{repo}/actions/runs', { owner, repo, status, per_page });
+            for (const { id } of data.workflow_runs) {
+                const run = await client.request('GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs', {
+                    owner,
+                    repo,
+                    run_id: Number(id),
+                    per_page,
+                });
+                jobs.push(...(run.data.jobs.filter((job) => job.status === 'queued') as unknown as WorkflowJob[]));
+            }
+        }
+        return { repository, jobs };
+    };
+
+    return {
+        connected: true,
+        repositories,
+        async jitConfig({ owner, repo, name, labels }: JitRequest) {
+            const { data } = await (
+                await octokit()
+            ).request('POST /repos/{owner}/{repo}/actions/runners/generate-jitconfig', {
+                owner,
+                repo,
+                name,
+                labels,
+                runner_group_id: defaultRunnerGroupId,
+            });
+            return { runnerId: data.runner.id, encodedJitConfig: data.encoded_jit_config };
+        },
+        async deleteRunner({ owner, repo, runnerId }: RepositoryName & { runnerId: number }): Promise<Deletion> {
+            const client = await octokit();
+            return client.request('DELETE /repos/{owner}/{repo}/actions/runners/{runner_id}', { owner, repo, runner_id: runnerId }).then(
+                () => 'deleted',
+                (error) => {
+                    if (error instanceof RequestError && error.status === 404) return 'absent';
+                    throw error;
+                }
+            );
+        },
+        async queuedJobs() {
+            return Promise.all((await repositories()).map(limitAsync(queuedIn, repositoriesAtOnce)));
+        },
+    } satisfies GitHubClient & { repositories: () => Promise<Repository[]> };
+}

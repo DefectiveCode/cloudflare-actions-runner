@@ -428,6 +428,20 @@ test('hung calls time out, and only an observed exit or a failed start counts as
     expect((await launches())[1]).toMatchObject({ stop_reason: 'lost', stopped_at: expect.any(Number) });
 });
 
+test('a completed runner is only recorded as removed once GitHub confirms it', async () => {
+    const { stub, send, launches, container, until } = await installation('confirmed');
+    await send(1);
+    const [{ name, runner_id }] = await launches();
+    await send(1, running(runner_id));
+    await send(1, { ...done, runner_id });
+    await stub.forgetRunner(Number(runner_id));
+    await container(name).exit();
+    await stub.exited(String(name));
+    await until(async () => (await launches())[0].cleanup !== null);
+    expect((await launches())[0]).toMatchObject({ stop_reason: 'completed', cleanup: 'absent' });
+    await stub.idle();
+});
+
 test('a container exit frees its slot at once and admits the next queued job', async () => {
     const { stub, send, query, launches, container, label, until } = await installation('installation');
     await stub.saveSettings({ concurrent: 1, unclaimed: 5, lifetime: 60, retries: 3 });

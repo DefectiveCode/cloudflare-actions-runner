@@ -1,31 +1,18 @@
 # Cloudflare Actions Runner
 
-This fixture runs one GitHub Actions job from the private `DefectiveCode/cloudflare-actions-runner` repository. The [workflow](../.github/workflows/runner-proof.yml) checks out the triggering commit, verifies the runner OS and architecture, and reads this guide. GitHub’s [official runner](https://github.com/actions/runner/releases/tag/v2.338.2) exits after the job; an independent Durable Object alarm requests forced shutdown ten minutes after launch.
+Each queued job gets its own just-in-time runner in a Cloudflare Container, built from GitHub’s [official runner](https://github.com/actions/runner/releases/tag/v2.338.2) image. The runner takes one job and is removed.
 
-## Run the proof
+## Connect GitHub
 
-The operator stages one queued job on the initial deployment, then redelivers its original GitHub webhook to start the runner.
+Claim the installation, then follow the setup guide at `/setup`.
 
-1. In the trusted private repository, install dependencies with `bun install --frozen-lockfile`. Choose a fresh, available Worker name in the Wrangler config and confirm your account’s `workers.dev` subdomain. Before deploying, add a **Workflow jobs** repository webhook at `https://<worker-name>.<account-subdomain>.workers.dev/github/webhook`. Select `application/json`, enable SSL verification, and use an independently generated random `WEBHOOK_SECRET`.
-2. Queue **Cloudflare runner proof** on `feat/runner-live-proof` by changing a path listed in the [workflow](../.github/workflows/runner-proof.yml), or rerun it at the same commit. Once the workflow is on the default branch, **Run workflow** can also target the proof branch. In GitHub’s recent webhook deliveries, identify the original `workflow_job` delivery with action `queued` for the **current run attempt**. Its initial request can fail because the Worker does not exist yet. Preserve its exact delivery ID for redelivery; separately record `workflow_job.id` for staging. Verify the repository, branch, commit and single label `cloudflare=<run_id>/runner=2cpu-linux-x64`.
-3. On the operator’s machine, [generate one repository JIT configuration](https://docs.github.com/en/rest/actions/self-hosted-runners#create-configuration-for-a-just-in-time-runner-for-a-repository) using a unique runner name, the repository’s runner group ID and that exact label. Verify the returned runner ID corresponds to the name and run-scoped label in GitHub. Record the ID and name for verification and cleanup.
-4. Create a temporary JSON file with mode `0600` **before writing any secrets**, outside both the repository and Docker build context. Use a trusted local process to write four string values: `WEBHOOK_SECRET` (the hook secret), `STATUS_TOKEN` (a separate random bearer token), `EXPECTED_JOB_ID` (the decimal job ID from step 2) and `JIT_CONFIG` (the response’s `encoded_jit_config`). Keep the GitHub administration token on the operator’s machine and out of the file. Do not print the JIT response, secret values or administration token.
-5. With Docker running and `PROOF_SECRETS_FILE` set to the file’s absolute path, run `bun run build && bun --bun run wrangler deploy --secrets-file "$PROOF_SECRETS_FILE"` for the **initial deployment**. Remove the file immediately after the command returns, whether it succeeds or fails. Wait for the container application to finish provisioning.
-6. Read `GET /status` with `Authorization: Bearer <STATUS_TOKEN>`. Proceed only when `stagedJobId` exactly matches the queued job ID and `jobId` is null. From GitHub, redeliver the original **queued** delivery from step 2. The Worker verifies its [HMAC signature](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries); the singleton records the claim before starting `./run.sh` with [GitHub’s JIT environment input](https://github.com/actions/actions-runner-controller/blob/master/controllers/actions.github.com/constants.go). A duplicate or failed start cannot launch a second container.
-7. Confirm the job succeeded on the recorded runner ID/name and the run summary shows the expected commit. Verify `/status` reports the matching `jobId` and `state: stopped`, and the ephemeral registration disappeared from GitHub. A stopped container alone does not prove the job ran.
-8. Remove the repository webhook. Cancel any still-queued job and remove any leftover runner registration by its recorded ID. Delete the temporary Worker, its Durable Object namespace, the container application and its uploaded image; verify they are gone. A redeploy retaining the namespace also retains its consumed attempt.
+1. **Connect GitHub.** Enter the organization that will own the app and a name that is unused on GitHub. GitHub creates a private app from a [manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest), and its private key and webhook secret are stored in your Worker’s Durable Object. No repository webhook or token is needed.
+2. **Choose repositories.** Install the app on the repositories that may use these runners.
+3. **Runner limits.** Save the concurrent, timeout and retry limits.
+4. **Run a test.** Add the line below to a job and run it. The installation is verified once a job succeeds, its container stops and GitHub no longer lists the runner.
 
-## Reading status
+```yaml
+runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+```
 
-`stagedJobId` is the decimal ID visible inside the Durable Object when it also has a nonempty JIT binding; it does not validate the JIT configuration. `jobId` and `startedAt` (Unix milliseconds) identify the persisted claim. `state` is `running` or `stopped` from native [`inspect()`](https://developers.cloudflare.com/containers/api/durable-object-container/#inspect), without starting the guest.
-
-`lifecycle` is the latest recorded observation:
-
-| Value                                | Evidence                                                                                                                                                                                                                                                                                                  |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `null` / `claimed`                   | No claim / claim persisted without a later observation.                                                                                                                                                                                                                                                   |
-| `start-accepted` / `start-error`     | `start()` returned / threw before returning. Acceptance does not establish boot or registration.                                                                                                                                                                                                          |
-| `exit-observed` / `monitor-error`    | Native [`monitor()`](https://developers.cloudflare.com/containers/api/durable-object-container/#monitor) resolved without a recorded alarm stop / rejected. Resolution can mean a zero exit or destruction without an error; rejection can mean startup failure, a nonzero exit or another runtime error. |
-| `alarm-stopping` / `alarm-destroyed` | The alarm recorded its stop request / `destroy()` completed.                                                                                                                                                                                                                                              |
-
-The object reattaches the monitor after restart if the guest is still running; an exit while the observer was absent can leave the prior lifecycle alongside `state: stopped`. Check the temporary Worker's invocation logs for runtime failures and GitHub for actual job assignment.
+The app asks for Administration (write) to register runners, and Actions and Metadata (read) to follow jobs.

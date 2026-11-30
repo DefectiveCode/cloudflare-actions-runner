@@ -2,7 +2,7 @@ import { RunnerContainer } from '../app/server/container';
 import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
 import type { GitHubClient, JitRequest } from '../app/server/github';
 import { route } from '../app/server/route';
-import { RunnerProof, type Env } from '../app/server/runner';
+import type { Env } from '../app/server/env';
 import { repository } from './payloads';
 
 export { Coordinator };
@@ -43,6 +43,13 @@ export class TestCoordinator extends Coordinator {
 
     async armed() {
         return this.ctx.storage.getAlarm();
+    }
+
+    async install(repositories: string[]) {
+        this.ctx.storage.sql.exec(
+            "INSERT INTO app (id, app_id, slug, owner, client_id, private_key, webhook_secret, installation_id) VALUES (1, 1, 'runner-test', 'DefectiveCode', 'client', 'key', 'secret', 1)"
+        );
+        this.ctx.storage.kv.put('installed_repositories', repositories);
     }
 
     async makeTickDue() {
@@ -251,37 +258,6 @@ export class TestContainer extends RunnerContainer {
     }
 }
 
-export class TestRunner extends RunnerProof {
-    protected starts: ContainerStartupOptions[];
-
-    constructor(ctx: DurableObjectState, env: Env) {
-        const starts = fakeContainer(ctx);
-        super(ctx, env);
-        this.starts = starts;
-    }
-
-    protected async boot(container: Container, jitConfig: string) {
-        if (jitConfig === 'test-early-exit') await this.exited(container, 'exit-observed');
-        await super.boot(container, jitConfig);
-    }
-
-    async evidence() {
-        return { starts: this.starts, deadline: await this.ctx.storage.getAlarm() };
-    }
-
-    async expire() {
-        await this.alarm();
-    }
-}
-
 export default {
-    async fetch(request: Request, env: Env & { TEST_RUNNER: DurableObjectNamespace<TestRunner> }) {
-        const path = new URL(request.url).pathname;
-        if (path === '/test/evidence') return Response.json(await env.TEST_RUNNER.getByName('proof').evidence());
-        if (path === '/test/expire') {
-            await env.TEST_RUNNER.getByName('proof').expire();
-            return new Response(null, { status: 204 });
-        }
-        return route(request, env, () => new Response('fallback', { status: 404 }));
-    },
+    fetch: (request: Request, env: Env) => route(request, env, () => new Response('fallback', { status: 404 })),
 };

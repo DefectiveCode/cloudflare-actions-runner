@@ -97,6 +97,27 @@ test('signed job deliveries apply once and never move a job backwards', async ()
     expect(await jobRow(6)).toMatchObject({ status: 'completed', runner_id: 4 });
 });
 
+test('only a raw, well-formed signed delivery is accepted, and other requests fall through to the dashboard', async () => {
+    const payload = { action: 'queued', repository, workflow_job: job(90) };
+    const status = async (options: Parameters<typeof signedDelivery>[4], delivery = 'raw') =>
+        (await signedDelivery(origin, 'workflow_job', delivery, payload, options)).status;
+    expect(await status({ signedBody: JSON.stringify(payload) })).toBe(401);
+    expect(await status({ signature: 'sha1=invalid' })).toBe(401);
+    expect(await status({ signature: '' })).toBe(401);
+    expect(await status({}, '')).toBe(400);
+    const invalid = new Uint8Array([0x22, 0xff, 0x22]);
+    expect(await status({ body: invalid, signedBody: invalid })).toBe(400);
+    expect(await jobRow(90)).toBeUndefined();
+    for (const [method, path] of [
+        ['GET', '/github/webhook'],
+        ['POST', '/github/created'],
+        ['GET', '/'],
+    ]) {
+        const response = await fetch(new URL(path, origin), { method });
+        expect([response.status, await response.text()]).toEqual([404, 'fallback']);
+    }
+});
+
 test('runs keep their title and pull request number, and fork runs have none', async () => {
     const send = (delivery: string, action: string, changes: object = {}) =>
         deliver('workflow_run', delivery, { action, workflow_run: { ...workflowRun, ...changes } });

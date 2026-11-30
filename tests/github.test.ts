@@ -1,0 +1,60 @@
+import { afterEach, expect, spyOn, test } from 'bun:test';
+import { connectGitHub } from '../app/server/github';
+import { fakeGitHub, privateKey } from './github-api';
+import { repository, workflowJob } from './payloads';
+
+let fetched: ReturnType<typeof spyOn> | undefined;
+
+afterEach(() => fetched?.mockRestore());
+
+function client() {
+    const github = fakeGitHub();
+    fetched = spyOn(globalThis, 'fetch').mockImplementation((async (input: string, init?: RequestInit) => {
+        const response = await github.handle(new Request(input, init));
+        return Object.defineProperty(response, 'url', { value: input });
+    }) as typeof fetch);
+    return { github, ...connectGitHub({ appId: 7, privateKey: privateKey('pkcs8'), installationId: 99 }) };
+}
+
+const target = { owner: 'DefectiveCode', repo: 'cloudflare-actions-runner' };
+
+test('a just-in-time runner is registered on the repository in the default group', async () => {
+    const { github, connected, jitConfig } = client();
+    expect(connected).toBe(true);
+    expect(await jitConfig({ ...target, name: 'runner-a', labels: workflowJob.labels })).toEqual({ runnerId: 31, encodedJitConfig: 'encoded-jit' });
+    expect(github.calls).toContainEqual({
+        call: `POST /repos/${repository.full_name}/actions/runners/generate-jitconfig`,
+        body: { name: 'runner-a', labels: workflowJob.labels, runner_group_id: 1 },
+    });
+});
+
+test('queued jobs come from the queued and running runs of every installed repository', async () => {
+    const { github, queuedJobs } = client();
+    expect((await queuedJobs()) as unknown).toEqual([
+        {
+            repository: { id: repository.id, full_name: repository.full_name },
+            jobs: [
+                { ...workflowJob, id: 501, run_id: 5 },
+                { ...workflowJob, id: 601, run_id: 6 },
+            ],
+        },
+    ]);
+    expect(github.calls.map(({ call }) => call).filter((call) => call.includes('/actions/'))).toEqual([
+        `GET /repos/${repository.full_name}/actions/runs?status=queued&per_page=100`,
+        `GET /repos/${repository.full_name}/actions/runs/5/jobs?per_page=100`,
+        `GET /repos/${repository.full_name}/actions/runs?status=in_progress&per_page=100`,
+        `GET /repos/${repository.full_name}/actions/runs/6/jobs?per_page=100`,
+    ]);
+});
+
+test('a missing runner is absent, and any other refusal is thrown', async () => {
+    const { deleteRunner } = client();
+    expect(await deleteRunner({ ...target, runnerId: 1 })).toBe('deleted');
+    expect(await deleteRunner({ ...target, runnerId: 404 })).toBe('absent');
+    expect(
+        await deleteRunner({ ...target, runnerId: 422 }).then(
+            () => 'resolved',
+            ({ status }) => status
+        )
+    ).toBe(422);
+});

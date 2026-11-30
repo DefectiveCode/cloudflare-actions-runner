@@ -6,9 +6,9 @@ import { timingSafeEqual } from 'node:crypto';
 import { retryableReasons, runnerLabel, runnerProfile, type StopReason } from '../lib/cloudflare';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { changedMessage, sessionCookie, sessionEnded, signedOutMessage } from '../lib/session';
-import { disconnected, type GitHubClient } from './github';
+import { connectGitHub, convertManifest, disconnected, type GitHubClient } from './github';
 import { readSnapshot, searchRecords } from './queries';
-import type { Env } from './runner';
+import type { Env } from './env';
 
 export const sessionSeconds = 7 * 24 * 60 * 60;
 
@@ -23,11 +23,12 @@ const tickMs = 5 * 60 * 1000;
 const retryDelayMs = 30 * 1000;
 const backoffCapMs = 5 * 60 * 1000;
 const broadcastWindowMs = 100;
+const manifestStateMs = 60 * 60 * 1000;
 const unexpiredSession = 'expires_at > ?';
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
 WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
-const pendingCleanup = "stopped_at IS NOT NULL AND cleanup IS NULL AND runner_id IS NOT NULL AND stop_reason != 'completed'";
+const pendingCleanup = 'stopped_at IS NOT NULL AND cleanup IS NULL AND runner_id IS NOT NULL';
 const claimedOutcome = (down: 'exited_at' | 'stopped_at') => `CASE
     WHEN launches.${down} >= launches.stop_by THEN 'lifetime_limit'
     WHEN EXISTS (
@@ -36,6 +37,15 @@ const claimedOutcome = (down: 'exited_at' | 'stopped_at') => `CASE
     ELSE 'lost'
 END`;
 type Owner = { hash: ArrayBuffer; salt: ArrayBuffer; iterations: number };
+
+type StoredApp = {
+    app_id: number;
+    slug: string;
+    owner: string;
+    private_key: string;
+    webhook_secret: string;
+    installation_id: number | null;
+};
 
 export type SignedIn = { token: string } | { error: 'refused' | 'limited' };
 
@@ -145,7 +155,11 @@ export class Coordinator extends DurableObject<Env> {
             CREATE INDEX IF NOT EXISTS launches_stopped_at ON launches (stopped_at);
             CREATE TABLE IF NOT EXISTS labels (repo_id INTEGER NOT NULL, label TEXT NOT NULL, failures INTEGER NOT NULL DEFAULT 0,
                 last_counted_at INTEGER, next_launch_at INTEGER, PRIMARY KEY (repo_id, label));
+            CREATE TABLE IF NOT EXISTS app (id INTEGER PRIMARY KEY CHECK (id = 1), app_id INTEGER NOT NULL, slug TEXT NOT NULL, owner TEXT NOT NULL,
+                client_id TEXT NOT NULL, private_key TEXT NOT NULL, webhook_secret TEXT NOT NULL, installation_id INTEGER);
+            CREATE TABLE IF NOT EXISTS manifest_states (hash BLOB PRIMARY KEY, session_id BLOB NOT NULL, expires_at INTEGER NOT NULL);
         `);
+        this.github = this.storedClient();
         if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
     }
 
@@ -159,7 +173,69 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async webhookSecret() {
-        return this.env.WEBHOOK_SECRET;
+        return this.app()?.webhook_secret ?? this.env.WEBHOOK_SECRET;
+    }
+
+    async createManifestState(token: string) {
+        const state = crypto.getRandomValues(new Uint8Array(32)).toHex();
+        const now = Date.now();
+        const [hash, session] = [await digest(state), await digest(token)];
+        this.ctx.storage.sql.exec('DELETE FROM manifest_states WHERE expires_at <= ?', now);
+        this.ctx.storage.sql.exec(
+            'INSERT INTO manifest_states (hash, session_id, expires_at) VALUES (?, ?, ?)',
+            hash,
+            session,
+            now + manifestStateMs
+        );
+        return state;
+    }
+
+    async registerApp(token: string, code: string, state: string) {
+        const consumed = this.ctx.storage.sql
+            .exec(
+                'DELETE FROM manifest_states WHERE hash = ? AND session_id = ? AND expires_at > ? RETURNING hash',
+                await digest(state),
+                await digest(token),
+                Date.now()
+            )
+            .toArray();
+        if (!consumed.length) return null;
+        const app = await this.within(convertManifest(code));
+        this.ctx.storage.sql.exec(
+            `INSERT OR REPLACE INTO app (id, app_id, slug, owner, client_id, private_key, webhook_secret) VALUES (1, ?, ?, ?, ?, ?, ?)`,
+            app.appId,
+            app.slug,
+            app.owner,
+            app.clientId,
+            app.privateKey,
+            app.webhookSecret
+        );
+        this.ctx.storage.kv.delete('installed_repositories');
+        this.github = disconnected;
+        this.changed();
+        return app.slug;
+    }
+
+    async connectInstallation(installationId: number) {
+        const { app_id, private_key } = this.app()!;
+        const client = connectGitHub({ appId: app_id, privateKey: private_key, installationId });
+        const repositories = await this.within(client.repositories());
+        this.ctx.storage.sql.exec('UPDATE app SET installation_id = ?', installationId);
+        this.ctx.storage.kv.put('installed_repositories', repositories.map(({ full_name }) => full_name).sort());
+        this.github = client;
+        this.ctx.storage.kv.put('tick_at', Date.now());
+        this.changed();
+        await this.reconcile();
+    }
+
+    async disconnectInstallation(installationId: number) {
+        const removed = this.ctx.storage.sql
+            .exec('UPDATE app SET installation_id = NULL WHERE installation_id = ? RETURNING id', installationId)
+            .toArray();
+        if (!removed.length) return;
+        this.ctx.storage.kv.delete('installed_repositories');
+        this.github = disconnected;
+        this.changed();
     }
 
     async recordJob(delivery: string, repository: Repository, job: WorkflowJob) {
@@ -186,9 +262,11 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async snapshot(days: number) {
+        const app = this.app();
         return readSnapshot(this.ctx.storage.sql, days, {
             limits: this.currentSettings(),
-            connected: this.github.connected,
+            app: app && { slug: app.slug, owner: app.owner },
+            installed: this.ctx.storage.kv.get<string[]>('installed_repositories') ?? [],
             limitsConfirmed: this.ctx.storage.kv.get('settings') !== undefined,
         });
     }
@@ -281,6 +359,16 @@ export class Coordinator extends DurableObject<Env> {
         const id = await digest(token);
         this.ctx.storage.sql.exec('DELETE FROM sessions WHERE id = ?', id);
         this.closeSockets(this.ctx.getWebSockets(socketTag(id)));
+    }
+
+    protected app() {
+        return this.ctx.storage.sql.exec<StoredApp>('SELECT app_id, slug, owner, private_key, webhook_secret, installation_id FROM app').toArray()[0];
+    }
+
+    protected storedClient(): GitHubClient {
+        const app = this.app();
+        if (!app?.installation_id) return disconnected;
+        return connectGitHub({ appId: app.app_id, privateKey: app.private_key, installationId: app.installation_id });
     }
 
     protected activeSession(id: ArrayBuffer) {

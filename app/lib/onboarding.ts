@@ -22,6 +22,6 @@ export function currentStep(onboarding: Onboarding): number {
 }
 
 export function onboardingHealth({ repositories, firstJob }: Onboarding): Health['status'] {
-    if (firstJob === 'succeeded') return 'verified';
-    return repositories > 0 ? 'connected' : 'needs_setup';
+    if (repositories === 0) return 'needs_setup';
+    return firstJob === 'succeeded' ? 'verified' : 'connected';
 }

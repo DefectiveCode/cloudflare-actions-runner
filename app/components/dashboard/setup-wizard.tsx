@@ -17,10 +17,12 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const active = selected ?? setupSteps[current].id;
 
     const panels: Record<StepId, ReactNode> = {
-        github: <GitHubStep done={onboarding.githubApp === 'registered'} onContinue={() => setSelected(null)} />,
+        github: (
+            <GitHubStep organization={installation.organization} done={onboarding.githubApp === 'registered'} onContinue={() => setSelected(null)} />
+        ),
         repositories: <RepositoriesStep installation={installation} done={onboarding.repositories > 0} onContinue={() => setSelected(null)} />,
         limits: <LimitsStep limits={snapshot.limits} onSaved={() => setSelected(null)} />,
-        test: <TestStep firstJob={onboarding.firstJob} />,
+        test: <TestStep firstJob={onboarding.firstJob} repositories={installation.repositories} />,
     };
 
     return (

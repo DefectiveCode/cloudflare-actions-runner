@@ -118,7 +118,7 @@ test('card totals equal the chart sums and history rows for each period', async 
     const [first] = buckets(periodRecords(data, 7), data.snapshotAt, 7);
     expect(first).toMatchObject({ run: 1, succeeded: 1 });
     expect(data.jobs.find(({ id }) => id === 7)).toMatchObject({ status: 'completed', runnerId: null, runnerName: null });
-    expect(data.installation).toEqual({ organization: 'DefectiveCode', repositories: [repository.full_name], runnerVersion });
+    expect(data.installation).toEqual({ organization: 'DefectiveCode', appSlug: null, repositories: [], runnerVersion });
     expect(await Bun.file('container/Dockerfile').text()).toContain(`actions-runner:${runnerVersion}@`);
     for (const days of [1, 7, 30]) {
         const records = periodRecords(days === 30 ? await snapshot(30) : data, days);
@@ -213,17 +213,25 @@ test('stop reasons are classified at read time, stalled work is listed and cost 
     await stub.idle();
 });
 
-test('only a job that succeeded under the effective outcome rule verifies the installation', async () => {
-    const { job, launch, snapshot } = await installation('verified');
+test('only a job that succeeded, stopped and was deregistered verifies an installed app', async () => {
+    const { stub, query, job, launch, snapshot } = await installation('verified');
     const seed = async (id: number, reason: string) => {
         await job(id, { runner: id, queued: at(1), completed: at(1, 700) });
         await launch(`runner-${id}`, { runner: id, launched: at(1), claimed: true, stopped: at(1, 600), reason });
     };
     await seed(1, 'lost');
     await seed(2, 'lifetime_limit');
-    expect((await snapshot(7)).health.status).toBe('connected');
     await seed(3, 'completed');
-    expect((await snapshot(7)).health.status).toBe('verified');
+    expect((await snapshot(7)).health.status).toBe('needs_setup');
+    await stub.install([repository.full_name]);
+    await query('UPDATE launches SET cleanup = NULL');
+    expect((await snapshot(7)).health.status).toBe('connected');
+    await query("UPDATE launches SET cleanup = 'absent' WHERE name = 'runner-3'");
+    expect(await snapshot(7)).toMatchObject({
+        health: { status: 'verified' },
+        onboarding: { githubApp: 'registered', repositories: 1, firstJob: 'succeeded' },
+        installation: { organization: 'DefectiveCode', appSlug: 'runner-test', repositories: [repository.full_name] },
+    });
 });
 
 test('search finds a pull request number, branch, commit prefix and literal wildcards', async () => {
