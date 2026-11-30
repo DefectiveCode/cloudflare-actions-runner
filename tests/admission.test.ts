@@ -208,7 +208,7 @@ test('only jobs that waited through an idle window collect misses, and a stuck j
 });
 
 test('pickup expiry keeps one retry time while GitHub refuses, and a claim during the delete wins', async () => {
-    const { stub, send, launches, container, overdue } = await installation('unclaimed');
+    const { stub, send, query, launches, container, label, overdue, until } = await installation('unclaimed');
     await stub.saveSettings({ concurrent: 1, unclaimed: 2, lifetime: 60, retries: 3 });
     await send(1);
     const [first] = await launches();
@@ -230,6 +230,28 @@ test('pickup expiry keeps one retry time while GitHub refuses, and a claim durin
     await stub.tick();
     expect((await launches())[0]).toMatchObject({ stopped_at: null, stop_requested_at: null, stop_reason: null });
     expect(await container(first.name).isRunning()).toBe(true);
+
+    await stub.saveSettings({ concurrent: 2, unclaimed: 2, lifetime: 60, retries: 3 });
+    await send(2);
+    const second = (await launches())[1];
+    await stub.holdDelete();
+    await overdue('pickup_by', second.name);
+    const expiring = stub.tick();
+    await until(async () => (await launches())[1].stop_reason === 'unclaimed_timeout');
+    await container(second.name).exit();
+    const exiting = stub.exited(String(second.name));
+    await until(async () => (await launches())[1].stopped_at !== null);
+    await stub.releaseDelete();
+    await Promise.all([expiring, exiting]);
+    expect((await launches())[1].stop_reason).toBe('unclaimed_timeout');
+
+    await stub.saveSettings({ concurrent: 2, unclaimed: 2, lifetime: 2, retries: 3 });
+    const third = (await launches())[2];
+    expect(third.pickup_by).toBe(third.stop_by);
+    await query(`UPDATE launches SET pickup_by = 1, stop_by = 1 WHERE name = '${third.name}'`);
+    await stub.tick();
+    expect((await launches())[2].stop_reason).toBe('unclaimed_timeout');
+    expect((await label()).failures).toBe(1);
 });
 
 test('the lifetime deadline holds when probes and deletes hang or throw, and the alarm survives a failed pass', async () => {

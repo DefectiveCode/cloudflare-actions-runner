@@ -281,7 +281,8 @@ export class Coordinator extends DurableObject<Env> {
         const sql = this.ctx.storage.sql;
         const now = Date.now();
         sql.exec(
-            `UPDATE launches SET stop_requested_at = ?, stop_reason = 'lifetime_limit'
+            `UPDATE launches SET stop_requested_at = ?,
+                stop_reason = CASE WHEN claimed_at IS NULL AND pickup_by = stop_by THEN 'unclaimed_timeout' ELSE 'lifetime_limit' END
             WHERE stopped_at IS NULL AND stop_requested_at IS NULL AND stop_by <= ?`,
             now,
             now
@@ -317,11 +318,21 @@ export class Coordinator extends DurableObject<Env> {
             return;
         }
         if (claimed_at !== null || runner_id === null || pickup_by > Date.now() || !this.unclaimed(name)) return;
+        this.markExpiring(name, 'unclaimed_timeout');
         const removed = await this.deregister(name).then(
             () => true,
             (error) => console.error(`Runner ${name} was not removed`, error)
         );
         if (removed && this.requestStop(name, 'unclaimed_timeout')) await this.close(name);
+        else this.markExpiring(name, null);
+    }
+
+    protected markExpiring(name: string, reason: StopReason | null) {
+        this.ctx.storage.sql.exec(
+            'UPDATE launches SET stop_reason = ? WHERE name = ? AND stop_requested_at IS NULL AND stopped_at IS NULL',
+            reason,
+            name
+        );
     }
 
     protected running(name: string) {

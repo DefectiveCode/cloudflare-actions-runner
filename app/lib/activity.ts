@@ -7,11 +7,11 @@ import type { Job } from './proof';
 export const problemReasons = {
     failed_to_start: {
         label: 'Failed to start',
-        help: 'Cloudflare did not bring the container up, so no runner registered. A replacement runner was launched.',
+        help: 'Cloudflare did not bring the container up, so no runner registered. Retried automatically; repeated failures pause this label until a runner succeeds or settings are saved.',
     },
     unclaimed_timeout: {
         label: 'Never claimed',
-        help: 'The runner started but GitHub gave it no job before the unclaimed timeout. A replacement runner was launched.',
+        help: 'The runner started but GitHub gave it no job before the unclaimed timeout. Retried automatically; repeated failures pause this label until a runner succeeds or settings are saved.',
     },
     lifetime_limit: {
         label: 'Hit time limit',
