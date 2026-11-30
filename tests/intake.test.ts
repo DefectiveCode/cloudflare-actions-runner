@@ -89,6 +89,9 @@ test('signed job deliveries apply once and never move a job backwards', async ()
         runner_id: null,
     });
     expect(await jobRow(6)).toMatchObject({ attempt: 2, run_id: 42, status: 'queued' });
+    await send('rerun-started', running, 6);
+    await send('rerun-canceled', canceled, 6);
+    expect(await jobRow(6)).toMatchObject({ status: 'completed', runner_id: 4 });
 });
 
 test('runs keep their title and pull request number, and fork runs have none', async () => {

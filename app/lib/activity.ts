@@ -1,4 +1,4 @@
-import type { StopReason } from './cloudflare';
+import { claimedProblemReasons, type StopReason } from './cloudflare';
 import { secondsBetween } from './jobs';
 import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
@@ -82,7 +82,7 @@ export type Result = (typeof results)[number] | 'Running';
 
 const conclusions: Record<string, Result> = { success: 'Succeeded', failure: 'Job failed', cancelled: 'Canceled' };
 export const result = (job: Job, launch: Launch): Result =>
-    launch.stopReason === 'lifetime_limit' || launch.stopReason === 'lost'
+    claimedProblemReasons.some((reason) => reason === launch.stopReason)
         ? 'Runner problem'
         : job.conclusion
           ? conclusions[job.conclusion]

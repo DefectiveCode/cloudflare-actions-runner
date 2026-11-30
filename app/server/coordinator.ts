@@ -19,7 +19,7 @@ const tickMs = 5 * 60 * 1000;
 const retryDelayMs = 30 * 1000;
 const backoffCapMs = 5 * 60 * 1000;
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
-    completed_at = excluded.completed_at, runner_id = excluded.runner_id, queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
+    completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
 WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
 const pendingCleanup = "stopped_at IS NOT NULL AND cleanup IS NULL AND runner_id IS NOT NULL AND stop_reason != 'completed'";
 const claimedOutcome = (down: 'exited_at' | 'stopped_at') => `CASE
@@ -93,6 +93,7 @@ export class Coordinator extends DurableObject<Env> {
     protected github: GitHubClient = disconnected;
     protected launching = new Set<string>();
     protected passing?: Promise<void>;
+    protected callTimeoutMs = 30 * 1000;
 
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
@@ -240,7 +241,8 @@ export class Coordinator extends DurableObject<Env> {
         const decisions = this.persistDecisions();
         await this.arm();
         await this.maintain(decisions);
-        if (tickDue) await this.backfillQueued(() => this.github.queuedJobs()).catch((error) => console.error('Backfill skipped', error));
+        if (tickDue)
+            await this.backfillQueued(() => this.within(this.github.queuedJobs())).catch((error) => console.error('Backfill skipped', error));
         await this.reconcile();
         kv.delete('recovery_at');
         await this.arm();
@@ -259,11 +261,27 @@ export class Coordinator extends DurableObject<Env> {
         }
     }
 
+    protected within<T>(call: PromiseLike<T>) {
+        let timer: ReturnType<typeof setTimeout>;
+        const expired = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Call timed out')), this.callTimeoutMs);
+        });
+        return Promise.race([call, expired]).finally(() => clearTimeout(timer));
+    }
+
     protected recordExit(name: string) {
+        this.markDown(name);
+        this.ctx.storage.sql.exec('UPDATE launches SET exit_pending = 1 WHERE name = ? AND stopped_at IS NULL', name);
+    }
+
+    protected markDown(name: string) {
+        this.ctx.storage.sql.exec('UPDATE launches SET exited_at = COALESCE(exited_at, ?) WHERE name = ? AND stopped_at IS NULL', Date.now(), name);
+    }
+
+    protected saveClaimedOutcomes() {
         this.ctx.storage.sql.exec(
-            'UPDATE launches SET exited_at = COALESCE(exited_at, ?), exit_pending = 1 WHERE name = ? AND stopped_at IS NULL',
-            Date.now(),
-            name
+            `UPDATE launches SET stop_reason = ${claimedOutcome('exited_at')}
+            WHERE stopped_at IS NULL AND claimed_at IS NOT NULL AND exited_at IS NOT NULL AND stop_reason IS NULL`
         );
     }
 
@@ -275,10 +293,7 @@ export class Coordinator extends DurableObject<Env> {
             admitted.map((launch) =>
                 this.launch(launch)
                     .finally(() => this.launching.delete(launch.name))
-                    .catch((error) => {
-                        console.error(`Launch ${launch.name} failed`, error);
-                        this.recordExit(launch.name);
-                    })
+                    .catch((error) => console.error(`Launch ${launch.name} failed`, error))
             )
         );
         await this.arm();
@@ -302,7 +317,7 @@ export class Coordinator extends DurableObject<Env> {
                 )`
             )
             .one();
-        await this.ctx.storage.setAlarm(Math.min(tickAt, kv.get<number>('recovery_at') ?? tickAt, at ?? tickAt));
+        await this.within(this.ctx.storage.setAlarm(Math.min(tickAt, kv.get<number>('recovery_at') ?? tickAt, at ?? tickAt)));
     }
 
     protected persistDecisions() {
@@ -316,11 +331,15 @@ export class Coordinator extends DurableObject<Env> {
         );
         sql.exec(
             `UPDATE launches SET stop_requested_at = ?, retry_at = NULL,
-                stop_reason = CASE WHEN claimed_at IS NULL AND pickup_by = stop_by THEN 'unclaimed_timeout' ELSE 'lifetime_limit' END
+                stop_reason = CASE
+                    WHEN claimed_at IS NULL AND runner_id IS NOT NULL AND pickup_by = stop_by THEN 'unclaimed_timeout'
+                    ELSE 'lifetime_limit'
+                END
             WHERE stopped_at IS NULL AND stop_requested_at IS NULL AND stop_by <= ?`,
             now,
             now
         );
+        this.saveClaimedOutcomes();
         const stopping = sql
             .exec<{ name: string }>(
                 `UPDATE launches SET retry_at = ?
@@ -332,7 +351,7 @@ export class Coordinator extends DurableObject<Env> {
             .toArray();
         const expiring = sql
             .exec<{ name: string }>(
-                `UPDATE launches SET retry_at = ?, stop_reason = 'unclaimed_timeout'
+                `UPDATE launches SET retry_at = ?, stop_reason = CASE WHEN runner_id IS NOT NULL THEN 'unclaimed_timeout' END
                 WHERE stopped_at IS NULL AND stop_requested_at IS NULL AND exited_at IS NULL AND claimed_at IS NULL AND pickup_by <= ?
                     AND (retry_at IS NULL OR retry_at <= ?)
                 RETURNING name`,
@@ -356,7 +375,10 @@ export class Coordinator extends DurableObject<Env> {
 
     protected async inspect({ name, runner_id }: LiveLaunch, expiring: boolean) {
         if (!this.launching.has(name) && (runner_id === null || !(await this.running(name)))) {
-            if (this.requestStop(name)) await this.close(name);
+            this.markDown(name);
+            const requested = this.requestStop(name);
+            this.saveClaimedOutcomes();
+            if (requested) await this.close(name);
             return;
         }
         if (!expiring || runner_id === null) return;
@@ -378,15 +400,13 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected running(name: string) {
-        return this.env.RUNNER.getByName(name)
-            .isRunning()
-            .then(
-                (running) => running,
-                (error) => {
-                    console.error(`Runner ${name} could not be probed`, error);
-                    return true;
-                }
-            );
+        return this.within(this.env.RUNNER.getByName(name).isRunning()).then(
+            (running) => running,
+            (error) => {
+                console.error(`Runner ${name} could not be probed`, error);
+                return true;
+            }
+        );
     }
 
     protected unclaimed(name: string) {
@@ -423,27 +443,34 @@ export class Coordinator extends DurableObject<Env> {
                 .exec<StoppingLaunch>('SELECT runner_id, claimed_at, stop_reason, cleanup FROM launches WHERE name = ? AND stopped_at IS NULL', name)
                 .toArray()[0];
         if (!stopping()) return;
-        await this.env.RUNNER.getByName(name).stop();
-        sql.exec('UPDATE launches SET exited_at = COALESCE(exited_at, ?) WHERE name = ? AND stopped_at IS NULL', Date.now(), name);
+        await this.within(this.env.RUNNER.getByName(name).stop());
+        const stoppedAt = Date.now();
+        if (!(await this.running(name))) this.markDown(name);
         const launch = stopping();
         if (!launch) return;
         if (launch.claimed_at === null && launch.runner_id !== null && launch.cleanup === null && launch.stop_reason !== 'lifetime_limit') {
             await this.deregister(name);
         }
         this.ctx.storage.transactionSync(() => {
-            const [closed] = sql
+            const stopped = sql.exec(
+                'UPDATE launches SET stopped_at = COALESCE(exited_at, ?), retry_at = NULL WHERE name = ? AND stopped_at IS NULL RETURNING name',
+                stoppedAt,
+                name
+            );
+            if (!stopped.toArray().length) return;
+            const closed = sql
                 .exec<ClosedLaunch>(
-                    `UPDATE launches SET stopped_at = exited_at, retry_at = NULL, stop_reason = CASE
+                    `UPDATE launches SET stop_reason = CASE
                         WHEN stop_reason = 'lifetime_limit' THEN stop_reason
                         WHEN claimed_at IS NULL THEN COALESCE(stop_reason, 'failed_to_start')
-                        ELSE ${claimedOutcome('exited_at')}
+                        ELSE ${claimedOutcome('stopped_at')}
                     END
-                    WHERE name = ? AND stopped_at IS NULL
+                    WHERE name = ?
                     RETURNING repo_id, label, runner_id, launched_at, claimed_at, stop_reason, cleanup`,
                     name
                 )
-                .toArray();
-            if (closed) this.countFailure(closed);
+                .one();
+            this.countFailure(closed);
         });
     }
 
@@ -507,7 +534,7 @@ export class Coordinator extends DurableObject<Env> {
             )
             .one();
         const [owner, repo] = repository.split('/');
-        const deletion = await this.github.deleteRunner({ owner, repo, runnerId: runner_id });
+        const deletion = await this.within(this.github.deleteRunner({ owner, repo, runnerId: runner_id }));
         sql.exec('UPDATE launches SET cleanup = ? WHERE name = ?', deletion === 'deleted' ? 'removed' : 'absent', name);
     }
 
@@ -561,9 +588,15 @@ export class Coordinator extends DurableObject<Env> {
 
     protected async launch({ name, label, repository, lifetimeMs, stopBy }: Admitted) {
         const [owner, repo] = repository.split('/');
-        const { runnerId, encodedJitConfig } = await this.github.jitConfig({ owner, repo, name, labels: [label] });
+        const { runnerId, encodedJitConfig } = await this.within(this.github.jitConfig({ owner, repo, name, labels: [label] })).catch((error) => {
+            this.recordExit(name);
+            throw error;
+        });
         this.ctx.storage.sql.exec('UPDATE launches SET runner_id = ? WHERE name = ?', runnerId, name);
-        await this.env.RUNNER.getByName(name).start(encodedJitConfig, lifetimeMs, stopBy);
+        await this.within(this.env.RUNNER.getByName(name).start(encodedJitConfig, lifetimeMs, stopBy)).catch(async (error) => {
+            if (!(await this.running(name))) this.recordExit(name);
+            throw error;
+        });
     }
 
     protected applyJob(repositoryId: number, job: WorkflowJob) {

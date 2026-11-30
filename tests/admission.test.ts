@@ -373,13 +373,59 @@ test('the lifetime deadline holds when probes and deletes hang or throw, and the
     await send(4, done);
     await overdue('pickup_by', (await launches())[3].name);
     await stub.tick();
-    expect((await launches())[3]).toMatchObject({ runner_id: null, stopped_at: null, stop_reason: 'unclaimed_timeout' });
+    expect((await launches())[3]).toMatchObject({ runner_id: null, stopped_at: null, stop_reason: null });
     await query('UPDATE launches SET pickup_by = 0, stop_by = 1 WHERE name = ?', String((await launches())[3].name));
     await stub.tick();
     expect(await reason(3)).toBe('lifetime_limit');
     await stub.releaseJit();
     await launching;
     expect(await container((await launches())[3].name).starts()).toEqual([]);
+});
+
+test('hung calls time out, and only an observed exit or a failed start counts as down', async () => {
+    const { stub, send, query, launches, container, overdue, until, label, elapse } = await installation('hung');
+    await stub.saveSettings({ concurrent: 2, unclaimed: 2, lifetime: 60, retries: 3 });
+    await stub.limitCalls(300);
+    await stub.holdJit();
+    const waiting = send(1);
+    await until(async () => (await launches()).length === 1);
+    await overdue('pickup_by', (await launches())[0].name);
+    await stub.tick();
+    expect((await launches())[0]).toMatchObject({ runner_id: null, stopped_at: null, stop_reason: null });
+    await waiting;
+    await stub.releaseJit();
+    await stub.tick();
+    expect((await launches())[0]).toMatchObject({ stop_reason: 'failed_to_start' });
+    expect(await query('SELECT misses FROM jobs')).toEqual([{ misses: 0 }]);
+    expect((await label()).failures).toBe(1);
+
+    await stub.issueJit('test-late-rejection');
+    await elapse();
+    await send(2);
+    const [, first, second] = await launches();
+    expect(first).toMatchObject({ exited_at: null, stopped_at: null });
+    await send(1, running(first.runner_id));
+
+    await container(first.name).holdProbe();
+    const stalled = stub.tick();
+    await container(second.name).exit();
+    await stub.exited(String(second.name));
+    await stalled;
+    await until(async () => (await launches())[2].stopped_at !== null);
+    expect((await launches())[1].stopped_at).toBeNull();
+    await container(first.name).releaseProbe();
+
+    await stub.limitCalls(30_000);
+    await stub.idle();
+    await container(first.name).exit();
+    await container(first.name).holdStop();
+    const observing = stub.tick();
+    await until(async () => (await launches())[1].stop_requested_at !== null);
+    expect((await launches())[1]).toMatchObject({ stopped_at: null, stop_reason: 'lost' });
+    expect((await launches())[1].exited_at).not.toBeNull();
+    await container(first.name).releaseStop();
+    await observing;
+    expect((await launches())[1]).toMatchObject({ stop_reason: 'lost', stopped_at: expect.any(Number) });
 });
 
 test('a container exit frees its slot at once and admits the next queued job', async () => {

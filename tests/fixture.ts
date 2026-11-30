@@ -24,6 +24,10 @@ export class TestCoordinator extends Coordinator {
         await this.alarm();
     }
 
+    async limitCalls(ms: number) {
+        this.callTimeoutMs = ms;
+    }
+
     async join() {
         await this.alarm();
     }
@@ -159,7 +163,9 @@ function fakeContainer(ctx: DurableObjectState) {
             if (jitConfig === 'test-start-failure') throw new Error('Sensitive start error fixture');
             container.running = true;
         },
-        setInactivityTimeout: async () => {},
+        setInactivityTimeout: async () => {
+            if (jitConfig === 'test-late-rejection') throw new Error('Inactivity timeout fixture failure');
+        },
         monitor: () => {
             if (jitConfig === 'test-early-exit') {
                 container.running = false;

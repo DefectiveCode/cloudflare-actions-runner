@@ -1,4 +1,4 @@
-import { runnerLabel, runnerProfile, type StopReason } from './cloudflare';
+import { claimedProblemReasons, retryableReasons, runnerLabel, runnerProfile, type StopReason } from './cloudflare';
 import { releaseLimits } from './limits';
 import type { Launch, ProblemReason, Run, Snapshot } from './activity';
 import type { Onboarding } from './onboarding';
@@ -182,20 +182,22 @@ export function mockSnapshot(onboarding: Onboarding): Snapshot {
             const slot = slots.indexOf(Math.min(...slots));
             const job = queue(createdAt, workload);
             let launchedAt = Math.max(createdAt + 3000, slots[slot] + 4000);
-            if (reason === 'failed_to_start' || reason === 'unclaimed_timeout') {
-                const stoppedAt = launchedAt + (reason === 'failed_to_start' ? 90_000 : limits.unclaimed * 60_000);
-                launch(job, launchedAt, { stoppedAt: at(stoppedAt), stopReason: reason });
+            const retried = retryableReasons.find((item) => item === reason);
+            const broken = claimedProblemReasons.find((item) => item === reason);
+            if (retried) {
+                const stoppedAt = launchedAt + (retried === 'failed_to_start' ? 90_000 : limits.unclaimed * 60_000);
+                launch(job, launchedAt, { stoppedAt: at(stoppedAt), stopReason: retried });
                 launchedAt = stoppedAt + 5000;
             }
             const claimedAt = launchedAt + (28 + next(45)) * 1000;
             const roll = next(100);
-            const conclusion = reason === 'lifetime_limit' || reason === 'lost' || roll < 11 ? 'failure' : roll < 15 ? 'cancelled' : 'success';
+            const conclusion = broken || roll < 11 ? 'failure' : roll < 15 ? 'cancelled' : 'success';
             const length = Math.round(workload.seconds * (0.7 + next(70) / 100) * (conclusion === 'success' ? 1 : 0.6));
             const completedAt = reason === 'lifetime_limit' ? launchedAt + limits.lifetime * 60_000 : claimedAt + length * 1000;
             const entry = claim(job, workload, launchedAt, claimedAt, {
                 completedAt,
                 conclusion,
-                reason: reason === 'lifetime_limit' || reason === 'lost' ? reason : 'completed',
+                reason: broken ?? 'completed',
             });
             slots[slot] = Date.parse(entry.stoppedAt!);
         });
