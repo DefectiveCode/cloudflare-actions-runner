@@ -5,7 +5,7 @@ import type { Job } from './proof';
 const snapshotAt = '2026-11-30T12:25:04.000Z';
 const organization = 'acme-labs';
 const profile = '2cpu-linux-x64';
-const limits = { concurrent: 4, unclaimed: 5, lifetime: 60 };
+const limits = { concurrent: 4, unclaimed: 5, lifetime: 60, retries: 3 };
 
 const workloads = [
     { repo: 'api', name: 'Test suite', workflow: 'CI', file: 'ci.yml', command: 'bun test', seconds: 340 },

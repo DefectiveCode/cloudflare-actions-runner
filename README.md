@@ -27,7 +27,9 @@ Run `bun --bun run format` to apply formatting.
 
 ## Worker and dashboard
 
-One TanStack Start Worker in `app/` serves the dashboard and the runner proof. `app/server.ts` handles the GitHub webhook and `/status` before Start. Signed `workflow_run` deliveries and `workflow_job` deliveries labelled `cloudflare=<run_id>/runner=2cpu-linux-x64` are stored once per delivery ID (IDs are kept for at least seven days); the dashboard does not show them yet. The dashboard requires an owner sign-in and displays illustrative mock data; runner limits are saved in your browser and do not configure a runner or change the recorded jobs.
+One TanStack Start Worker in `app/` serves the dashboard and the runner proof. `app/server.ts` handles the GitHub webhook and `/status` before Start. Signed `workflow_run` deliveries and `workflow_job` deliveries labelled `cloudflare=<run_id>/runner=2cpu-linux-x64` are stored once per delivery ID (IDs are kept for at least seven days); the dashboard does not show them yet. The dashboard requires an owner sign-in and displays illustrative mock data; runner limits are saved in the installation.
+
+Queued jobs are admitted up to the concurrent limit, one `RunnerContainer` per launch. Launching needs a GitHub App, which cannot be connected yet, so each admitted launch fails with `GitHub App not connected` and keeps its slot. The concurrent maximum of 8 is the `RunnerContainer` `max_instances` in `wrangler.jsonc`.
 
 ```sh
 bun run dev

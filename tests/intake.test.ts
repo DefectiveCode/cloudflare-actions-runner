@@ -132,8 +132,8 @@ test('backfill inserts missing jobs and only advances waiting ones, and unrelate
 
     const installation = (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName('installation') as unknown as TestCoordinator;
     await installation.backfill([
-        { repositoryId: repository.id, jobs: [job(2), job(3), job(8), job(7, { labels: ['ubuntu-latest'] })] as never },
-        { repositoryId: 99, jobs: [job(4, { run_attempt: 2 })] as never },
+        { repository, jobs: [job(2), job(3), job(8), job(7, { labels: ['ubuntu-latest'] })] as never },
+        { repository: { id: 99, full_name: 'DefectiveCode/other' }, jobs: [job(4, { run_attempt: 2 })] as never },
     ]);
     const rows = (await jobs()).filter((row) => [2, 3, 4, 7, 8].includes(Number(row.job_id)));
     expect(rows.map((row) => [row.repo_id, row.job_id, row.attempt, row.status])).toEqual([

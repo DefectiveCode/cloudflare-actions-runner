@@ -2,6 +2,7 @@ import handler from '@tanstack/react-start/server-entry';
 import { route } from './server/route';
 import type { Env } from './server/runner';
 
+export { RunnerContainer } from './server/container';
 export { Coordinator } from './server/coordinator';
 export { RunnerProof } from './server/runner';
 

@@ -47,7 +47,7 @@ export async function webhook(request: Request, env: Env) {
     if (!(await webhooks.verify(body, signature))) return new Response(null, { status: 401 });
 
     webhooks.on('workflow_run', ({ payload }) => coordinator.recordRun(id, payload.repository.id, payload.workflow_run));
-    webhooks.on('workflow_job', ({ payload }) => coordinator.recordJob(id, payload.repository.id, payload.workflow_job));
+    webhooks.on('workflow_job', ({ payload }) => coordinator.recordJob(id, payload.repository, payload.workflow_job));
     webhooks.on('workflow_job.queued', async ({ payload }) => {
         if (isProofJob(payload)) await env.RUNNER_PROOF.getByName(instanceName).start(String(payload.workflow_job.id));
     });

@@ -1,6 +1,8 @@
 import type { EmitterWebhookEvent } from '@octokit/webhooks';
 import { DurableObject } from 'cloudflare:workers';
 import { timingSafeEqual } from 'node:crypto';
+import { releaseLimits, type Limits } from '../lib/limits';
+import { disconnected, type GitHubClient } from './github';
 import type { Env } from './runner';
 
 export const sessionSeconds = 7 * 24 * 60 * 60;
@@ -10,6 +12,7 @@ const codeLifetimeMs = 24 * 60 * 60 * 1000;
 const attemptWindowMs = 15 * 60 * 1000;
 const attemptLimit = 5;
 const iterations = 100_000;
+const profile = '2cpu-linux-x64';
 const encoder = new TextEncoder();
 const deliveryRetentionMs = 7 * 24 * 60 * 60 * 1000;
 
@@ -21,6 +24,10 @@ type JobPayload = EmitterWebhookEvent<'workflow_job'>['payload']['workflow_job']
 
 type RunPayload = EmitterWebhookEvent<'workflow_run'>['payload']['workflow_run'];
 
+export type Repository = Pick<EmitterWebhookEvent<'workflow_job'>['payload']['repository'], 'id' | 'full_name'>;
+
+type Admitted = { name: string; label: string; repository: string; lifetimeMs: number };
+
 export type WorkflowJob = Pick<
     JobPayload,
     'id' | 'run_id' | 'run_attempt' | 'name' | 'labels' | 'html_url' | 'status' | 'conclusion' | 'created_at' | 'completed_at' | 'runner_id'
@@ -30,11 +37,11 @@ export type WorkflowRun = Pick<RunPayload, 'id' | 'run_attempt' | 'head_branch' 
     display_title?: string;
 };
 
-export type QueuedJobs = { repositoryId: number; jobs: WorkflowJob[] };
+export type QueuedJobs = { repository: Repository; jobs: WorkflowJob[] };
 
 export const installation = (env: Env) => env.COORDINATOR.getByName('installation');
 
-const runnerLabel = (runId: number) => `cloudflare=${runId}/runner=2cpu-linux-x64`;
+const runnerLabel = (runId: number) => `cloudflare=${runId}/runner=${profile}`;
 
 export const hasRunnerLabel = ({ labels, run_id }: { labels: string[]; run_id: number }) => labels.length === 1 && labels[0] === runnerLabel(run_id);
 
@@ -52,6 +59,7 @@ function createSetupCode() {
 
 export class Coordinator extends DurableObject<Env> {
     protected issuedUntil = 0;
+    protected github: GitHubClient = disconnected;
 
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
@@ -70,6 +78,13 @@ export class Coordinator extends DurableObject<Env> {
                 html_url TEXT, status TEXT, conclusion TEXT, queued_at INTEGER, started_at INTEGER, completed_at INTEGER,
                 runner_id INTEGER, launch_failures INTEGER NOT NULL DEFAULT 0, gave_up_at INTEGER,
                 PRIMARY KEY (repo_id, job_id, attempt));
+            CREATE TABLE IF NOT EXISTS repositories (repo_id INTEGER PRIMARY KEY, full_name TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), concurrent INTEGER NOT NULL, unclaimed INTEGER NOT NULL,
+                lifetime INTEGER NOT NULL, retries INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS launches (name TEXT PRIMARY KEY NOT NULL, repo_id INTEGER NOT NULL, label TEXT NOT NULL, runner_id INTEGER,
+                profile TEXT NOT NULL, launched_at INTEGER NOT NULL, pickup_by INTEGER NOT NULL, stop_by INTEGER NOT NULL,
+                claimed_at INTEGER, stop_requested_at INTEGER, stopped_at INTEGER, stop_reason TEXT, cleanup TEXT,
+                UNIQUE (repo_id, runner_id));
         `);
         if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
     }
@@ -78,28 +93,49 @@ export class Coordinator extends DurableObject<Env> {
         return this.env.WEBHOOK_SECRET;
     }
 
-    async recordJob(delivery: string, repositoryId: number, job: WorkflowJob) {
+    async recordJob(delivery: string, repository: Repository, job: WorkflowJob) {
         if (!hasRunnerLabel(job)) return;
-        this.once(delivery, () =>
+        this.once(delivery, () => {
+            this.upsertRepository(repository);
             this.insertJob(
-                repositoryId,
+                repository.id,
                 job,
                 `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
                     completed_at = excluded.completed_at, runner_id = excluded.runner_id
                 WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`
-            )
-        );
+            );
+            if (job.status === 'in_progress') this.claimLaunch(repository.id, job.runner_id);
+        });
+        await this.reconcile();
     }
 
     async recordRun(delivery: string, repositoryId: number, run: WorkflowRun) {
         this.once(delivery, () => this.upsertRun(repositoryId, run));
+        await this.reconcile();
+    }
+
+    async settings(): Promise<Limits> {
+        return this.currentSettings();
+    }
+
+    async saveSettings({ concurrent, unclaimed, lifetime, retries }: Limits) {
+        this.ctx.storage.sql.exec(
+            `INSERT INTO settings (id, concurrent, unclaimed, lifetime, retries) VALUES (1, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET concurrent = excluded.concurrent, unclaimed = excluded.unclaimed, lifetime = excluded.lifetime,
+                retries = excluded.retries`,
+            concurrent,
+            unclaimed,
+            lifetime,
+            retries
+        );
     }
 
     async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {
-        for (const { repositoryId, jobs } of await listQueued()) {
+        for (const { repository, jobs } of await listQueued()) {
             for (const job of jobs.filter(hasRunnerLabel)) {
+                this.upsertRepository(repository);
                 this.insertJob(
-                    repositoryId,
+                    repository.id,
                     job,
                     "DO UPDATE SET status = excluded.status WHERE jobs.status = 'waiting' AND excluded.status = 'queued'"
                 );
@@ -168,6 +204,80 @@ export class Coordinator extends DurableObject<Env> {
 
     async signOut(token: string) {
         this.ctx.storage.sql.exec('DELETE FROM sessions WHERE id = ?', await digest(token));
+    }
+
+    protected async reconcile() {
+        const admitted = this.ctx.storage.transactionSync(() => this.admit());
+        const results = await Promise.allSettled(admitted.map((launch) => this.launch(launch)));
+        for (const [index, result] of results.entries()) {
+            if (result.status === 'rejected') console.error(`Launch ${admitted[index].name} failed`, result.reason);
+        }
+    }
+
+    protected admit() {
+        const sql = this.ctx.storage.sql;
+        const { concurrent, unclaimed, lifetime } = this.currentSettings();
+        let free = concurrent - sql.exec<{ total: number }>('SELECT COUNT(*) AS total FROM launches WHERE stopped_at IS NULL').one().total;
+        const labels = sql
+            .exec<{ repo_id: number; label: string; repository: string; wanted: number }>(
+                `SELECT jobs.repo_id, jobs.label, repositories.full_name AS repository, COUNT(*) - (
+                    SELECT COUNT(*) FROM launches
+                    WHERE launches.repo_id = jobs.repo_id AND launches.label = jobs.label AND claimed_at IS NULL AND stopped_at IS NULL
+                ) AS wanted
+                FROM jobs JOIN repositories ON repositories.repo_id = jobs.repo_id
+                WHERE jobs.status = 'queued' AND jobs.gave_up_at IS NULL
+                GROUP BY jobs.repo_id, jobs.label
+                ORDER BY MIN(jobs.queued_at)`
+            )
+            .toArray();
+        const admitted: Admitted[] = [];
+        const now = Date.now();
+        const lifetimeMs = lifetime * 60_000;
+        for (const { repo_id, label, repository, wanted } of labels) {
+            for (let count = Math.min(wanted, free); count > 0; count--, free--) {
+                const name = `runner-${crypto.randomUUID()}`;
+                sql.exec(
+                    'INSERT INTO launches (name, repo_id, label, profile, launched_at, pickup_by, stop_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                    name,
+                    repo_id,
+                    label,
+                    profile,
+                    now,
+                    now + unclaimed * 60_000,
+                    now + lifetimeMs
+                );
+                admitted.push({ name, label, repository, lifetimeMs });
+            }
+        }
+        return admitted;
+    }
+
+    protected async launch({ name, label, repository, lifetimeMs }: Admitted) {
+        const [owner, repo] = repository.split('/');
+        const { runnerId, encodedJitConfig } = await this.github.jitConfig({ owner, repo, name, labels: [label] });
+        this.ctx.storage.sql.exec('UPDATE launches SET runner_id = ? WHERE name = ?', runnerId, name);
+        await this.env.RUNNER.getByName(name).start(encodedJitConfig, lifetimeMs);
+    }
+
+    protected claimLaunch(repositoryId: number, runnerId: number | null) {
+        this.ctx.storage.sql.exec(
+            'UPDATE launches SET claimed_at = ? WHERE repo_id = ? AND runner_id = ? AND claimed_at IS NULL',
+            Date.now(),
+            repositoryId,
+            runnerId
+        );
+    }
+
+    protected currentSettings(): Limits {
+        return this.ctx.storage.sql.exec<Limits>('SELECT concurrent, unclaimed, lifetime, retries FROM settings').toArray()[0] ?? releaseLimits;
+    }
+
+    protected upsertRepository({ id, full_name }: Repository) {
+        this.ctx.storage.sql.exec(
+            'INSERT INTO repositories (repo_id, full_name) VALUES (?, ?) ON CONFLICT (repo_id) DO UPDATE SET full_name = excluded.full_name',
+            id,
+            full_name
+        );
     }
 
     protected once(delivery: string, write: () => void) {

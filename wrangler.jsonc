@@ -16,15 +16,24 @@
             "instance_type": "standard-3",
             "max_instances": 1,
         },
+        {
+            "class_name": "RunnerContainer",
+            "scheduling_policy": "default",
+            "image": "./container/Dockerfile",
+            "instance_type": "standard-3",
+            "max_instances": 8,
+        },
     ],
     "durable_objects": {
         "bindings": [
             { "name": "RUNNER_PROOF", "class_name": "RunnerProof" },
             { "name": "COORDINATOR", "class_name": "Coordinator" },
+            { "name": "RUNNER", "class_name": "RunnerContainer" },
         ],
     },
     "exports": {
         "RunnerProof": { "type": "durable-object", "storage": "sqlite" },
         "Coordinator": { "type": "durable-object", "storage": "sqlite" },
+        "RunnerContainer": { "type": "durable-object", "storage": "sqlite" },
     },
 }

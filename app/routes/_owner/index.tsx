@@ -13,14 +13,14 @@ import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { Summary } from '~/components/dashboard/summary';
 import { periodRecords, type Snapshot } from '~/lib/activity';
 import { utc } from '~/lib/jobs';
-import { useLimits } from '~/lib/limits';
 import { filterLabel, filterRecords, filterSchema } from '~/lib/search';
+import { limitsQuery } from '~/lib/settings';
 import { snapshotQuery } from '~/lib/snapshot';
 
 export const Route = createFileRoute('/_owner/')({
     validateSearch: filterSchema,
     loader: async ({ context }) => {
-        await context.queryClient.ensureQueryData(snapshotQuery());
+        await Promise.all([context.queryClient.ensureQueryData(snapshotQuery()), context.queryClient.ensureQueryData(limitsQuery())]);
     },
     component: Home,
 });
@@ -35,7 +35,7 @@ function Dashboard({ data }: { data: Snapshot }): ReactNode {
     const filter = Route.useSearch();
     const navigate = Route.useNavigate();
     const label = filterLabel(filter);
-    const limits = useLimits(data.limits);
+    const { data: limits } = useSuspenseQuery(limitsQuery());
     const [period, setPeriod] = useState<'1' | '7' | '30'>('7');
     const days = Number(period);
     const records = useMemo(() => periodRecords(data, days), [data, days]);

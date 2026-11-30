@@ -1,4 +1,6 @@
+import { RunnerContainer } from '../app/server/container';
 import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
+import type { GitHubClient, JitRequest } from '../app/server/github';
 import { route } from '../app/server/route';
 import { RunnerProof, type Env } from '../app/server/runner';
 
@@ -7,6 +9,51 @@ export { Coordinator };
 export class TestCoordinator extends Coordinator {
     async backfill(queued: QueuedJobs[]) {
         await this.backfillQueued(async () => queued);
+    }
+}
+
+export class AdmissionCoordinator extends Coordinator {
+    protected requested: JitRequest[] = [];
+    protected failures = 0;
+
+    protected github: GitHubClient = {
+        jitConfig: async (request) => {
+            this.requested.push(request);
+            if (this.failures > 0) {
+                this.failures--;
+                throw new Error('JIT refused');
+            }
+            const runnerId = this.requested.filter(({ repo }) => repo === request.repo).length;
+            return { runnerId, encodedJitConfig: `jit-${request.name}` };
+        },
+    };
+
+    async failJit(count: number) {
+        this.failures = count;
+    }
+
+    async requests() {
+        return this.requested;
+    }
+}
+
+export class TestContainer extends RunnerContainer {
+    protected started: ContainerStartupOptions[] = [];
+
+    constructor(ctx: DurableObjectState, env: Env) {
+        const container = {
+            running: false,
+            start: (options: ContainerStartupOptions) => {
+                this.started.push(options);
+            },
+            setInactivityTimeout: async () => {},
+        };
+        Object.defineProperty(ctx, 'container', { value: container });
+        super(ctx, env);
+    }
+
+    async starts() {
+        return this.started;
     }
 }
 

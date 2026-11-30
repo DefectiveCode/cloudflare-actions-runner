@@ -1,4 +1,5 @@
 import { secondsBetween } from './jobs';
+import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
 import type { Job } from './proof';
 
@@ -46,7 +47,7 @@ export type Snapshot = Readonly<{
     snapshotAt: string;
     installation: Installation;
     health: Health;
-    limits: Readonly<{ concurrent: number; unclaimed: number; lifetime: number }>;
+    limits: Readonly<Limits>;
     onboarding: Onboarding;
     liveRunners: readonly Readonly<{ launchId: string; state: RunnerState }>[];
     launches: readonly Launch[];

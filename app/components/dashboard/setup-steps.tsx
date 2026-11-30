@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CopyButton } from '~/components/app/copy-button';
 import { Help } from '~/components/dashboard/job-field';
@@ -7,8 +8,8 @@ import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { costHelp, listRate, money } from '~/lib/activity';
 import { duration } from '~/lib/jobs';
-import { releaseLimits, useLimits } from '~/lib/limits';
 import { mockTestRun } from '~/lib/mock';
+import { limitsQuery } from '~/lib/settings';
 import { cn } from '~/lib/utils';
 import type { Installation } from '~/lib/activity';
 import type { Onboarding } from '~/lib/onboarding';
@@ -147,7 +148,7 @@ export function RepositoriesStep({
 }
 
 export function LimitsStep({ onSaved }: { onSaved: () => void }): ReactNode {
-    const limits = useLimits(releaseLimits);
+    const { data: limits } = useSuspenseQuery(limitsQuery());
     return (
         <>
             <p className="text-sm">These cap what can run, and for how long, on your Cloudflare bill. You can change them later.</p>
