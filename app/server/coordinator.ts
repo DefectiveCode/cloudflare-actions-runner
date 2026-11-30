@@ -282,13 +282,14 @@ export class Coordinator extends DurableObject<Env> {
         return this.ctx.storage.sql.exec('SELECT 1 FROM sessions WHERE id = ? AND expires_at > ?', id, Date.now()).toArray().length > 0;
     }
 
-    protected changed() {
-        for (const socket of this.ctx.getWebSockets()) {
+    protected changed(sockets = this.ctx.getWebSockets()) {
+        for (const socket of sockets) {
             if (socket.readyState === WebSocket.OPEN) socket.send('changed');
         }
     }
 
     protected closeSockets(sockets: WebSocket[]) {
+        this.changed(sockets);
         for (const socket of sockets) socket.close(1008, 'Signed out');
     }
 

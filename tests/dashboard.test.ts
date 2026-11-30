@@ -208,11 +208,12 @@ test('the live socket needs a session and the same origin, hears job writes and 
     expect(leaving.messages).toEqual(['changed']);
 
     expect((await call('signOut', 'POST', session(token), undefined, base)).status).toBe(200);
+    await leaving.next();
     while (leaving.socket.readyState === WebSocket.OPEN) await Bun.sleep(5);
     await owner.recordJob('after-sign-out', repository, { ...workflowJob, id: 25 } as never);
     await staying.next();
     expect(staying.messages).toEqual(['changed', 'changed']);
-    expect(leaving.messages).toEqual(['changed']);
+    expect(leaving.messages).toEqual(['changed', 'changed']);
     staying.socket.close();
     await fresh.dispose();
 });
