@@ -22,10 +22,10 @@ export class RunnerProof extends DurableObject<Env> {
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
         const container = ctx.container;
-        if (container?.running) {
-            ctx.waitUntil(this.observeExit(container));
-            void ctx.blockConcurrencyWhile(() => container.setInactivityTimeout(lifetimeMs));
-        }
+        if (!container?.running) return;
+
+        ctx.waitUntil(this.observeExit(container));
+        void ctx.blockConcurrencyWhile(() => container.setInactivityTimeout(lifetimeMs));
     }
 
     async start(jobId: string) {
@@ -58,13 +58,10 @@ export class RunnerProof extends DurableObject<Env> {
     }
 
     protected async observeExit(container: Container) {
-        let outcome: string;
-        try {
-            await container.monitor();
-            outcome = 'exit-observed';
-        } catch {
-            outcome = 'monitor-error';
-        }
+        const outcome = await container.monitor().then(
+            () => 'exit-observed',
+            () => 'monitor-error'
+        );
         const kv = this.ctx.storage.kv;
         const lifecycle = kv.get<string>('lifecycle');
         if (lifecycle !== 'alarm-stopping' && lifecycle !== 'alarm-destroyed') kv.put('lifecycle', outcome);
@@ -101,42 +98,53 @@ async function signedByGitHub(body: ArrayBuffer, signature: string | null, secre
     return crypto.subtle.verify('HMAC', key, Uint8Array.fromHex(signature.slice(7)), body);
 }
 
+async function status(request: Request, env: Env) {
+    const expected = encoder.encode(`Bearer ${env.STATUS_TOKEN}`);
+    const actual = encoder.encode(request.headers.get('Authorization') ?? '');
+    if (!env.STATUS_TOKEN || actual.length !== expected.length || !crypto.subtle.timingSafeEqual(actual, expected))
+        return new Response(null, { status: 401 });
+
+    return Response.json(await env.RUNNER_PROOF.getByName(instanceName).status(), { headers: { 'Cache-Control': 'no-store' } });
+}
+
+function isProofJob(event: components['schemas']['webhook-workflow-job-queued']) {
+    const job = event?.workflow_job;
+
+    return (
+        event?.action === 'queued' &&
+        event.repository?.full_name === 'DefectiveCode/cloudflare-actions-runner' &&
+        event.repository.private === true &&
+        job?.status === 'queued' &&
+        job.head_branch === 'feat/runner-live-proof' &&
+        job.name === 'Cloudflare runner proof' &&
+        Number.isSafeInteger(job.id) &&
+        Number.isSafeInteger(job.run_id) &&
+        Array.isArray(job.labels) &&
+        job.labels.length === 1 &&
+        job.labels[0] === `cloudflare=${job.run_id}/runner=2cpu-linux-x64`
+    );
+}
+
+async function webhook(request: Request, env: Env) {
+    const body = await request.arrayBuffer();
+    if (!(await signedByGitHub(body, request.headers.get('X-Hub-Signature-256'), env.WEBHOOK_SECRET))) return new Response(null, { status: 401 });
+
+    const delivered = new Response(null, { status: 204 });
+    if (request.headers.get('X-GitHub-Event') !== 'workflow_job') return delivered;
+
+    const event: components['schemas']['webhook-workflow-job-queued'] = JSON.parse(new TextDecoder().decode(body));
+    if (!isProofJob(event)) return delivered;
+
+    await env.RUNNER_PROOF.getByName(instanceName).start(String(event.workflow_job.id));
+    return delivered;
+}
+
 export default {
     async fetch(request: Request, env: Env) {
         const { pathname } = new URL(request.url);
-        if (pathname === '/status' && request.method === 'GET') {
-            const expected = encoder.encode(`Bearer ${env.STATUS_TOKEN}`);
-            const actual = encoder.encode(request.headers.get('Authorization') ?? '');
-            if (!env.STATUS_TOKEN || actual.length !== expected.length || !crypto.subtle.timingSafeEqual(actual, expected)) {
-                return new Response(null, { status: 401 });
-            }
-            const status = await env.RUNNER_PROOF.getByName(instanceName).status();
-            return Response.json(status, { headers: { 'Cache-Control': 'no-store' } });
-        }
-        if (pathname !== '/github/webhook' || request.method !== 'POST') return new Response(null, { status: 404 });
+        if (pathname === '/status' && request.method === 'GET') return status(request, env);
+        if (pathname === '/github/webhook' && request.method === 'POST') return webhook(request, env);
 
-        const body = await request.arrayBuffer();
-        if (!(await signedByGitHub(body, request.headers.get('X-Hub-Signature-256'), env.WEBHOOK_SECRET))) return new Response(null, { status: 401 });
-
-        if (request.headers.get('X-GitHub-Event') === 'workflow_job') {
-            const event: components['schemas']['webhook-workflow-job-queued'] = JSON.parse(new TextDecoder().decode(body));
-            const job = event?.workflow_job;
-            if (
-                event?.action === 'queued' &&
-                event.repository?.full_name === 'DefectiveCode/cloudflare-actions-runner' &&
-                event.repository.private === true &&
-                job?.status === 'queued' &&
-                job.head_branch === 'feat/runner-live-proof' &&
-                job.name === 'Cloudflare runner proof' &&
-                Number.isSafeInteger(job.id) &&
-                Number.isSafeInteger(job.run_id) &&
-                Array.isArray(job.labels) &&
-                job.labels.length === 1 &&
-                job.labels[0] === `cloudflare=${job.run_id}/runner=2cpu-linux-x64`
-            ) {
-                await env.RUNNER_PROOF.getByName(instanceName).start(String(job.id));
-            }
-        }
-        return new Response(null, { status: 204 });
+        return new Response(null, { status: 404 });
     },
 } satisfies ExportedHandler<Env>;
