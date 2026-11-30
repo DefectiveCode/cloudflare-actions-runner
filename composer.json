@@ -1,0 +1,43 @@
+{
+  "name": "defectivecode/skeleton",
+  "description": "A Laravel-first package template for Defective Code projects.",
+  "type": "library",
+  "license": "MIT",
+  "autoload": {
+    "psr-4": {
+      "DefectiveCode\\Skeleton\\": "src"
+    }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "DefectiveCode\\Skeleton\\Tests\\": "tests"
+    }
+  },
+  "authors": [
+    {
+      "name": "Corey McCormick",
+      "email": "corey@defectivecode.com"
+    }
+  ],
+  "require": {
+    "php": ">=8.5"
+  },
+  "require-dev": {
+    "orchestra/testbench": "^11.3",
+    "nunomaduro/collision": "^8.9.6",
+    "phpunit/phpunit": "^13.4.8",
+    "laravel/pint": "^1.32.3",
+    "phpstan/phpstan": "^2.3.7"
+  },
+  "suggest": {
+    "illuminate/support": "Allows for use within Laravel."
+  },
+  "scripts": {
+    "post-autoload-dump": [
+      "@php vendor/bin/testbench package:discover --ansi"
+    ],
+    "test": "vendor/bin/phpunit",
+    "lint": "vendor/bin/pint",
+    "analyse": "vendor/bin/phpstan analyse"
+  }
+}
