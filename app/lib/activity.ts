@@ -71,26 +71,24 @@ export type Snapshot = Readonly<{
 
 export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped';
 
-export function queueStates({ jobs, launches, liveRunners, stalled }: Snapshot) {
+export function queuedRows({ jobs, launches, liveRunners, stalled }: Snapshot) {
     const key = (repository: string, label: string) => `${repository} ${label}`;
     const repositories = new Map(launches.map((launch) => [launch.id, launch.repository]));
+    const live = new Set(liveRunners.map(({ launchId }) => launchId));
+    const held = new Set(launches.filter(({ id }) => live.has(id)).map(({ jobId }) => jobId));
     const unassigned = countBy(
         liveRunners.filter(({ state }) => state === 'starting' || state === 'waiting'),
         ({ launchId, label }) => key(repositories.get(launchId)!, label)
     );
-    return new Map(
-        jobs
-            .filter((job) => job.status === 'queued')
-            .map((job): [number, QueueState] => {
-                if (stalled.some((entry) => entry.jobId === job.id)) return [job.id, 'dropped'];
-                if (stalled.some((entry) => entry.jobId === null && entry.repository === job.repository && entry.label === job.label))
-                    return [job.id, 'paused'];
-                const own = key(job.repository, job.label);
-                if (!unassigned[own]) return [job.id, 'waiting'];
-                unassigned[own]--;
-                return [job.id, 'starting'];
-            })
-    );
+    const state = (job: Job): QueueState => {
+        if (stalled.some((entry) => entry.jobId === job.id)) return 'dropped';
+        if (stalled.some((entry) => entry.jobId === null && entry.repository === job.repository && entry.label === job.label)) return 'paused';
+        const own = key(job.repository, job.label);
+        if (!unassigned[own]) return 'waiting';
+        unassigned[own]--;
+        return 'starting';
+    };
+    return jobs.filter((job) => job.status === 'queued' && !held.has(job.id)).map((job) => ({ job, state: state(job) }));
 }
 
 export const runKey = ({ repository, runId, attempt }: Pick<Job, 'repository' | 'runId' | 'attempt'>) => `${repository}/${runId}/${attempt}`;

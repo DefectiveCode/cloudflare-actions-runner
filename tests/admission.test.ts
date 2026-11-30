@@ -93,6 +93,22 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
     expect((await launches()).filter((row) => row.stopped_at === null)).toHaveLength(2);
 });
 
+test('a queued job that is later skipped completes, stops driving launches and leaves the dashboard', async () => {
+    const { stub, send, query, launches, stop } = await installation('skipped');
+    await send(1);
+    const [first] = await launches();
+    expect((await stub.snapshot(7)).jobs).toHaveLength(1);
+
+    const skipped = { ...done, conclusion: 'skipped' };
+    await send(1, skipped);
+    await stop(first.name);
+    await send(1, skipped);
+    expect(await query('SELECT status, conclusion FROM jobs')).toEqual([{ status: 'completed', conclusion: 'skipped' }]);
+    expect(await launches()).toHaveLength(1);
+    expect((await stub.snapshot(7)).jobs).toEqual([]);
+    expect((await stub.search('')).jobs).toEqual([]);
+});
+
 test('assigned runners stop covering the queue, per repository', async () => {
     const { stub, send, launches } = await installation('repositories');
     await stub.saveSettings({ concurrent: 8, unclaimed: 5, lifetime: 60, retries: 3 });

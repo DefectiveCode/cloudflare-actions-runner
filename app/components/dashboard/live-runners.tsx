@@ -9,7 +9,7 @@ import { Progress } from '~/components/ui/progress';
 import { duration, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
-import { queueStates, runKey, type QueueState, type RunnerState, type Snapshot } from '~/lib/activity';
+import { queuedRows, runKey, type QueueState, type RunnerState, type Snapshot } from '~/lib/activity';
 
 const runnerCopy: Record<RunnerState, { label: string; tone: string }> = {
     starting: { label: 'Starting', tone: 'bg-secondary text-secondary-foreground' },
@@ -40,8 +40,7 @@ export function LiveRunners({ snapshot }: { snapshot: Snapshot }): ReactNode {
         const launch = launches.find((item) => item.id === launchId)!;
         return { launch, state, job: jobs.find((item) => item.id === launch.jobId) };
     });
-    const queued = jobs.filter((job) => job.status === 'queued' && !live.some((runner) => runner.launch.jobId === job.id));
-    const states = queueStates(snapshot);
+    const queued = queuedRows(snapshot);
     return (
         <Card role="region" aria-labelledby="live-title" className="min-w-0 gap-3 py-4 sm:py-5">
             <CardHeader className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 sm:px-5">
@@ -107,8 +106,8 @@ export function LiveRunners({ snapshot }: { snapshot: Snapshot }): ReactNode {
                     })}
                 </ul>
                 <ul aria-label="Queued jobs" className="mt-3 space-y-2">
-                    {queued.map((job) => {
-                        const { label, help } = queueCopy[states.get(job.id)!];
+                    {queued.map(({ job, state }) => {
+                        const { label, help } = queueCopy[state];
                         return (
                             <li
                                 key={job.id}

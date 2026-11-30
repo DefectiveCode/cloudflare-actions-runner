@@ -33,7 +33,9 @@ const jobSource = `jobs
     LEFT JOIN runs ON runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.attempt = jobs.attempt
     LEFT JOIN launches ON ${assigned}`;
 
-const searchable = "(launches.name IS NOT NULL OR jobs.status = 'completed')";
+const notSkipped = "jobs.conclusion IS NOT 'skipped'";
+
+const searchable = `(launches.name IS NOT NULL OR jobs.status = 'completed') AND ${notSkipped}`;
 
 const newestFirst = 'jobs.queued_at DESC, jobs.job_id DESC, jobs.attempt DESC';
 
@@ -50,7 +52,7 @@ function records(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
                 COALESCE(runs.workflow_path, '') AS workflowPath, COALESCE(runs.event, '') AS event, COALESCE(runs.actor, '') AS actor,
                 COALESCE(runs.title, '') AS displayTitle, NULL AS runnerGroup, runs.pr_number AS prNumber, COALESCE(runs.title, '') AS prTitle
             FROM ${jobSource}
-            WHERE ${where}
+            WHERE (${where}) AND ${notSkipped}
             ORDER BY jobs.queued_at, jobs.job_id, jobs.attempt`,
             runnerProfile,
             ...values

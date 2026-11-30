@@ -161,7 +161,6 @@ export class Coordinator extends DurableObject<Env> {
             CREATE TABLE IF NOT EXISTS app (id INTEGER PRIMARY KEY CHECK (id = 1), app_id INTEGER NOT NULL, slug TEXT NOT NULL, owner TEXT NOT NULL,
                 client_id TEXT NOT NULL, private_key TEXT NOT NULL, webhook_secret TEXT NOT NULL, installation_id INTEGER);
             CREATE TABLE IF NOT EXISTS github_states (hash BLOB PRIMARY KEY, session_id BLOB NOT NULL, purpose TEXT NOT NULL, expires_at INTEGER NOT NULL);
-            DELETE FROM jobs WHERE conclusion = 'skipped';
         `);
         this.github = this.storedClient();
         if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
@@ -254,7 +253,7 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async recordJob(delivery: string, repository: Repository, job: WorkflowJob) {
-        if (!hasRunnerLabel(job) || job.conclusion === 'skipped') return;
+        if (!hasRunnerLabel(job)) return;
         const recorded = this.once(delivery, () => {
             this.upsertRepository(repository);
             this.applyJob(repository.id, job);

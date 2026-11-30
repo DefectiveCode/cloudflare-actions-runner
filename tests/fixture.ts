@@ -10,10 +10,6 @@ export { Coordinator };
 export class TestCoordinator extends Coordinator {
     protected passes = 0;
 
-    async recreate() {
-        this.ctx.abort();
-    }
-
     async backfill(queued: QueuedJobs[]) {
         await this.backfillQueued(async () => queued);
         await this.reconcile();

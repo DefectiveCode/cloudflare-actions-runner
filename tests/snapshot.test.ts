@@ -7,7 +7,7 @@ import {
     cost,
     isProblem,
     periodRecords,
-    queueStates,
+    queuedRows,
     result,
     runKey,
     summarize,
@@ -31,6 +31,7 @@ afterAll(() => runtime.dispose());
 const midnight = new Date().setUTCHours(0, 0, 0, 0);
 const at = (daysAgo: number, seconds = 0) => midnight - daysAgo * 86_400_000 + seconds * 1000;
 const iso = (time: number) => new Date(time).toISOString();
+const queued = (data: Snapshot) => queuedRows(data).map(({ job, state }) => [job.id, state]);
 
 type JobSeed = { run?: number; attempt?: number; runner?: number; queued: number; completed?: number; conclusion?: string; name?: string };
 type LaunchSeed = { runner?: number; launched: number; claimed?: boolean; stopped?: number; reason?: string };
@@ -106,6 +107,7 @@ test('card totals equal the chart sums and history rows for each period', async 
     await seed(10, at(7, 86_340), 'success', 'completed', at(6, 60));
     await launch('unused', { launched: at(2), stopped: at(2, 300), reason: 'unclaimed_timeout' });
     await job(7, { queued: at(2), completed: at(2, 60), conclusion: 'cancelled' });
+    await job(8, { queued: at(2), completed: at(2, 60), conclusion: 'skipped' });
     await job(9, { queued: at(20), completed: at(20, 60), conclusion: 'cancelled' });
 
     const later = Date.now() + 3_600_000;
@@ -196,7 +198,7 @@ test('stop reasons are classified at read time, stalled work is listed and cost 
         { repository: repository.full_name, label: runnerLabel(5), jobId: 5 },
         { repository: repository.full_name, label: runnerLabel(6), jobId: null },
     ]);
-    expect([...queueStates(data)]).toEqual([
+    expect(queued(data)).toEqual([
         [5, 'dropped'],
         [6, 'paused'],
     ]);
@@ -226,11 +228,18 @@ test('the oldest queued jobs of a label read as starting, one per unassigned liv
     await launch('stopped', { launched: Date.now(), stopped: Date.now() });
     await query('UPDATE launches SET label = ?', runnerLabel(1));
 
-    expect([...queueStates(await snapshot(7))]).toEqual([
+    expect(queued(await snapshot(7))).toEqual([
         [5, 'waiting'],
         [1, 'starting'],
         [2, 'starting'],
         [3, 'waiting'],
+        [4, 'waiting'],
+    ]);
+    await query('UPDATE jobs SET runner_id = 21 WHERE job_id = 1');
+    expect(queued(await snapshot(7))).toEqual([
+        [5, 'waiting'],
+        [2, 'starting'],
+        [3, 'starting'],
         [4, 'waiting'],
     ]);
 });
@@ -281,6 +290,7 @@ test('search finds a pull request number, branch, commit prefix and literal wild
     await run(1, 'feat/rate-limit', { attempt: 2, pr: 150 });
     await job(33, { run: 1, attempt: 2, queued: at(3), completed: at(3, 60), conclusion: 'cancelled' });
     await job(34, { run: 99, queued: at(3), completed: at(3, 60), conclusion: 'cancelled' });
+    await job(35, { run: 1, queued: at(0), completed: at(0, 60), conclusion: 'skipped' });
 
     const ids = async (term: string) => (await search(term)).jobs.map(({ job: found }) => found.id);
     const byNumber = await search('#142');
