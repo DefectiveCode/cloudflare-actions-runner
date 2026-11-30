@@ -1,6 +1,6 @@
 import { secondsBetween } from './jobs';
 import type { Onboarding } from './onboarding';
-import type { Job } from '../../proof';
+import type { Job } from './proof';
 
 export const problemReasons = {
     failed_to_start: {

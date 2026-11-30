@@ -5,9 +5,10 @@ on:
     branches: [feat/runner-live-proof]
     paths:
       - .github/workflows/runner-proof.yml
-      - src/**
+      - app/server.ts
+      - app/server/**
       - container/**
-      - wrangler.json
+      - wrangler.jsonc
   workflow_dispatch:
 
 permissions:

@@ -1,4 +1,4 @@
-import type { Job } from '../../proof';
+import type { Job } from './proof';
 
 export const shortDate = (value: string) => new Date(value).toUTCString().slice(5, 11);
 export const clock = (value: string) => value.slice(11, 16);

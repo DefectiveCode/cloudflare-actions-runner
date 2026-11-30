@@ -7,7 +7,7 @@ import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
 import { cost, costHelp, isProblem, money, problemReasons, totalCost, type ProblemLaunch, type ProblemReason, type Records } from '~/lib/activity';
 import { clock, duration, secondsBetween, shortDate, utc } from '~/lib/jobs';
-import type { Job } from '../../../proof';
+import type { Job } from '~/lib/proof';
 
 function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job: Job; snapshotAt: string }): ReactNode {
     const reason = problemReasons[launch.stopReason];

@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
 import { claimedLaunches, cost, costHelp, money, result, results, type Launch, type Records, type Snapshot } from '~/lib/activity';
 import { clock, duration, quantity, runtime, shortDate } from '~/lib/jobs';
-import type { Job } from '../../../proof';
+import type { Job } from '~/lib/proof';
 
 type Row = { job: Job; launch: Launch };
 

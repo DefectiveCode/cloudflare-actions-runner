@@ -1,6 +1,6 @@
 import type { Launch, ProblemReason, Run, Snapshot } from './activity';
 import type { Onboarding } from './onboarding';
-import type { Job } from '../../proof';
+import type { Job } from './proof';
 
 const snapshotAt = '2026-11-30T12:25:04.000Z';
 const organization = 'acme-labs';

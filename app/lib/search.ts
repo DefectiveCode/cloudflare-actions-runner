@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { claimedLaunches, result, type Launch, type PullRequest, type Records, type Result, type Snapshot } from './activity';
-import type { Job } from '../../proof';
+import type { Job } from './proof';
 
 export const filterSchema = z.object({ repo: z.string().optional(), branch: z.string().optional(), pr: z.number().optional() });
 

@@ -1,8 +1,7 @@
 import { afterEach, beforeAll, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
-import config from '../wrangler.json';
-import type { RunnerProof } from '../src';
+import type { RunnerProof } from '../app/server/runner';
 
 const bindings = { WEBHOOK_SECRET: 'test-webhook', STATUS_TOKEN: 'test-status', EXPECTED_JOB_ID: '24', JIT_CONFIG: 'test-jit' };
 const job = {
@@ -15,6 +14,7 @@ const job = {
 };
 const queued = { action: 'queued', repository: { full_name: 'DefectiveCode/cloudflare-actions-runner', private: true }, workflow_job: job };
 const unclaimed = { stagedJobId: '24', jobId: null, startedAt: null, state: 'stopped', lifecycle: null };
+const config = Bun.JSONC.parse(await Bun.file('wrangler.jsonc').text()) as { compatibility_date: string; compatibility_flags: string[] };
 let script: string;
 let runtime: Miniflare | undefined;
 let origin: URL;
@@ -35,6 +35,7 @@ async function setup(overrides: Partial<typeof bindings> = {}) {
         script,
         cf: false,
         compatibilityDate: config.compatibility_date,
+        compatibilityFlags: config.compatibility_flags,
         bindings: { ...bindings, ...overrides },
         durableObjects: { RUNNER_PROOF: durableObject, TEST_RUNNER: durableObject },
     });
