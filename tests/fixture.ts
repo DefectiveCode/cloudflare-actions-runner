@@ -1,0 +1,46 @@
+import worker, { RunnerProof } from '../src';
+
+type Env = ConstructorParameters<typeof RunnerProof>[1];
+
+export class TestRunner extends RunnerProof {
+    protected starts: ContainerStartupOptions[] = [];
+
+    constructor(ctx: DurableObjectState, env: Env) {
+        const container = {
+            running: false,
+            start: (options: ContainerStartupOptions) => {
+                this.starts.push(options);
+                if (!ctx.storage.kv.get('launch')) throw new Error('Started before recording the launch');
+                if (env.JIT_CONFIG === 'test-start-failure') throw new Error('Simulated startup failure');
+                container.running = true;
+            },
+            setInactivityTimeout: async () => {},
+            inspect: async () => (container.running ? { image: 'test-image', labels: { internal: 'test-only' } } : null),
+            destroy: async () => {
+                container.running = false;
+            },
+        };
+        Object.defineProperty(ctx, 'container', { value: container });
+        super(ctx, env);
+    }
+
+    async evidence() {
+        return { starts: this.starts, deadline: await this.ctx.storage.getAlarm() };
+    }
+
+    async expire() {
+        await this.alarm();
+    }
+}
+
+export default {
+    async fetch(request: Request, env: Env & { TEST_RUNNER: DurableObjectNamespace<TestRunner> }) {
+        const path = new URL(request.url).pathname;
+        if (path === '/test/evidence') return Response.json(await env.TEST_RUNNER.getByName('proof').evidence());
+        if (path === '/test/expire') {
+            await env.TEST_RUNNER.getByName('proof').expire();
+            return new Response(null, { status: 204 });
+        }
+        return worker.fetch(request, env);
+    },
+};
