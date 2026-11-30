@@ -137,9 +137,9 @@ function drawSummary() {
             return `<div class="bucket" title="${bucket.label}: ${bucket.value} jobs"><div class="bar-track"><div class="bar" style="height:${(100 * bucket.value) / (4 * step)}%">${count <= 8 ? `<span>${bucket.value}</span>` : ''}</div></div><span class="x-label">${showLabel ? label : ''}</span></div>`;
         })
         .join('');
-    const description = buckets.map((bucket) => `${bucket.label}: ${bucket.value}`).join('; ');
     el('chart').innerHTML =
-        `<div class="plot" role="img" aria-label="Completed jobs by ${daily ? 'day' : 'hour'}, UTC. ${description}"><div class="y-labels">${axis}</div><div class="bars" style="--buckets:${count}">${bars}</div></div>`;
+        `<div class="plot" role="img" aria-label="${records.length} completed jobs by ${daily ? 'day' : 'hour'}, UTC"><div class="y-labels">${axis}</div><div class="bars" style="--buckets:${count}">${bars}</div></div>`;
+    el('chart-values').innerHTML = buckets.map(({ label, value }) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
     el('chart-range').textContent = daily
         ? `${monthDay(start)} – ${monthDay(clock)} ${date(clock, { year: 'numeric' })}`
         : `${monthDay(clock)} ${date(clock, { year: 'numeric' })}`;
@@ -154,7 +154,7 @@ function drawFleet() {
         ? live
               .map(
                   (job) =>
-                      `<button class="live-job" type="button" data-job="${job.id}" aria-label="Inspect ${job.task.name}, ${statusOf(job)}"><span class="job-info"><strong>${job.task.name}</strong><small>${job.task.repo} <b>·</b> #${job.id}</small></span><span class="job-state">${badge(job)}<small>${job.started === undefined ? `${duration(clock - job.queued)} wait` : duration(startedDuration(job))}</small></span></button>`
+                      `<button class="live-job" type="button" data-job="${job.id}"><span class="job-info"><strong>${job.task.name}</strong><small>${job.task.repo} <b>·</b> #${job.id}</small></span><span class="job-state">${badge(job)}<small>${job.started === undefined ? `${duration(clock - job.queued)} wait` : duration(startedDuration(job))}</small></span></button>`
               )
               .join('')
         : '<p class="empty-fleet">All sample jobs have finished.</p>';
@@ -226,10 +226,9 @@ el('simulate').addEventListener('click', () => {
     job.finished = clock;
     job.result = job.runtime > job.limit! * 60 ? 'Timed out' : 'Succeeded';
     startAvailable();
-    page = 0;
-    el<HTMLSelectElement>('result-filter').value = 'all';
     draw();
     if (running().length) el('sim-hint').textContent = `${job.task.name} ${job.result.toLowerCase()}.`;
+    else el('fleet-title').focus();
     el('announcement').textContent = `${job.task.name} ${job.result.toLowerCase()}. ${running().length} running, ${queued().length} queued.`;
 });
 el('edit-limits').addEventListener('click', () => {
@@ -258,6 +257,7 @@ for (const [id, delta] of [
     el(id).addEventListener('click', () => {
         page += delta;
         drawHistory();
+        if (el<HTMLButtonElement>(id).disabled) el(id === 'next' ? 'previous' : 'next').focus();
         el('announcement').textContent = el('history-count').textContent;
     });
 }

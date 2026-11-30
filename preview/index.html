@@ -7,7 +7,7 @@
         <title>Runner overview · Runner Console</title>
         <link rel="icon" href="data:," />
         <link rel="stylesheet" href="./styles.css" />
-        <script type="module" src="./dashboard.js"></script>
+        <script type="module" src="./dashboard.ts"></script>
     </head>
     <body>
         <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="symbols">
@@ -93,12 +93,16 @@
                     </header>
                     <div id="chart"></div>
                     <div class="chart-caption"><span id="chart-range"></span><span id="chart-grain"></span></div>
+                    <details class="chart-data">
+                        <summary>View chart values</summary>
+                        <dl id="chart-values" aria-label="Completed jobs per interval, UTC"></dl>
+                    </details>
                 </section>
                 <section class="panel fleet" aria-labelledby="fleet-title">
                     <header class="panel-heading">
                         <div>
                             <div class="eyebrow">Capacity</div>
-                            <h2 id="fleet-title">Runner activity</h2>
+                            <h2 id="fleet-title" tabindex="-1">Runner activity</h2>
                         </div>
                         <span class="capacity" id="capacity"></span>
                     </header>

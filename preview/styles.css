@@ -434,6 +434,33 @@ h2 {
     display: flex;
     flex-direction: column;
 }
+.chart-data {
+    border-top: 1px solid #30363d;
+    padding-inline: 22px;
+}
+.chart-data summary {
+    width: fit-content;
+    padding-block: 8px;
+    cursor: pointer;
+    color: #e7edf2;
+    font-size: 12px;
+}
+.chart-data dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    gap: 4px 16px;
+    padding-bottom: 14px;
+    font: 12px/1.6 var(--mono);
+}
+.chart-data dl > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    border-bottom: 1px solid #353c45;
+}
+.chart-data dt {
+    color: #c1c9d1;
+}
 .capacity {
     padding: 4px 7px;
     border: 1px solid var(--border);
@@ -894,5 +921,17 @@ input {
     .page-footer {
         flex-wrap: wrap;
         gap: 6px;
+    }
+}
+@media (any-pointer: coarse) {
+    :root button,
+    :root input,
+    :root select,
+    .chart-data summary {
+        min-height: 44px;
+        min-width: 44px;
+    }
+    .chart-data summary {
+        padding-block: 14px;
     }
 }
