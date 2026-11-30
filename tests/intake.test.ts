@@ -120,9 +120,10 @@ test('runs keep their title and pull request number, and fork runs have none', a
     expect(await runs()).toEqual([row, { ...rerun, title: row.title, pr_number: 2 }, fork]);
 });
 
-test('backfill only inserts missing queued jobs, and unrelated jobs are neither stored nor journaled', async () => {
+test('backfill inserts missing jobs and only advances waiting ones, and unrelated jobs are neither stored nor journaled', async () => {
     await deliver('workflow_job', 'done', { action: 'completed', workflow_job: job(2, finished) });
     await deliver('workflow_job', 'held', { action: 'waiting', workflow_job: job(3, { status: 'waiting' }) });
+    await deliver('workflow_job', 'busy', { action: 'in_progress', workflow_job: job(8, running) });
     const before = await journal();
     for (const [index, labels] of [['ubuntu-latest'], ['cloudflare=41/runner=2cpu-linux-x64'], ['self-hosted', ...workflowJob.labels]].entries()) {
         expect(await deliver('workflow_job', `other-${index}`, { action: 'queued', workflow_job: job(7, { labels }) })).toBe(204);
@@ -131,13 +132,14 @@ test('backfill only inserts missing queued jobs, and unrelated jobs are neither 
 
     const installation = (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName('installation') as unknown as TestCoordinator;
     await installation.backfill([
-        { repositoryId: repository.id, jobs: [job(2), job(3), job(7, { labels: ['ubuntu-latest'] })] as never },
+        { repositoryId: repository.id, jobs: [job(2), job(3), job(8), job(7, { labels: ['ubuntu-latest'] })] as never },
         { repositoryId: 99, jobs: [job(4, { run_attempt: 2 })] as never },
     ]);
-    const rows = (await jobs()).filter((row) => [2, 3, 4, 7].includes(Number(row.job_id)));
+    const rows = (await jobs()).filter((row) => [2, 3, 4, 7, 8].includes(Number(row.job_id)));
     expect(rows.map((row) => [row.repo_id, row.job_id, row.attempt, row.status])).toEqual([
         [repository.id, 2, 1, 'completed'],
-        [repository.id, 3, 1, 'waiting'],
+        [repository.id, 3, 1, 'queued'],
         [99, 4, 2, 'queued'],
+        [repository.id, 8, 1, 'in_progress'],
     ]);
 });

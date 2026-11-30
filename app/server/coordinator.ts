@@ -97,7 +97,13 @@ export class Coordinator extends DurableObject<Env> {
 
     async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {
         for (const { repositoryId, jobs } of await listQueued()) {
-            for (const job of jobs.filter(hasRunnerLabel)) this.insertJob(repositoryId, job, 'DO NOTHING');
+            for (const job of jobs.filter(hasRunnerLabel)) {
+                this.insertJob(
+                    repositoryId,
+                    job,
+                    "DO UPDATE SET status = excluded.status WHERE jobs.status = 'waiting' AND excluded.status = 'queued'"
+                );
+            }
         }
     }
 
