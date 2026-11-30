@@ -9,7 +9,7 @@ import { cost, costHelp, isProblem, money, problemReasons, totalCost, type Probl
 import { clock, duration, secondsBetween, shortDate, utc } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 
-function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job: Job; snapshotAt: string }): ReactNode {
+function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job: Job | undefined; snapshotAt: string }): ReactNode {
     const reason = problemReasons[launch.stopReason];
     return (
         <DetailDialog
@@ -21,7 +21,7 @@ function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job
                             <Icon name="chevron-right" size={10} className="text-muted-foreground" />
                         </span>
                         <span className="text-muted-foreground block text-xs font-normal wrap-anywhere">
-                            {job.repository} · {shortDate(launch.launchedAt)} {clock(launch.launchedAt)}
+                            {launch.repository} · {shortDate(launch.launchedAt)} {clock(launch.launchedAt)}
                         </span>
                     </span>
                     <span className="shrink-0 text-xs tabular-nums">{money(cost(launch, snapshotAt))}</span>
@@ -42,11 +42,13 @@ function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job
                         <Truncated value={launch.profile} />
                     </Field>
                     <Field label="Repository" help="The repository whose job caused this runner to launch.">
-                        <Truncated value={job.repository} />
+                        <Truncated value={launch.repository} />
                     </Field>
-                    <Field label="Launched for job" help="The job that was waiting when this runner launched.">
-                        <Truncated value={job.name} />
-                    </Field>
+                    {job && (
+                        <Field label="Job" help="The job this runner was given.">
+                            <Truncated value={job.name} />
+                        </Field>
+                    )}
                 </dl>
             </Section>
             <Section title="Timing and cost">
@@ -103,7 +105,7 @@ export function RunnerProblems({ records, jobs, snapshotAt }: { records: Records
                     <ul tabIndex={0} aria-label="Runner problem list" className="mt-2 max-h-56 divide-y overflow-y-auto">
                         {problems.map((launch) => (
                             <li key={launch.id}>
-                                <ProblemDialog launch={launch} job={jobs.find((job) => job.id === launch.jobId)!} snapshotAt={snapshotAt} />
+                                <ProblemDialog launch={launch} job={jobs.find((job) => job.id === launch.jobId)} snapshotAt={snapshotAt} />
                             </li>
                         ))}
                     </ul>

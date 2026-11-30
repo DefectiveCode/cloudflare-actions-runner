@@ -27,7 +27,8 @@ export type ProblemReason = keyof typeof problemReasons;
 
 export type Launch = Readonly<{
     id: string;
-    jobId: number;
+    jobId: number | null;
+    repository: string;
     runnerName: string;
     profile: string;
     launchedAt: string;
@@ -56,19 +57,17 @@ export type Snapshot = Readonly<{
     onboarding: Onboarding;
     liveRunners: readonly Readonly<{ launchId: string; state: RunnerState }>[];
     launches: readonly Launch[];
+    stalled: readonly Readonly<{ repository: string; label: string; jobId: number | null }>[];
     jobs: readonly Job[];
     runs: Readonly<Record<number, Run>>;
 }>;
 
-const memoryRate = 8 * 0.0000025;
-const diskRate = 16 * 0.00000007;
-const cpuRate = 2 * 0.00002;
-export const listRate = memoryRate + diskRate + cpuRate;
+export const rate = { since: '2026-11-13', perSecond: 8 * 0.0000025 + 16 * 0.00000007 + 2 * 0.00002 };
 
 export const costHelp =
     'Upper-bound estimate at Cloudflare list price from container launch to stop, assuming full CPU. Excludes included allowances, Workers/Durable Object fees and egress. Not an invoice.';
 
-export const cost = (launch: Launch, snapshotAt: string) => secondsBetween(launch.launchedAt, launch.stoppedAt ?? snapshotAt) * listRate;
+export const cost = (launch: Launch, snapshotAt: string) => secondsBetween(launch.launchedAt, launch.stoppedAt ?? snapshotAt) * rate.perSecond;
 export const totalCost = (launches: readonly Launch[], snapshotAt: string) => launches.reduce((sum, launch) => sum + cost(launch, snapshotAt), 0);
 export const money = (value: number) => (value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`);
 
@@ -90,9 +89,16 @@ export const result = (job: Job, launch: Launch): Result =>
 
 export type Records = Readonly<{ jobs: readonly Job[]; launches: readonly Launch[] }>;
 
+export const periodStart = (snapshotAt: string, days: number) =>
+    new Date(Date.parse(`${snapshotAt.slice(0, 10)}T00:00:00Z`) - (days - 1) * 86_400_000).toISOString();
+
 export function periodRecords({ jobs, launches, snapshotAt }: Snapshot, days: number): Records {
-    const from = new Date(Date.parse(`${snapshotAt.slice(0, 10)}T00:00:00Z`) - (days - 1) * 86_400_000).toISOString();
-    return { jobs: jobs.filter((job) => job.createdAt >= from), launches: launches.filter((launch) => launch.launchedAt >= from) };
+    const from = periodStart(snapshotAt, days);
+    const earlier = claimedLaunches(launches.filter((launch) => launch.launchedAt < from));
+    return {
+        jobs: jobs.filter((job) => job.createdAt >= from && !earlier.has(job.id)),
+        launches: launches.filter((launch) => launch.launchedAt >= from),
+    };
 }
 
 export function summarize({ jobs, launches }: Records, snapshotAt: string) {

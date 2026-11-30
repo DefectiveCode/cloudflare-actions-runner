@@ -7,10 +7,15 @@ import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
-import { currentStep, newInstallation, onboardingHealth, saveOnboarding, setupSteps, type Onboarding, type StepId } from '~/lib/onboarding';
+import { currentStep, newInstallation, onboardingCookie, onboardingHealth, setupSteps, type Onboarding, type StepId } from '~/lib/onboarding';
 import { snapshotQuery } from '~/lib/snapshot';
 import { cn } from '~/lib/utils';
 import type { Snapshot } from '~/lib/activity';
+
+function saveOnboarding(onboarding: Onboarding): void {
+    const value = new URLSearchParams(Object.entries(onboarding).map(([name, entry]) => [name, String(entry)]));
+    document.cookie = `${onboardingCookie}=${value}; path=/; max-age=2592000; samesite=lax`;
+}
 
 export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const { onboarding, installation, health, snapshotAt } = snapshot;

@@ -127,6 +127,7 @@ export function mockSnapshot(onboarding: Onboarding): Snapshot {
         const entry: Launch = {
             id: `launch-${launches.length + 1}`,
             jobId: job.id,
+            repository: job.repository,
             runnerName: `cf-${job.runId}-${next(65536).toString(16).padStart(4, '0')}`,
             profile: runnerProfile,
             launchedAt: at(launchedAt),
@@ -231,6 +232,7 @@ export function mockSnapshot(onboarding: Onboarding): Snapshot {
             { launchId: starting.id, state: 'starting' },
         ],
         launches,
+        stalled: [],
         jobs,
         runs,
     };

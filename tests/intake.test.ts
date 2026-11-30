@@ -58,6 +58,7 @@ test('signed job deliveries apply once and never move a job backwards', async ()
         runner_id: null,
         queued_since: expect.any(Number),
         misses: 0,
+        workflow_name: workflowJob.workflow_name,
     };
     await send('late-waiting', { status: 'waiting' });
     await send('queued', finished);

@@ -14,11 +14,6 @@ export const newInstallation: Onboarding = { githubApp: 'none', repositories: 0,
 
 export const onboardingCookie = 'cloudflare-actions-runner-onboarding';
 
-export function saveOnboarding(onboarding: Onboarding): void {
-    const value = new URLSearchParams(Object.entries(onboarding).map(([name, entry]) => [name, String(entry)]));
-    document.cookie = `${onboardingCookie}=${value}; path=/; max-age=2592000; samesite=lax`;
-}
-
 export const setupSteps = [
     { id: 'github', title: 'Connect GitHub', done: (state: Onboarding) => state.githubApp === 'registered' },
     { id: 'repositories', title: 'Choose repositories', done: (state: Onboarding) => state.repositories > 0 },

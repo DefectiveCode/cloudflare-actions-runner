@@ -22,9 +22,9 @@ export function LiveRunners({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const { liveRunners, launches, jobs, runs, limits, snapshotAt } = snapshot;
     const live = liveRunners.map(({ launchId, state }) => {
         const launch = launches.find((item) => item.id === launchId)!;
-        return { launch, state, job: jobs.find((item) => item.id === launch.jobId)! };
+        return { launch, state, job: jobs.find((item) => item.id === launch.jobId) };
     });
-    const queued = jobs.filter((job) => job.status === 'queued' && !live.some((runner) => runner.job.id === job.id));
+    const queued = jobs.filter((job) => job.status === 'queued' && !live.some((runner) => runner.launch.jobId === job.id));
     return (
         <Card role="region" aria-labelledby="live-title" className="min-w-0 gap-3 py-4 sm:py-5">
             <CardHeader className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 sm:px-5">
@@ -56,7 +56,7 @@ export function LiveRunners({ snapshot }: { snapshot: Snapshot }): ReactNode {
                                 </span>
                                 <span className="flex items-center gap-1.5 text-sm whitespace-normal">
                                     <span className="min-w-0 wrap-anywhere">
-                                        {launch.claimedAt ? `${job.repository} · ${job.name}` : `Launched for ${job.repository}`}
+                                        {launch.claimedAt ? `${job!.repository} · ${job!.name}` : `Launched for ${launch.repository}`}
                                     </span>
                                     {launch.claimedAt && <Icon name="chevron-right" size={10} className="text-muted-foreground shrink-0" />}
                                 </span>
@@ -71,8 +71,8 @@ export function LiveRunners({ snapshot }: { snapshot: Snapshot }): ReactNode {
                             <li key={launch.id} className="border-b">
                                 {launch.claimedAt ? (
                                     <JobDialog
-                                        job={job}
-                                        pullRequest={runs[job.runId].pullRequest}
+                                        job={job!}
+                                        pullRequest={runs[job!.runId].pullRequest}
                                         launch={launch}
                                         snapshotAt={snapshotAt}
                                         trigger={

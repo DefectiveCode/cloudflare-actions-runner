@@ -5,7 +5,7 @@ import { Help } from '~/components/dashboard/job-field';
 import { LimitsForm } from '~/components/dashboard/limits-form';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
-import { costHelp, listRate, money } from '~/lib/activity';
+import { costHelp, money, rate } from '~/lib/activity';
 import { duration } from '~/lib/jobs';
 import { runnerLabel } from '~/lib/cloudflare';
 import { mockTestRun } from '~/lib/mock';
@@ -153,7 +153,7 @@ export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () =>
             <p className="text-sm">These cap what can run, and for how long, on your Cloudflare bill. You can change them later.</p>
             <div className="bg-muted rounded-lg px-3 py-3">
                 <p className="flex flex-wrap items-center gap-x-1.5 text-sm font-semibold">
-                    Up to {money(listRate * 3600)} per runner-hour
+                    Up to {money(rate.perSecond * 3600)} per runner-hour
                     <Help field="worst-case cost">{costHelp}</Help>
                 </p>
                 <p className="text-muted-foreground mt-1 text-xs">
