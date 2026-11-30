@@ -21,6 +21,14 @@ const backoffCapMs = 5 * 60 * 1000;
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = excluded.runner_id, queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
 WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
+const pendingCleanup = "stopped_at IS NOT NULL AND cleanup IS NULL AND runner_id IS NOT NULL AND stop_reason != 'completed'";
+const claimedOutcome = (down: 'exited_at' | 'stopped_at') => `CASE
+    WHEN launches.${down} >= launches.stop_by THEN 'lifetime_limit'
+    WHEN EXISTS (
+        SELECT 1 FROM jobs WHERE jobs.repo_id = launches.repo_id AND jobs.runner_id = launches.runner_id AND jobs.completed_at <= launches.${down}
+    ) THEN 'completed'
+    ELSE 'lost'
+END`;
 type Owner = { hash: ArrayBuffer; salt: ArrayBuffer; iterations: number };
 
 export type SignedIn = { token: string } | { error: 'refused' | 'limited' };
@@ -40,6 +48,7 @@ type StoppingLaunch = { runner_id: number | null; claimed_at: number | null; sto
 type ClosedLaunch = {
     repo_id: number;
     label: string;
+    runner_id: number | null;
     launched_at: number;
     claimed_at: number | null;
     stop_reason: StopReason;
@@ -105,7 +114,7 @@ export class Coordinator extends DurableObject<Env> {
             CREATE TABLE IF NOT EXISTS repositories (repo_id INTEGER PRIMARY KEY, full_name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS launches (name TEXT PRIMARY KEY NOT NULL, repo_id INTEGER NOT NULL, label TEXT NOT NULL, runner_id INTEGER,
                 profile TEXT NOT NULL, launched_at INTEGER NOT NULL, pickup_by INTEGER NOT NULL, stop_by INTEGER NOT NULL,
-                claimed_at INTEGER, stop_requested_at INTEGER, stopped_at INTEGER, stop_reason TEXT, cleanup TEXT, retry_at INTEGER, exited_at INTEGER,
+                claimed_at INTEGER, stop_requested_at INTEGER, stopped_at INTEGER, stop_reason TEXT, cleanup TEXT, retry_at INTEGER, exited_at INTEGER, exit_pending INTEGER,
                 UNIQUE (repo_id, runner_id));
             CREATE TABLE IF NOT EXISTS labels (repo_id INTEGER NOT NULL, label TEXT NOT NULL, failures INTEGER NOT NULL DEFAULT 0,
                 last_counted_at INTEGER, next_launch_at INTEGER, PRIMARY KEY (repo_id, label));
@@ -228,9 +237,9 @@ export class Coordinator extends DurableObject<Env> {
         const tickDue = kv.get<number>('tick_at')! <= now;
         if (tickDue) kv.put('tick_at', now + tickMs);
         kv.put('recovery_at', now + retryDelayMs);
-        const expiring = this.persistDecisions();
+        const decisions = this.persistDecisions();
         await this.arm();
-        await this.maintain(expiring);
+        await this.maintain(decisions);
         if (tickDue) await this.backfillQueued(() => this.github.queuedJobs()).catch((error) => console.error('Backfill skipped', error));
         await this.reconcile();
         kv.delete('recovery_at');
@@ -251,7 +260,11 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected recordExit(name: string) {
-        this.ctx.storage.sql.exec('UPDATE launches SET exited_at = COALESCE(exited_at, ?) WHERE name = ? AND stopped_at IS NULL', Date.now(), name);
+        this.ctx.storage.sql.exec(
+            'UPDATE launches SET exited_at = COALESCE(exited_at, ?), exit_pending = 1 WHERE name = ? AND stopped_at IS NULL',
+            Date.now(),
+            name
+        );
     }
 
     protected async reconcile() {
@@ -280,10 +293,11 @@ export class Coordinator extends DurableObject<Env> {
                 `SELECT MIN(at) AS at FROM (
                     SELECT CASE
                         WHEN stop_requested_at IS NOT NULL THEN COALESCE(retry_at, stop_requested_at)
-                        WHEN exited_at IS NOT NULL THEN exited_at
                         WHEN claimed_at IS NOT NULL THEN stop_by
                         ELSE MIN(COALESCE(retry_at, pickup_by), stop_by)
                     END AS at FROM launches WHERE stopped_at IS NULL
+                    UNION ALL SELECT exited_at FROM launches WHERE stopped_at IS NULL AND exit_pending = 1
+                    UNION ALL SELECT COALESCE(retry_at, stopped_at) FROM launches WHERE ${pendingCleanup}
                     UNION ALL SELECT next_launch_at FROM labels
                 )`
             )
@@ -295,26 +309,30 @@ export class Coordinator extends DurableObject<Env> {
         const sql = this.ctx.storage.sql;
         const now = Date.now();
         const retryAt = now + retryDelayMs;
+        sql.exec('UPDATE launches SET retry_at = NULL, exit_pending = NULL WHERE stopped_at IS NULL AND exit_pending = 1');
         sql.exec(
-            `UPDATE launches SET stop_requested_at = exited_at
+            `UPDATE launches SET stop_requested_at = exited_at, retry_at = NULL
             WHERE stopped_at IS NULL AND stop_requested_at IS NULL AND exited_at < stop_by`
         );
         sql.exec(
-            `UPDATE launches SET stop_requested_at = ?,
+            `UPDATE launches SET stop_requested_at = ?, retry_at = NULL,
                 stop_reason = CASE WHEN claimed_at IS NULL AND pickup_by = stop_by THEN 'unclaimed_timeout' ELSE 'lifetime_limit' END
             WHERE stopped_at IS NULL AND stop_requested_at IS NULL AND stop_by <= ?`,
             now,
             now
         );
-        sql.exec(
-            `UPDATE launches SET retry_at = ?
-            WHERE stopped_at IS NULL AND stop_requested_at IS NOT NULL AND (retry_at IS NULL OR retry_at <= ?)`,
-            retryAt,
-            now
-        );
+        const stopping = sql
+            .exec<{ name: string }>(
+                `UPDATE launches SET retry_at = ?
+                WHERE stopped_at IS NULL AND stop_requested_at IS NOT NULL AND (retry_at IS NULL OR retry_at <= ?)
+                RETURNING name`,
+                retryAt,
+                now
+            )
+            .toArray();
         const expiring = sql
             .exec<{ name: string }>(
-                `UPDATE launches SET retry_at = ?, stop_reason = CASE WHEN runner_id IS NOT NULL THEN 'unclaimed_timeout' END
+                `UPDATE launches SET retry_at = ?, stop_reason = 'unclaimed_timeout'
                 WHERE stopped_at IS NULL AND stop_requested_at IS NULL AND exited_at IS NULL AND claimed_at IS NULL AND pickup_by <= ?
                     AND (retry_at IS NULL OR retry_at <= ?)
                 RETURNING name`,
@@ -324,16 +342,14 @@ export class Coordinator extends DurableObject<Env> {
             )
             .toArray();
         sql.exec('UPDATE labels SET next_launch_at = NULL WHERE next_launch_at <= ?', now);
-        return new Set(expiring.map(({ name }) => name));
+        return { stopping: stopping.map(({ name }) => name), expiring: new Set(expiring.map(({ name }) => name)) };
     }
 
-    protected async maintain(expiring: Set<string>) {
-        const sql = this.ctx.storage.sql;
-        const requested = sql
-            .exec<{ name: string }>('SELECT name FROM launches WHERE stopped_at IS NULL AND stop_requested_at IS NOT NULL')
+    protected async maintain({ stopping, expiring }: { stopping: string[]; expiring: Set<string> }) {
+        await settle(stopping.map((name) => this.close(name)));
+        const live = this.ctx.storage.sql
+            .exec<LiveLaunch>('SELECT name, runner_id FROM launches WHERE stopped_at IS NULL AND stop_requested_at IS NULL')
             .toArray();
-        await settle(requested.map(({ name }) => this.close(name)));
-        const live = sql.exec<LiveLaunch>('SELECT name, runner_id FROM launches WHERE stopped_at IS NULL AND stop_requested_at IS NULL').toArray();
         await settle(live.map((launch) => this.inspect(launch, expiring.has(launch.name))));
         await this.cleanup();
     }
@@ -355,7 +371,10 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected forgetExpiry(name: string) {
-        this.ctx.storage.sql.exec('UPDATE launches SET stop_reason = NULL WHERE name = ? AND stop_requested_at IS NULL AND stopped_at IS NULL', name);
+        this.ctx.storage.sql.exec(
+            'UPDATE launches SET stop_reason = NULL WHERE name = ? AND stop_requested_at IS NULL AND exited_at IS NULL AND stopped_at IS NULL',
+            name
+        );
     }
 
     protected running(name: string) {
@@ -399,42 +418,38 @@ export class Coordinator extends DurableObject<Env> {
 
     protected async close(name: string) {
         const { sql } = this.ctx.storage;
-        const [stopping] = sql
-            .exec<StoppingLaunch>('SELECT runner_id, claimed_at, stop_reason, cleanup FROM launches WHERE name = ? AND stopped_at IS NULL', name)
-            .toArray();
-        if (!stopping) return;
+        const stopping = () =>
+            sql
+                .exec<StoppingLaunch>('SELECT runner_id, claimed_at, stop_reason, cleanup FROM launches WHERE name = ? AND stopped_at IS NULL', name)
+                .toArray()[0];
+        if (!stopping()) return;
         await this.env.RUNNER.getByName(name).stop();
-        const stoppedAt = Date.now();
-        const { runner_id, claimed_at, stop_reason, cleanup } = stopping;
-        const unconfirmed = stop_reason === 'unclaimed_timeout' && claimed_at === null && runner_id !== null && cleanup === null;
-        if (unconfirmed) await this.deregister(name).catch((error) => console.error(`Runner ${name} was not removed`, error));
+        sql.exec('UPDATE launches SET exited_at = COALESCE(exited_at, ?) WHERE name = ? AND stopped_at IS NULL', Date.now(), name);
+        const launch = stopping();
+        if (!launch) return;
+        if (launch.claimed_at === null && launch.runner_id !== null && launch.cleanup === null && launch.stop_reason !== 'lifetime_limit') {
+            await this.deregister(name);
+        }
         this.ctx.storage.transactionSync(() => {
-            const [launch] = sql
+            const [closed] = sql
                 .exec<ClosedLaunch>(
-                    `UPDATE launches SET stopped_at = ?, retry_at = ?, stop_reason = CASE
+                    `UPDATE launches SET stopped_at = exited_at, retry_at = NULL, stop_reason = CASE
                         WHEN stop_reason = 'lifetime_limit' THEN stop_reason
                         WHEN claimed_at IS NULL THEN COALESCE(stop_reason, 'failed_to_start')
-                        WHEN EXISTS (
-                            SELECT 1 FROM jobs WHERE jobs.repo_id = launches.repo_id AND jobs.runner_id = launches.runner_id
-                                AND jobs.completed_at <= COALESCE(launches.exited_at, ?)
-                        ) THEN 'completed'
-                        ELSE 'lost'
+                        ELSE ${claimedOutcome('exited_at')}
                     END
                     WHERE name = ? AND stopped_at IS NULL
-                    RETURNING repo_id, label, launched_at, claimed_at, stop_reason, cleanup`,
-                    stoppedAt,
-                    unconfirmed ? stoppedAt + retryDelayMs : null,
-                    stoppedAt,
+                    RETURNING repo_id, label, runner_id, launched_at, claimed_at, stop_reason, cleanup`,
                     name
                 )
                 .toArray();
-            if (launch) this.countFailure(launch);
+            if (closed) this.countFailure(closed);
         });
     }
 
-    protected countFailure({ repo_id, label, launched_at, claimed_at, stop_reason, cleanup }: ClosedLaunch) {
-        if (claimed_at !== null || cleanup === 'absent' || !retryableReasons.some((reason) => reason === stop_reason)) return;
-        if (stop_reason === 'unclaimed_timeout' && cleanup !== 'removed') return;
+    protected countFailure({ repo_id, label, runner_id, launched_at, claimed_at, stop_reason, cleanup }: ClosedLaunch) {
+        if (claimed_at !== null || !retryableReasons.some((reason) => reason === stop_reason)) return;
+        if (runner_id !== null && cleanup !== 'removed') return;
         const { sql } = this.ctx.storage;
         const [state] = sql
             .exec<{ failures: number; last_counted_at: number | null }>(
@@ -474,10 +489,7 @@ export class Coordinator extends DurableObject<Env> {
         const now = Date.now();
         const stopped = this.ctx.storage.sql
             .exec<{ name: string }>(
-                `UPDATE launches SET retry_at = ?
-                WHERE stopped_at IS NOT NULL AND cleanup IS NULL AND runner_id IS NOT NULL AND stop_reason != 'completed'
-                    AND (retry_at IS NULL OR retry_at <= ?)
-                RETURNING name`,
+                `UPDATE launches SET retry_at = ? WHERE ${pendingCleanup} AND (retry_at IS NULL OR retry_at <= ?) RETURNING name`,
                 now + retryDelayMs,
                 now
             )
@@ -559,7 +571,7 @@ export class Coordinator extends DurableObject<Env> {
         if (job.status === 'in_progress' || job.status === 'completed') this.claimLaunch(repositoryId, job);
     }
 
-    protected claimLaunch(repositoryId: number, { runner_id, completed_at }: WorkflowJob) {
+    protected claimLaunch(repositoryId: number, { runner_id }: WorkflowJob) {
         const { sql } = this.ctx.storage;
         const [claimed] = sql
             .exec<{ label: string }>(
@@ -573,9 +585,8 @@ export class Coordinator extends DurableObject<Env> {
             sql.exec('UPDATE labels SET failures = 0, next_launch_at = NULL WHERE repo_id = ? AND label = ?', repositoryId, claimed.label);
         }
         sql.exec(
-            `UPDATE launches SET stop_reason = CASE WHEN COALESCE(exited_at, stopped_at) >= ? THEN 'completed' ELSE 'lost' END
+            `UPDATE launches SET stop_reason = ${claimedOutcome('stopped_at')}
             WHERE repo_id = ? AND runner_id = ? AND stopped_at IS NOT NULL AND stop_reason NOT IN ('lifetime_limit', 'completed')`,
-            completed_at && Date.parse(completed_at),
             repositoryId,
             runner_id
         );

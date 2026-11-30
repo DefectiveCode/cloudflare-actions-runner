@@ -51,9 +51,9 @@ export class TestCoordinator extends Coordinator {
         this.broken = broken;
     }
 
-    protected async maintain(expiring: Set<string>) {
+    protected async maintain(decisions: { stopping: string[]; expiring: Set<string> }) {
         if (this.broken) throw new Error('Alarm fixture failure');
-        await super.maintain(expiring);
+        await super.maintain(decisions);
     }
 }
 
