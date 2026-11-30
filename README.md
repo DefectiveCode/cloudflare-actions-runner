@@ -5,55 +5,23 @@
     </picture>
 </p>
 
-<p align="center">
-    <a href="https://packagist.org/packages/defectivecode/skeleton">
-        <img src="https://poser.pugx.org/defectivecode/skeleton/d/total.svg" alt="Total Downloads">
-    </a>
-    <a href="https://packagist.org/packages/defectivecode/skeleton">
-        <img src="https://poser.pugx.org/defectivecode/skeleton/v/stable.svg" alt="Latest Stable Version">
-    </a>
-    <a href="https://packagist.org/packages/defectivecode/skeleton">
-        <img src="https://poser.pugx.org/defectivecode/skeleton/license.svg" alt="License">
-    </a>
-</p>
+# Cloudflare Actions Runner
 
-# Introduction
+Cloudflare Actions Runner is a TypeScript project for running GitHub Actions jobs in your own Cloudflare account. There is no deployable runner yet.
 
-A Laravel-first package template for Defective Code projects, using PHP 8.5 or newer, Testbench, PHPUnit, PHPStan, Pint, and Bun-powered formatting.
-
-# Documentation
-
-Use this repository as the starting point for a package. Replace the Composer name, description, source and test namespaces, Bun tooling name, badges, and issue-contact placeholders with your package identity. Replace the sample `src/Skeleton.php` with your implementation and keep package documentation in [`docs/`](docs/).
-
-Illuminate is suggested rather than required at runtime. Testbench provides Laravel for development; add package discovery registrations only when their providers or facades exist.
+Read the [project guide](docs/en.md) for the intended workflow and current status.
 
 ## Development
 
-Use PHP 8.5 or newer, Composer 2, and Bun 1.4.5. Install development dependencies with the discovery hook enabled:
+Use Bun 1.4.5 to install the development tools and check formatting:
 
 ```sh
-composer install
-test -f bun.lock
 bun install --frozen-lockfile
-```
-
-Run the focused scaffold tests and quality checks:
-
-```sh
-composer validate --strict
-composer test -- tests/PackageTest.php
-composer test -- tests/PackageTest.php --order-by random
-composer analyse -- --no-progress
-composer lint -- --test
 bun --bun run format:check
 bun --bun run package:check
 ```
 
-Replay random test order with the reported seed by adding `--random-order-seed <seed>`. CI checks both lowest and stable Composer dependency resolutions on PHP 8.5, with randomized test order.
-
-Use `composer lint` and `bun --bun run format` to apply formatting. Bun is pinned in `package.json`, and formatter scripts force the Bun runtime. Keep `bun.lock` with the template; `composer.lock` remains ignored for independent library dependency resolution.
-
-Write any JavaScript in the package as TypeScript. The root `tsconfig.json` is strict and type-check only; run `bun --bun run typecheck` and add it to CI once the package has its first `.ts` file.
+Run `bun --bun run format` to apply formatting.
 
 # Support Guidelines
 

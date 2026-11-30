@@ -1,0 +1,11 @@
+name: Feature Request
+description: Suggest a feature for Cloudflare Actions Runner
+labels: ['enhancement']
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to do?
+      description: Describe the problem you want to solve and how the feature would help.
+    validations:
+      required: true

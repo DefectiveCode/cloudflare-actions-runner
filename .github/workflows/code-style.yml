@@ -20,19 +20,6 @@ jobs:
         with:
           bun-version-file: package.json
 
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.5'
-          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, bcmath, soap, intl, gd, exif, iconv, imagick, fileinfo
-          coverage: none
-          tools: composer:v2
-        env:
-          fail-fast: true
-
-      - name: Install PHP dependencies
-        run: composer install --prefer-dist --no-interaction --no-progress
-
       - run: test -f bun.lock
 
       - name: Install formatter dependencies
@@ -43,6 +30,3 @@ jobs:
 
       - name: Package JSON
         run: bun --bun run package:check
-
-      - name: Pint
-        run: composer lint -- --test

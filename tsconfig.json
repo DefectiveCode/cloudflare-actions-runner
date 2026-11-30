@@ -10,5 +10,5 @@
     "skipLibCheck": true
   },
   "include": ["**/*.ts", "**/*.mts"],
-  "exclude": ["vendor", "node_modules"]
+  "exclude": ["node_modules"]
 }
