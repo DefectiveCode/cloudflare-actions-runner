@@ -8,12 +8,33 @@ import { repository } from './payloads';
 export { Coordinator };
 
 export class TestCoordinator extends Coordinator {
+    protected passes = 0;
+
     async backfill(queued: QueuedJobs[]) {
         await this.backfillQueued(async () => queued);
+        await this.reconcile();
+    }
+
+    async idle() {
+        await this.passing?.catch(() => {});
     }
 
     async tick() {
+        await this.idle();
         await this.alarm();
+    }
+
+    async join() {
+        await this.alarm();
+    }
+
+    async passCount() {
+        return this.passes;
+    }
+
+    protected async pass() {
+        this.passes++;
+        await super.pass();
     }
 
     async armed() {
@@ -30,9 +51,9 @@ export class TestCoordinator extends Coordinator {
         this.broken = broken;
     }
 
-    protected async maintain() {
+    protected async maintain(expiring: Set<string>) {
         if (this.broken) throw new Error('Alarm fixture failure');
-        await super.maintain();
+        await super.maintain(expiring);
     }
 }
 
@@ -42,6 +63,7 @@ export class AdmissionCoordinator extends TestCoordinator {
     protected jitConfig?: string;
     protected deleted: number[] = [];
     protected refusing = false;
+    protected attempted = 0;
     protected duringDelete?: () => Promise<void>;
     protected holdingDelete?: PromiseWithResolvers<void>;
     protected holding?: PromiseWithResolvers<void>;
@@ -59,6 +81,7 @@ export class AdmissionCoordinator extends TestCoordinator {
             return { runnerId, encodedJitConfig: this.jitConfig ?? `jit-${request.name}` };
         },
         deleteRunner: async ({ runnerId }) => {
+            this.attempted++;
             await this.duringDelete?.();
             if (this.holdingDelete) await this.holdingDelete.promise;
             if (this.refusing) throw new Error('Runner is busy');
@@ -87,6 +110,10 @@ export class AdmissionCoordinator extends TestCoordinator {
 
     async forgetRunner(runnerId: number) {
         this.deleted.push(runnerId);
+    }
+
+    async deleteAttempts() {
+        return this.attempted;
     }
 
     async deletions() {
@@ -181,6 +208,22 @@ export class TestContainer extends RunnerContainer {
     async releaseProbe() {
         this.holdingProbe!.resolve();
         this.holdingProbe = undefined;
+    }
+
+    protected holdingStop?: PromiseWithResolvers<void>;
+
+    async holdStop() {
+        this.holdingStop = Promise.withResolvers();
+    }
+
+    async releaseStop() {
+        this.holdingStop!.resolve();
+        this.holdingStop = undefined;
+    }
+
+    async stop() {
+        if (this.holdingStop) await this.holdingStop.promise;
+        await super.stop();
     }
 
     async exit() {

@@ -56,8 +56,12 @@ export abstract class RunnerObject extends DurableObject<Env> {
 }
 
 export class RunnerContainer extends RunnerObject {
-    async start(jitConfig: string, lifetimeMs: number) {
-        await this.startOnce(jitConfig, { lifetimeMs });
+    async start(jitConfig: string, lifetimeMs: number, stopBy?: number) {
+        await this.startOnce(jitConfig, { lifetimeMs }, stopBy);
+    }
+
+    async alarm() {
+        await this.stop();
     }
 
     async isRunning() {
