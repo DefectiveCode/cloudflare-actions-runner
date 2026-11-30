@@ -5,7 +5,7 @@ import { Icon } from '~/components/ui/icon';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
 import { Separator } from '~/components/ui/separator';
-import { limitFields, limitsSchema, saveLimits, type Limits } from '~/lib/limits';
+import { limitFields, limitsSchema, minimumLimit, saveLimits, type Limits } from '~/lib/limits';
 
 export function LimitsDialog({ limits }: { limits: Limits }): ReactNode {
     const [open, setOpen] = useState(false);
@@ -51,7 +51,7 @@ export function LimitsDialog({ limits }: { limits: Limits }): ReactNode {
                                 id={`limit-${name}`}
                                 name={name}
                                 type="number"
-                                min={1}
+                                min={minimumLimit}
                                 max={max}
                                 step={1}
                                 inputMode="numeric"
@@ -61,7 +61,7 @@ export function LimitsDialog({ limits }: { limits: Limits }): ReactNode {
                                 className="h-11 font-mono"
                             />
                             <p id={`hint-${name}`} className="text-muted-foreground text-xs">
-                                {hint} Range: 1–{max}.
+                                {hint} Range: {minimumLimit}–{max}.
                             </p>
                         </div>
                     ))}

@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ClientOnly } from '@tanstack/react-router';
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, ReferenceArea, XAxis, YAxis, type MouseHandlerDataParam } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
-import { ChartContainer, ChartTooltip, type ChartConfig } from '~/components/ui/chart';
+import { ChartContainer, type ChartConfig } from '~/components/ui/chart';
 import { duration, runtime, shortDate, wait } from '~/lib/jobs';
 import type { Job } from '../../../proof';
 
@@ -12,9 +12,17 @@ const config = {
 } satisfies ChartConfig;
 
 export function AttemptChart({ records, snapshotAt }: { records: readonly Job[]; snapshotAt: string }): ReactNode {
-    const [readout, setReadout] = useState<HTMLDivElement | null>(null);
-    const [trigger, setTrigger] = useState<'click' | 'hover'>('hover');
+    const [selected, setSelected] = useState<number | null>(null);
     const points = records.map((job) => ({ job, label: `Attempt ${job.attempt}`, wait: wait(job, snapshotAt), execution: runtime(job, snapshotAt) }));
+    const index = Math.min(selected ?? points.length - 1, points.length - 1);
+    const point = points[index];
+    const select = ({ activeTooltipIndex }: MouseHandlerDataParam) => {
+        if (activeTooltipIndex != null) setSelected(Number(activeTooltipIndex));
+    };
+    const step = (event: KeyboardEvent) => {
+        const offset = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+        if (offset) setSelected(Math.min(Math.max(index + offset, 0), points.length - 1));
+    };
     return (
         <Card role="region" aria-labelledby="chart-title" className="min-w-0 gap-3 py-4 sm:py-5">
             <CardHeader className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 sm:px-5">
@@ -34,14 +42,9 @@ export function AttemptChart({ records, snapshotAt }: { records: readonly Job[];
                 </div>
             </CardHeader>
             <CardContent className="px-4 sm:px-5">
-                {points.length ? (
+                {point ? (
                     <>
-                        <div
-                            className="h-32 min-w-0 cursor-pointer"
-                            onPointerOverCapture={(event) => setTrigger(event.pointerType === 'mouse' ? 'hover' : 'click')}
-                            onPointerDownCapture={(event) => setTrigger(event.pointerType === 'mouse' ? 'hover' : 'click')}
-                            onKeyDownCapture={() => setTrigger('hover')}
-                        >
+                        <div className="h-32 min-w-0 cursor-pointer" onKeyDown={step}>
                             <ClientOnly>
                                 <ChartContainer config={config} className="aspect-auto h-full w-full" initialDimension={{ width: 320, height: 128 }}>
                                     <BarChart
@@ -49,6 +52,8 @@ export function AttemptChart({ records, snapshotAt }: { records: readonly Job[];
                                         layout="vertical"
                                         title="Time by attempt. Tap a bar or focus the chart and use the left and right arrow keys for values."
                                         accessibilityLayer
+                                        onMouseMove={select}
+                                        onClick={select}
                                         margin={{ top: 2, right: 12, bottom: 0, left: 0 }}
                                         barSize={18}
                                     >
@@ -70,44 +75,27 @@ export function AttemptChart({ records, snapshotAt }: { records: readonly Job[];
                                             fill="var(--color-execution)"
                                             isAnimationActive={false}
                                         />
-                                        {readout && (
-                                            <ChartTooltip
-                                                active
-                                                portal={readout}
-                                                wrapperStyle={{ visibility: 'visible' }}
-                                                trigger={trigger}
-                                                defaultIndex={points.length - 1}
-                                                cursor={{ fill: 'var(--wait)', opacity: 0.08 }}
-                                                isAnimationActive={false}
-                                                content={({ activeIndex }) => {
-                                                    const point = points[Number(activeIndex ?? points.length - 1)];
-                                                    if (!point) return null;
-                                                    return (
-                                                        <div
-                                                            role="status"
-                                                            className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs"
-                                                        >
-                                                            <strong>
-                                                                {shortDate(point.job.createdAt)} · {point.label}
-                                                            </strong>
-                                                            <span className="text-muted-foreground">
-                                                                {duration(point.wait)}{' '}
-                                                                {point.execution !== null
-                                                                    ? `in queue · ${duration(point.execution)} executing`
-                                                                    : point.job.conclusion === 'cancelled'
-                                                                      ? 'in queue before cancellation · never started'
-                                                                      : 'in queue · not started'}
-                                                            </span>
-                                                        </div>
-                                                    );
-                                                }}
-                                            />
-                                        )}
+                                        <ReferenceArea y1={point.label} y2={point.label} fill="var(--wait)" fillOpacity={0.08} />
                                     </BarChart>
                                 </ChartContainer>
                             </ClientOnly>
                         </div>
-                        <div ref={setReadout} className="bg-muted mt-2 min-h-10 rounded-lg px-3 py-2.5" />
+                        <div
+                            role="status"
+                            className="bg-muted mt-2 flex min-h-10 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-lg px-3 py-2.5 text-xs"
+                        >
+                            <strong>
+                                {shortDate(point.job.createdAt)} · {point.label}
+                            </strong>
+                            <span className="text-muted-foreground">
+                                {duration(point.wait)}{' '}
+                                {point.execution !== null
+                                    ? `in queue · ${duration(point.execution)} executing`
+                                    : point.job.conclusion === 'cancelled'
+                                      ? 'in queue before cancellation · never started'
+                                      : 'in queue · not started'}
+                            </span>
+                        </div>
                     </>
                 ) : (
                     <p className="text-muted-foreground py-9 text-sm">No attempts in this period.</p>

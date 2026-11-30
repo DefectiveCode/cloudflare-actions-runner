@@ -3,10 +3,10 @@
   "name": "cloudflare-actions-runner",
   "type": "module",
   "scripts": {
-    "build": "bun run --bun tsc --noEmit && bun run --bun vite build",
+    "build": "bun run --bun vite build && bun run --bun tsc --noEmit",
     "dev": "bun run --bun vite",
-    "format": "bun run --bun prettier-package-json --write package.json && bun run --bun prettier --write . '!preview/src/routeTree.gen.ts'",
-    "format:check": "bun run --bun prettier --check . '!preview/src/routeTree.gen.ts'",
+    "format": "bun run --bun prettier-package-json --write package.json && bun run --bun prettier --write .",
+    "format:check": "bun run --bun prettier --check .",
     "package:check": "bun run --bun prettier-package-json --list-different package.json",
     "preview": "bun run --bun vite preview"
   },

@@ -7,7 +7,7 @@ import { History } from '~/components/dashboard/history';
 import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { Summary } from '~/components/dashboard/summary';
 import { Logo } from '~/components/ui/logo';
-import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group';
+import { RadioGroup, RadioGroupItem } from '~/components/ui/radio-group';
 import { utc } from '~/lib/jobs';
 import { useLimits } from '~/lib/limits';
 import { snapshotQuery } from '~/lib/snapshot';
@@ -55,16 +55,23 @@ function Dashboard(): ReactNode {
                         <time dateTime={snapshotAt} className="text-muted-foreground text-xs">
                             As of {utc(snapshotAt)}
                         </time>
-                        <ToggleGroup
-                            type="single"
+                        <RadioGroup
                             aria-label="UTC date range"
+                            orientation="horizontal"
                             value={String(days)}
-                            onValueChange={(value) => value && setDays(Number(value))}
+                            onValueChange={(value) => setDays(Number(value))}
+                            className="bg-card flex gap-0 rounded-lg border p-0.5"
                         >
-                            <ToggleGroupItem value="1">Today</ToggleGroupItem>
-                            <ToggleGroupItem value="7">7 days</ToggleGroupItem>
-                            <ToggleGroupItem value="30">30 days</ToggleGroupItem>
-                        </ToggleGroup>
+                            {[1, 7, 30].map((period) => (
+                                <RadioGroupItem
+                                    key={period}
+                                    value={String(period)}
+                                    className="text-muted-foreground hover:bg-muted data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground aspect-auto h-auto min-h-9 w-auto rounded-md border-0 px-3 text-xs font-semibold shadow-none focus-visible:ring-[3px]"
+                                >
+                                    {period === 1 ? 'Today' : `${period} days`}
+                                </RadioGroupItem>
+                            ))}
+                        </RadioGroup>
                     </div>
                 </div>
                 <Summary records={records} />

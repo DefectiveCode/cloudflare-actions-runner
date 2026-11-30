@@ -101,11 +101,3 @@ export const jobs: readonly Job[] = [
         ],
     },
 ];
-
-export function estimateCompute(seconds: number): { low: number; high: number } {
-    const memoryPerSecond = 8 * 0.0000025;
-    const diskPerSecond = 16 * 0.00000007;
-    const fullCpuPerSecond = 2 * 0.00002;
-    const low = seconds * (memoryPerSecond + diskPerSecond);
-    return { low, high: low + seconds * fullCpuPerSecond };
-}

@@ -24,7 +24,7 @@ function ChartContainer({
             data-slot="chart"
             data-chart={chartId}
             className={cn(
-                "[&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-cartesian-grid_line[stroke='#ccc']]:stroke-border/50 [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted flex aspect-video justify-center text-xs [&_.recharts-layer]:outline-hidden [&_.recharts-surface]:outline-hidden",
+                "[&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-cartesian-grid_line[stroke='#ccc']]:stroke-border/50 [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted flex aspect-video justify-center text-xs [&_.recharts-layer]:outline-hidden",
                 className
             )}
             {...props}
@@ -43,6 +43,4 @@ function ChartStyle({ id, config }: { id: string; config: ChartConfig }): ReactN
     return <style dangerouslySetInnerHTML={{ __html: `[data-chart=${id}] {${colors}}` }} />;
 }
 
-const ChartTooltip = RechartsPrimitive.Tooltip;
-
-export { ChartContainer, ChartStyle, ChartTooltip };
+export { ChartContainer, ChartStyle };

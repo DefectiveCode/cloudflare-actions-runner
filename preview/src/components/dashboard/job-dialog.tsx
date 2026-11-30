@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
+import { EstimatedCost } from '~/components/dashboard/estimated-cost';
 import { JobBadge } from '~/components/dashboard/job-badge';
 import { Button } from '~/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '~/components/ui/dialog';
@@ -29,12 +30,7 @@ export function JobDialog({ job, snapshotAt, trigger }: { job: Job; snapshotAt: 
             duration(wait(job, snapshotAt)),
         ],
         ['Execution time', run === null ? 'Not started' : duration(run)],
-        [
-            'Estimated cost',
-            <>
-                —<span className="text-muted-foreground mt-1 block text-xs font-normal">Container stop time not recorded</span>
-            </>,
-        ],
+        ['Estimated cost', <EstimatedCost key="cost" className="-ms-3 size-9" />],
     ] as const;
     return (
         <Dialog>

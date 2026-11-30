@@ -1,16 +1,27 @@
 import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
 
-export const limitFields = [
-    { name: 'concurrent', label: 'Concurrent runners', max: 8, hint: 'Runner slots available at the same time.' },
-    { name: 'unclaimed', label: 'Unclaimed timeout (minutes)', max: 120, hint: 'Time allowed for a launched runner to pick up a job.' },
-    { name: 'lifetime', label: 'Maximum lifetime (minutes)', max: 120, hint: 'Total time from launch, including startup and execution.' },
-] as const;
+const concurrent = { name: 'concurrent', label: 'Concurrent runners', max: 8, hint: 'Runner slots available at the same time.' } as const;
+const unclaimed = {
+    name: 'unclaimed',
+    label: 'Unclaimed timeout (minutes)',
+    max: 120,
+    hint: 'Time allowed for a launched runner to pick up a job.',
+} as const;
+const lifetime = {
+    name: 'lifetime',
+    label: 'Maximum lifetime (minutes)',
+    max: 120,
+    hint: 'Total time from launch, including startup and execution.',
+} as const;
 
-const bounded = (max: number) => z.coerce.number().int().min(1).max(max);
+export const limitFields = [concurrent, unclaimed, lifetime];
+export const minimumLimit = 1;
+
+const bounded = ({ max }: { max: number }) => z.coerce.number().int().min(minimumLimit).max(max);
 
 export const limitsSchema = z
-    .object({ concurrent: bounded(8), unclaimed: bounded(120), lifetime: bounded(120) })
+    .object({ concurrent: bounded(concurrent), unclaimed: bounded(unclaimed), lifetime: bounded(lifetime) })
     .refine((limits) => limits.unclaimed <= limits.lifetime, {
         path: ['unclaimed'],
         message: 'Unclaimed timeout must not exceed maximum lifetime.',

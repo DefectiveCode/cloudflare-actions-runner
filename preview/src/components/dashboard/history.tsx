@@ -1,5 +1,14 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { createColumnHelper, flexRender, getCoreRowModel, getFilteredRowModel, useReactTable, type ColumnFiltersState } from '@tanstack/react-table';
+import {
+    createColumnHelper,
+    flexRender,
+    getCoreRowModel,
+    getFacetedRowModel,
+    getFacetedUniqueValues,
+    getFilteredRowModel,
+    useReactTable,
+    type ColumnFiltersState,
+} from '@tanstack/react-table';
 import { EstimatedCost } from '~/components/dashboard/estimated-cost';
 import { JobBadge } from '~/components/dashboard/job-badge';
 import { JobDialog } from '~/components/dashboard/job-dialog';
@@ -73,6 +82,8 @@ export function History({ records, snapshotAt }: { records: readonly Job[]; snap
         onColumnFiltersChange: setColumnFilters,
         getCoreRowModel: getCoreRowModel(),
         getFilteredRowModel: getFilteredRowModel(),
+        getFacetedRowModel: getFacetedRowModel(),
+        getFacetedUniqueValues: getFacetedUniqueValues(),
     });
     const outcomeColumn = table.getColumn('outcome')!;
     return (
@@ -93,14 +104,16 @@ export function History({ records, snapshotAt }: { records: readonly Job[]; snap
                         className="border-input bg-card text-foreground min-h-10 cursor-pointer rounded-md border px-2.5 text-sm"
                     >
                         <option value="">All outcomes</option>
-                        {[...new Set(data.map(outcome))].map((result) => (
+                        {[...outcomeColumn.getFacetedUniqueValues().keys()].map((result: string) => (
                             <option key={result}>{result}</option>
                         ))}
                     </select>
                 </label>
             </div>
             {table.getRowModel().rows.length ? (
-                <Table>
+                <Table
+                    containerProps={{ role: 'region', 'aria-label': 'Completed attempts', tabIndex: 0, className: 'focus-visible:-outline-offset-2' }}
+                >
                     <TableHeader className="bg-muted">
                         {table.getHeaderGroups().map((group) => (
                             <TableRow key={group.id}>

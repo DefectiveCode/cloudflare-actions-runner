@@ -5,7 +5,7 @@ import type { Job } from '../../../proof';
 
 export function Summary({ records }: { records: readonly Job[] }): ReactNode {
     const metrics = [
-        ['Jobs run', records.length],
+        ['Job attempts', records.length],
         ['Succeeded', records.filter((job) => job.conclusion === 'success').length],
         ['Canceled / failed', records.filter((job) => job.conclusion === 'cancelled' || job.conclusion === 'failure').length],
         ['Estimated cost', <EstimatedCost key="cost" className="-ms-3 text-3xl" />],

@@ -33,7 +33,7 @@ After installing dependencies, start the development server and open the local U
 bun run dev
 ```
 
-Type-check and build into `node_modules/.cache/dashboard-preview-site/`, then serve that build on `http://127.0.0.1:48174`:
+Build and type-check into `node_modules/.cache/dashboard-preview-site/`, then serve that build on `http://127.0.0.1:48174`:
 
 ```sh
 bun run build
