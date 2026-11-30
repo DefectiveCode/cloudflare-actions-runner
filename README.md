@@ -25,7 +25,9 @@ Run `bun --bun run format` to apply formatting.
 
 ## Dashboard preview
 
-Run `bun ./preview/index.html --host 127.0.0.1` and open the local URL Bun prints. The dashboard uses sample jobs; changing a limit or completing a job in the preview has no effect on a runner.
+After installing dependencies, run `bun run dev` and open the local URL Vite prints. The dashboard displays recorded GitHub Actions history and loads its data and assets locally. Changes to preview settings are saved in your browser; they do not configure a runner or change the recorded jobs.
+
+Run `bun run build` to type-check the project and build the static dashboard in `node_modules/.cache/dashboard-preview-site/`.
 
 ## Community support
 

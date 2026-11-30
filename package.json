@@ -1,16 +1,30 @@
 {
   "private": true,
   "name": "cloudflare-actions-runner",
+  "type": "module",
   "scripts": {
+    "build": "bun run --bun tsc --noEmit && bun run --bun vite build",
+    "dev": "bun run --bun vite",
     "format": "bun run --bun prettier-package-json --write package.json && bun run --bun prettier --write .",
     "format:check": "bun run --bun prettier --check .",
     "package:check": "bun run --bun prettier-package-json --list-different package.json"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "~4.2.0",
     "@types/bun": "^1.4.5",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.0",
     "prettier": "^3.10.1",
     "prettier-package-json": "^2.8.0",
-    "typescript": "^7.0.2"
+    "radix-ui": "~1.4.0",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "react-is": "19.2.9",
+    "recharts": "^3.11.3",
+    "tailwindcss": "~4.2.0",
+    "typescript": "^7.0.2",
+    "vite": "~7.3.0"
   },
   "packageManager": "bun@1.4.5"
 }
