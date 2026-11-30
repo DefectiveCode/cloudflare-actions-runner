@@ -3,73 +3,97 @@ import {
     createColumnHelper,
     flexRender,
     getCoreRowModel,
-    getFacetedRowModel,
-    getFacetedUniqueValues,
     getFilteredRowModel,
+    getPaginationRowModel,
     useReactTable,
     type ColumnFiltersState,
 } from '@tanstack/react-table';
-import { EstimatedCost } from '~/components/dashboard/estimated-cost';
 import { JobBadge } from '~/components/dashboard/job-badge';
 import { JobDialog } from '~/components/dashboard/job-dialog';
+import { Help } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
 import { Card } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Label } from '~/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { duration, outcome, runtime, shortDate } from '~/lib/jobs';
+import { claimedLaunches, cost, costHelp, money, result, results, type Launch, type Records } from '~/lib/activity';
+import { clock, duration, quantity, runtime, shortDate } from '~/lib/jobs';
 import type { Job } from '../../../proof';
 
-const column = createColumnHelper<Job>();
+type Row = { job: Job; launch: Launch };
+
+const column = createColumnHelper<Row>();
 const allOutcomes = 'all';
 
-export function History({ records, snapshotAt }: { records: readonly Job[]; snapshotAt: string }): ReactNode {
+export function History({ records, snapshotAt }: { records: Records; snapshotAt: string }): ReactNode {
     const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
-    const data = useMemo(() => records.filter((job) => job.status === 'completed').reverse(), [records]);
+    const data = useMemo(() => {
+        const claimed = claimedLaunches(records.launches);
+        return records.jobs
+            .filter((job) => job.status === 'completed')
+            .map((job) => ({ job, launch: claimed.get(job.id)! }))
+            .reverse();
+    }, [records]);
     const columns = useMemo(
         () => [
-            column.accessor('name', {
+            column.accessor((row) => row.job.name, {
+                id: 'name',
                 header: 'Job',
-                cell: ({ row: { original: job } }) => (
-                    <JobDialog
-                        job={job}
-                        snapshotAt={snapshotAt}
-                        trigger={
-                            <Button variant="ghost" className="h-auto min-h-14 flex-col items-start gap-0.5 px-2 text-left whitespace-normal">
-                                <span className="inline-flex items-center gap-1.5 font-semibold">
-                                    {job.name}
-                                    <Icon name="chevron-right" size={10} className="text-muted-foreground" />
-                                </span>
-                                <span className="text-muted-foreground font-mono text-xs">
-                                    Attempt {job.attempt} · {shortDate(job.createdAt)}
-                                </span>
-                            </Button>
-                        }
-                    />
-                ),
+                cell: ({ row }) => {
+                    const { job, launch } = row.original;
+                    return (
+                        <JobDialog
+                            job={job}
+                            launch={launch}
+                            snapshotAt={snapshotAt}
+                            trigger={
+                                <Button variant="ghost" className="h-auto min-h-14 flex-col items-start gap-0.5 px-2 text-left">
+                                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                                        {job.name}
+                                        <Icon name="chevron-right" size={10} className="text-muted-foreground" />
+                                    </span>
+                                    <span className="text-muted-foreground font-mono text-xs">
+                                        {job.repository} · {shortDate(job.createdAt)} {clock(job.createdAt)}
+                                    </span>
+                                </Button>
+                            }
+                        />
+                    );
+                },
             }),
-            column.accessor((job) => outcome(job), {
+            column.accessor((row) => result(row.job, row.launch), {
                 id: 'outcome',
                 header: 'Outcome',
                 filterFn: 'equalsString',
-                cell: ({ row }) => <JobBadge job={row.original} />,
+                cell: ({ getValue }) => <JobBadge result={getValue()} />,
             }),
             column.display({
                 id: 'duration',
                 header: 'Duration',
-                cell: ({ row }) => {
-                    const run = runtime(row.original, snapshotAt);
-                    return <span className="tabular-nums">{run === null ? 'Not started' : duration(run)}</span>;
-                },
+                cell: ({ row }) => <span className="tabular-nums">{duration(runtime(row.original.job, snapshotAt)!)}</span>,
             }),
-            column.display({ id: 'cost', header: 'Estimated cost', cell: () => <EstimatedCost /> }),
+            column.display({
+                id: 'cost',
+                header: () => (
+                    <span className="inline-flex items-center gap-1">
+                        Estimated cost
+                        <Help field="Estimated cost per job">{costHelp}</Help>
+                    </span>
+                ),
+                cell: ({ row }) => <span className="tabular-nums">{money(cost(row.original.launch, snapshotAt))}</span>,
+            }),
             column.display({
                 id: 'github',
                 header: 'GitHub',
-                cell: ({ row: { original: job } }) => (
+                cell: ({ row }) => (
                     <Button asChild variant="ghost" size="icon" className="size-11">
-                        <a href={job.htmlUrl} target="_blank" rel="noopener noreferrer" aria-label={`View attempt ${job.attempt} on GitHub`}>
+                        <a
+                            href={row.original.job.htmlUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`View ${row.original.job.name} on GitHub (mock link)`}
+                        >
                             <Icon name="github" size={18} />
                         </a>
                     </Button>
@@ -85,8 +109,8 @@ export function History({ records, snapshotAt }: { records: readonly Job[]; snap
         onColumnFiltersChange: setColumnFilters,
         getCoreRowModel: getCoreRowModel(),
         getFilteredRowModel: getFilteredRowModel(),
-        getFacetedRowModel: getFacetedRowModel(),
-        getFacetedUniqueValues: getFacetedUniqueValues(),
+        getPaginationRowModel: getPaginationRowModel(),
+        initialState: { pagination: { pageSize: 10 } },
     });
     const outcomeColumn = table.getColumn('outcome')!;
     return (
@@ -107,16 +131,16 @@ export function History({ records, snapshotAt }: { records: readonly Job[]; snap
                         value={(outcomeColumn.getFilterValue() as string) ?? allOutcomes}
                         onValueChange={(value) => outcomeColumn.setFilterValue(value === allOutcomes ? undefined : value)}
                     >
-                        <SelectTrigger id="outcome-filter" className="bg-card min-w-36 data-[size=default]:h-10">
+                        <SelectTrigger id="outcome-filter" className="bg-card min-w-40 data-[size=default]:h-10">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem value={allOutcomes} className="min-h-10">
                                 All outcomes
                             </SelectItem>
-                            {[...outcomeColumn.getFacetedUniqueValues().keys()].map((result: string) => (
-                                <SelectItem key={result} value={result} className="min-h-10">
-                                    {result}
+                            {results.map((option) => (
+                                <SelectItem key={option} value={option} className="min-h-10">
+                                    {option}
                                 </SelectItem>
                             ))}
                         </SelectContent>
@@ -124,9 +148,7 @@ export function History({ records, snapshotAt }: { records: readonly Job[]; snap
                 </div>
             </div>
             {table.getRowModel().rows.length ? (
-                <Table
-                    containerProps={{ role: 'region', 'aria-label': 'Completed attempts', tabIndex: 0, className: 'focus-visible:-outline-offset-2' }}
-                >
+                <Table containerProps={{ role: 'region', 'aria-label': 'Completed jobs', tabIndex: 0, className: 'focus-visible:-outline-offset-2' }}>
                     <TableHeader className="bg-muted">
                         {table.getHeaderGroups().map((group) => (
                             <TableRow key={group.id}>
@@ -153,6 +175,22 @@ export function History({ records, snapshotAt }: { records: readonly Job[]; snap
             ) : (
                 <p className="text-muted-foreground px-5 py-8 text-sm">No completed jobs match this selection.</p>
             )}
+            <nav aria-label="History pages" className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5">
+                <p role="status" className="text-muted-foreground text-xs tabular-nums">
+                    {quantity(table.getFilteredRowModel().rows.length, 'job')} · page {table.getState().pagination.pageIndex + 1} of{' '}
+                    {Math.max(table.getPageCount(), 1)}
+                </p>
+                <div className="flex gap-2">
+                    <Button variant="outline" className="min-h-10" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>
+                        <Icon name="chevron-left" size={12} />
+                        Previous
+                    </Button>
+                    <Button variant="outline" className="min-h-10" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>
+                        Next
+                        <Icon name="chevron-right" size={12} />
+                    </Button>
+                </div>
+            </nav>
         </Card>
     );
 }

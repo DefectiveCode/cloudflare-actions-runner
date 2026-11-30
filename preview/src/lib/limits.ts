@@ -29,8 +29,7 @@ export const limitsSchema = z
 
 export type Limits = z.infer<typeof limitsSchema>;
 
-const defaults: Limits = { concurrent: 2, unclaimed: 5, lifetime: 60 };
-const key = 'cloudflare-actions-runner:preview:limits';
+const key = 'cloudflare-actions-runner:installation:limits';
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void): () => void {
@@ -43,7 +42,7 @@ export function saveLimits(limits: Limits): void {
     listeners.forEach((listener) => listener());
 }
 
-export function useLimits(): Limits {
+export function useLimits(defaults: Limits): Limits {
     const stored = useSyncExternalStore(
         subscribe,
         () => localStorage.getItem(key) ?? '',

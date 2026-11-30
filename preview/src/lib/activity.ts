@@ -1,0 +1,110 @@
+import { secondsBetween } from './jobs';
+import type { Job } from '../../proof';
+
+export const problemReasons = {
+    failed_to_start: {
+        label: 'Failed to start',
+        help: 'Cloudflare did not bring the container up, so no runner registered. A replacement runner was launched.',
+    },
+    unclaimed_timeout: {
+        label: 'Never claimed',
+        help: 'The runner started but GitHub gave it no job before the unclaimed timeout. A replacement runner was launched.',
+    },
+    lifetime_limit: {
+        label: 'Hit time limit',
+        help: 'The runner reached its maximum lifetime while the job was still running, so it was stopped and the job failed.',
+    },
+} as const;
+
+export type ProblemReason = keyof typeof problemReasons;
+
+export type Launch = Readonly<{
+    id: string;
+    jobId: number;
+    runnerName: string;
+    profile: string;
+    launchedAt: string;
+    claimedAt: string | null;
+    stoppedAt: string | null;
+    stopReason: ProblemReason | 'job_completed' | null;
+}>;
+
+export type ProblemLaunch = Launch & { stoppedAt: string; stopReason: ProblemReason };
+
+export type RunnerState = 'starting' | 'waiting' | 'running' | 'stopping';
+
+export type Health = Readonly<{ status: 'needs_setup' | 'connected' | 'verified'; lastEventAt: string | null }>;
+
+export type Installation = Readonly<{ organization: string; repositories: readonly string[]; runnerVersion: string }>;
+
+export type Snapshot = Readonly<{
+    snapshotAt: string;
+    installation: Installation;
+    health: Health;
+    limits: Readonly<{ concurrent: number; unclaimed: number; lifetime: number }>;
+    liveRunners: readonly Readonly<{ launchId: string; state: RunnerState }>[];
+    launches: readonly Launch[];
+    jobs: readonly Job[];
+}>;
+
+const memoryRate = 8 * 0.0000025;
+const diskRate = 16 * 0.00000007;
+const cpuRate = 2 * 0.00002;
+export const listRate = memoryRate + diskRate + cpuRate;
+
+export const costHelp =
+    'Upper-bound estimate at Cloudflare list price from container launch to stop, assuming full CPU. Excludes included allowances, Workers/Durable Object fees and egress. Not an invoice.';
+
+export const cost = (launch: Launch, snapshotAt: string) => secondsBetween(launch.launchedAt, launch.stoppedAt ?? snapshotAt) * listRate;
+export const totalCost = (launches: readonly Launch[], snapshotAt: string) => launches.reduce((sum, launch) => sum + cost(launch, snapshotAt), 0);
+export const money = (value: number) => (value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`);
+
+export const isProblem = (launch: Launch): launch is ProblemLaunch => launch.stopReason !== null && launch.stopReason !== 'job_completed';
+
+export const claimedLaunches = (launches: readonly Launch[]) =>
+    new Map(launches.filter((launch) => launch.claimedAt).map((launch) => [launch.jobId, launch]));
+
+export const results = ['Succeeded', 'Job failed', 'Runner problem', 'Canceled'] as const;
+export type Result = (typeof results)[number] | 'Running';
+
+const conclusions: Record<string, Result> = { success: 'Succeeded', failure: 'Job failed', cancelled: 'Canceled' };
+export const result = (job: Job, launch: Launch): Result =>
+    launch.stopReason === 'lifetime_limit' ? 'Runner problem' : job.conclusion ? conclusions[job.conclusion] : 'Running';
+
+export type Records = Readonly<{ jobs: readonly Job[]; launches: readonly Launch[] }>;
+
+export function periodRecords({ jobs, launches, snapshotAt }: Snapshot, days: number): Records {
+    const from = new Date(Date.parse(`${snapshotAt.slice(0, 10)}T00:00:00Z`) - (days - 1) * 86_400_000).toISOString();
+    return { jobs: jobs.filter((job) => job.createdAt >= from), launches: launches.filter((launch) => launch.launchedAt >= from) };
+}
+
+export function summarize({ jobs, launches }: Records, snapshotAt: string) {
+    const claimed = claimedLaunches(launches);
+    const finished = jobs.filter((job) => job.status === 'completed');
+    const counted = finished.map((job) => result(job, claimed.get(job.id)!));
+    const count = (value: Result) => counted.filter((item) => item === value).length;
+    return {
+        run: finished.length,
+        succeeded: count('Succeeded'),
+        failed: count('Job failed'),
+        canceled: count('Canceled'),
+        problems: launches.filter(isProblem).length,
+        cost: totalCost(launches, snapshotAt),
+    };
+}
+
+export function buckets({ jobs, launches }: Records, snapshotAt: string, days: number) {
+    const hourly = days === 1;
+    const step = hourly ? 3_600_000 : 86_400_000;
+    const length = hourly ? 13 : 10;
+    const count = hourly ? Number(snapshotAt.slice(11, 13)) + 1 : days;
+    const claimed = claimedLaunches(launches);
+    return Array.from({ length: count }, (_, index) => {
+        const at = new Date(Date.parse(snapshotAt) - (count - 1 - index) * step).toISOString();
+        const key = at.slice(0, length);
+        const own = jobs.filter((job) => job.createdAt.startsWith(key));
+        const outcomes = summarize({ jobs: own, launches: own.flatMap((job) => claimed.get(job.id) ?? []) }, snapshotAt);
+        const opened = launches.filter((launch) => launch.launchedAt.startsWith(key));
+        return { at, ...outcomes, problems: opened.filter(isProblem).length, cost: totalCost(opened, snapshotAt) };
+    });
+}

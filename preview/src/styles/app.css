@@ -28,6 +28,9 @@
     --wait: #687c91;
     --success: #176641;
     --success-surface: #e9f6ef;
+    --warning: #8a5006;
+    --warning-surface: #fdf1db;
+    --chart-warning: #e0a020;
     color-scheme: light;
 }
 
@@ -58,6 +61,8 @@
     --color-wait: var(--wait);
     --color-success: var(--success);
     --color-success-surface: var(--success-surface);
+    --color-warning: var(--warning);
+    --color-warning-surface: var(--warning-surface);
     --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
     --font-mono: ui-monospace, 'SFMono-Regular', Consolas, monospace;
 }

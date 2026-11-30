@@ -1,0 +1,43 @@
+import type { FormEvent, ReactNode } from 'react';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { Brand, FooterLogo, MockPill } from '~/components/app/shell';
+import { Button } from '~/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
+import { Input } from '~/components/ui/input';
+import { Label } from '~/components/ui/label';
+
+export const Route = createFileRoute('/sign-in')({ component: SignIn });
+
+function SignIn(): ReactNode {
+    const navigate = useNavigate();
+    function submit(event: FormEvent): void {
+        event.preventDefault();
+        navigate({ to: '/' });
+    }
+    return (
+        <main className="bg-night flex flex-1 flex-col items-center justify-center gap-6 px-4 py-10 text-white">
+            <Brand />
+            <Card className="w-full max-w-sm gap-5">
+                <CardHeader>
+                    <CardTitle className="text-2xl">
+                        <h1>Sign in</h1>
+                    </CardTitle>
+                </CardHeader>
+                <CardContent>
+                    <form onSubmit={submit} className="space-y-4">
+                        <div className="space-y-1.5">
+                            <Label htmlFor="owner-key">Owner key</Label>
+                            <Input id="owner-key" type="password" autoComplete="current-password" required className="h-11" />
+                        </div>
+                        <Button type="submit" variant="brand" className="min-h-11 w-full">
+                            Sign in
+                        </Button>
+                        <p className="text-muted-foreground text-xs">Set during deployment. Lost it? Rotate OWNER_KEY in Cloudflare.</p>
+                    </form>
+                </CardContent>
+            </Card>
+            <MockPill />
+            <FooterLogo />
+        </main>
+    );
+}

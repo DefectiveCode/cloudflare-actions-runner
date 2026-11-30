@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
-import { jobs, snapshotAt } from '../../proof';
+import { mockSnapshot } from './mock';
 
-export const getSnapshot = createServerFn({ method: 'GET' }).handler(() => ({ snapshotAt, jobs }));
+export const getSnapshot = createServerFn({ method: 'GET' }).handler(() => mockSnapshot());
 
 export const snapshotQuery = () => queryOptions({ queryKey: ['snapshot'], queryFn: () => getSnapshot() });

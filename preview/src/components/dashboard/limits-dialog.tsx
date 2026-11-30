@@ -33,11 +33,9 @@ export function LimitsDialog({ limits }: { limits: Limits }): ReactNode {
             </DialogTrigger>
             <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain">
                 <header className="space-y-1.5 pr-10">
-                    <p className="eyebrow">Browser-local preview</p>
+                    <p className="eyebrow">Installation</p>
                     <DialogTitle className="text-2xl leading-tight">Runner limits</DialogTitle>
-                    <DialogDescription>
-                        Saved in this browser only. These values do not change the policy enforced by an installation.
-                    </DialogDescription>
+                    <DialogDescription>Applies to new runners on this installation.</DialogDescription>
                 </header>
                 <form
                     onSubmit={save}
