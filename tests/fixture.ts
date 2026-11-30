@@ -1,7 +1,14 @@
+import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
 import { route } from '../app/server/route';
 import { RunnerProof, type Env } from '../app/server/runner';
 
-export { Coordinator } from '../app/server/coordinator';
+export { Coordinator };
+
+export class TestCoordinator extends Coordinator {
+    async backfill(queued: QueuedJobs[]) {
+        await this.backfillQueued(async () => queued);
+    }
+}
 
 export class TestRunner extends RunnerProof {
     protected starts: ContainerStartupOptions[] = [];

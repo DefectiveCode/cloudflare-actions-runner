@@ -1,14 +1,10 @@
-import type { components } from '@octokit/openapi-webhooks-types';
+import { Webhooks, type EmitterWebhookEvent } from '@octokit/webhooks';
+import { isUtf8 } from 'node:buffer';
+import { hasRunnerLabel, installation } from './coordinator';
 import type { Env } from './runner';
 
 const instanceName = 'proof';
 const encoder = new TextEncoder();
-
-async function signedByGitHub(body: ArrayBuffer, signature: string | null, secret?: string) {
-    if (!secret || !signature || !/^sha256=[0-9a-f]{64}$/.test(signature)) return false;
-    const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-    return crypto.subtle.verify('HMAC', key, Uint8Array.fromHex(signature.slice(7)), body);
-}
 
 export async function status(request: Request, env: Env) {
     const expected = encoder.encode(`Bearer ${env.STATUS_TOKEN}`);
@@ -19,7 +15,7 @@ export async function status(request: Request, env: Env) {
     return Response.json(await env.RUNNER_PROOF.getByName(instanceName).status(), { headers: { 'Cache-Control': 'no-store' } });
 }
 
-function isProofJob(event: components['schemas']['webhook-workflow-job-queued']) {
+function isProofJob(event: EmitterWebhookEvent<'workflow_job.queued'>['payload']) {
     const job = event?.workflow_job;
 
     return (
@@ -32,21 +28,29 @@ function isProofJob(event: components['schemas']['webhook-workflow-job-queued'])
         Number.isSafeInteger(job.id) &&
         Number.isSafeInteger(job.run_id) &&
         Array.isArray(job.labels) &&
-        job.labels.length === 1 &&
-        job.labels[0] === `cloudflare=${job.run_id}/runner=2cpu-linux-x64`
+        hasRunnerLabel(job)
     );
 }
 
 export async function webhook(request: Request, env: Env) {
-    const body = await request.arrayBuffer();
-    if (!(await signedByGitHub(body, request.headers.get('X-Hub-Signature-256'), env.WEBHOOK_SECRET))) return new Response(null, { status: 401 });
+    const signature = request.headers.get('X-Hub-Signature-256');
+    if (!signature || !/^sha256=[0-9a-f]{64}$/.test(signature)) return new Response(null, { status: 401 });
+    const id = request.headers.get('X-GitHub-Delivery');
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (!id || !isUtf8(bytes)) return new Response(null, { status: 400 });
 
-    const delivered = new Response(null, { status: 204 });
-    if (request.headers.get('X-GitHub-Event') !== 'workflow_job') return delivered;
+    const body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    const coordinator = installation(env);
+    const secret = await coordinator.webhookSecret();
+    if (!secret || !body) return new Response(null, { status: 401 });
+    const webhooks = new Webhooks({ secret });
+    if (!(await webhooks.verify(body, signature))) return new Response(null, { status: 401 });
 
-    const event: components['schemas']['webhook-workflow-job-queued'] = JSON.parse(new TextDecoder().decode(body));
-    if (!isProofJob(event)) return delivered;
-
-    await env.RUNNER_PROOF.getByName(instanceName).start(String(event.workflow_job.id));
-    return delivered;
+    webhooks.on('workflow_run', ({ payload }) => coordinator.recordRun(id, payload.repository.id, payload.workflow_run));
+    webhooks.on('workflow_job', ({ payload }) => coordinator.recordJob(id, payload.repository.id, payload.workflow_job));
+    webhooks.on('workflow_job.queued', async ({ payload }) => {
+        if (isProofJob(payload)) await env.RUNNER_PROOF.getByName(instanceName).start(String(payload.workflow_job.id));
+    });
+    await webhooks.receive({ id, name: request.headers.get('X-GitHub-Event'), payload: JSON.parse(body) } as EmitterWebhookEvent);
+    return new Response(null, { status: 204 });
 }

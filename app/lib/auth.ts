@@ -3,14 +3,14 @@ import { createMiddleware, createServerFn } from '@tanstack/react-start';
 import { deleteCookie, getCookie, getRequestHeader, setCookie, setResponseStatus } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
 import { claimSchema, signInSchema } from './claim';
-import { sessionSeconds, type SignedIn } from '../server/coordinator';
+import { installation, sessionSeconds, type SignedIn } from '../server/coordinator';
 import type { Env } from '../server/runner';
 
 const sessionCookie = '__Host-runner_session';
 const cookieOptions = { path: '/', secure: true, httpOnly: true, sameSite: 'lax' } as const;
 
 const bindings = () => env as unknown as Env;
-const coordinator = () => bindings().COORDINATOR.getByName('installation');
+const coordinator = () => installation(bindings());
 const client = () => getRequestHeader('cf-connecting-ip') ?? 'unknown';
 
 function reject(error: 'refused' | 'limited', refused: string): never {
