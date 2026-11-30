@@ -34,17 +34,20 @@ export class RunnerProof extends RunnerObject {
         try {
             await super.boot(container, jitConfig);
         } catch {
-            storage.kv.put('lifecycle', 'start-error');
+            this.transition([undefined], 'start-error');
             await storage.sync();
             throw new Error('Runner container start rejected');
         }
-        storage.kv.put('lifecycle', 'start-accepted');
+        this.transition([undefined], 'start-accepted');
     }
 
     protected async exited(_container: Container, outcome: string) {
+        this.transition([undefined, 'start-accepted'], outcome);
+    }
+
+    protected transition(from: (string | undefined)[], to: string) {
         const kv = this.ctx.storage.kv;
-        const lifecycle = kv.get<string>('lifecycle');
-        if (lifecycle !== 'alarm-stopping' && lifecycle !== 'alarm-destroyed') kv.put('lifecycle', outcome);
+        if (from.includes(kv.get<string>('lifecycle'))) kv.put('lifecycle', to);
     }
 
     async status() {
@@ -66,6 +69,6 @@ export class RunnerProof extends RunnerObject {
         const storage = this.ctx.storage;
         if (!container.running && storage.kv.get('lifecycle') !== 'alarm-stopping') return;
         await this.persistAndDestroy('lifecycle', 'alarm-stopping');
-        storage.kv.put('lifecycle', 'alarm-destroyed');
+        this.transition(['alarm-stopping'], 'alarm-destroyed');
     }
 }

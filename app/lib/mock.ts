@@ -1,4 +1,4 @@
-import { runnerLabel, runnerProfile } from './cloudflare';
+import { runnerLabel, runnerProfile, type StopReason } from './cloudflare';
 import { releaseLimits } from './limits';
 import type { Launch, ProblemReason, Run, Snapshot } from './activity';
 import type { Onboarding } from './onboarding';
@@ -40,6 +40,7 @@ const problems: Record<string, ProblemReason> = {
     '0:1': 'failed_to_start',
     '0:3': 'unclaimed_timeout',
     '0:5': 'lifetime_limit',
+    '1:2': 'lost',
     '2:4': 'failed_to_start',
     '4:2': 'lifetime_limit',
     '5:2': 'unclaimed_timeout',
@@ -143,11 +144,13 @@ export function mockSnapshot(onboarding: Onboarding): Snapshot {
         workload: (typeof workloads)[number],
         launchedAt: number,
         claimedAt: number,
-        end: { completedAt: number; conclusion: string; reason: 'completed' | 'lifetime_limit' } | null
+        end: { completedAt: number; conclusion: string; reason: StopReason } | null
     ): Launch {
         const entry = launch(job, launchedAt, {
             claimedAt: at(claimedAt),
-            stoppedAt: end && at(end.reason === 'lifetime_limit' ? end.completedAt : end.completedAt + 4000),
+            stoppedAt:
+                end &&
+                at(end.completedAt + { completed: 4000, lifetime_limit: 0, lost: -4000, failed_to_start: 0, unclaimed_timeout: 0 }[end.reason]),
             stopReason: end && end.reason,
         });
         jobs[jobs.indexOf(job)] = {
@@ -186,13 +189,13 @@ export function mockSnapshot(onboarding: Onboarding): Snapshot {
             }
             const claimedAt = launchedAt + (28 + next(45)) * 1000;
             const roll = next(100);
-            const conclusion = reason === 'lifetime_limit' || roll < 11 ? 'failure' : roll < 15 ? 'cancelled' : 'success';
+            const conclusion = reason === 'lifetime_limit' || reason === 'lost' || roll < 11 ? 'failure' : roll < 15 ? 'cancelled' : 'success';
             const length = Math.round(workload.seconds * (0.7 + next(70) / 100) * (conclusion === 'success' ? 1 : 0.6));
             const completedAt = reason === 'lifetime_limit' ? launchedAt + limits.lifetime * 60_000 : claimedAt + length * 1000;
             const entry = claim(job, workload, launchedAt, claimedAt, {
                 completedAt,
                 conclusion,
-                reason: reason === 'lifetime_limit' ? reason : 'completed',
+                reason: reason === 'lifetime_limit' || reason === 'lost' ? reason : 'completed',
             });
             slots[slot] = Date.parse(entry.stoppedAt!);
         });

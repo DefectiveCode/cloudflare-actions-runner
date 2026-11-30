@@ -155,6 +155,7 @@ test('startup failure consumes the attempt', async () => {
 
 test.each([
     ['test-exit', 'exit-observed'],
+    ['test-early-exit', 'exit-observed'],
     ['test-monitor-error', 'monitor-error'],
 ])('records %s separately from an alarm without exposing monitor details', async (jit, lifecycle) => {
     await setup({ JIT_CONFIG: jit });

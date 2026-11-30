@@ -28,7 +28,14 @@ async function installation(name: string) {
     const namespace = await runtime.getDurableObjectNamespace('RUNNER');
     const container = (launch: unknown) => namespace.getByName(String(launch)) as unknown as TestContainer;
     const starts = (launch: unknown) => container(launch).starts();
-    return { stub, send, query, launches, stop, starts, container };
+    const label = async () => (await query('SELECT failures, next_launch_at - last_counted_at AS backoff FROM labels'))[0];
+    const elapse = () => query('UPDATE labels SET last_counted_at = last_counted_at - 600000, next_launch_at = next_launch_at - 600000');
+    const overdue = (column: 'pickup_by' | 'stop_by', name: unknown) => query(`UPDATE launches SET ${column} = 1 WHERE name = '${name}'`);
+    const live = async () => (await launches()).filter((row) => row.stopped_at === null);
+    const until = async (condition: () => Promise<boolean>) => {
+        while (!(await condition())) await Bun.sleep(5);
+    };
+    return { stub, send, query, launches, stop, starts, container, label, elapse, overdue, live, until };
 }
 
 const running = (runnerId: unknown) => ({ status: 'in_progress', started_at: '2026-11-30T03:57:47Z', runner_id: runnerId });
@@ -100,41 +107,48 @@ test('assigned runners stop covering the queue, per repository', async () => {
     ]);
 });
 
-test('a failed JIT request or start frees its slot, backs off and gives the job up once its retries are spent', async () => {
-    const { stub, send, query, launches, starts, container } = await installation('failures');
-    const job = async () => (await query('SELECT launch_failures, gave_up_at FROM jobs'))[0];
-    const expireBackoff = () => query('UPDATE launches SET stopped_at = 1');
-    await stub.saveSettings({ concurrent: 2, unclaimed: 5, lifetime: 60, retries: 2 });
-    await stub.failJit(1);
+test('failures count once per round, back off, pause the label with one probe and reset on a settings save', async () => {
+    const { stub, send, query, launches, starts, container, label, elapse } = await installation('rounds');
+    const settings = { concurrent: 5, unclaimed: 5, lifetime: 60, retries: 3 };
+    await stub.saveSettings(settings);
+    await stub.failJit(1000);
+    await stub.backfill([{ repository, jobs: [1, 2, 3, 4, 5].map((id) => ({ ...workflowJob, id })) as never }]);
+    expect(await launches()).toHaveLength(5);
+    expect(await label()).toEqual({ failures: 1, backoff: 30_000 });
+    const [{ next_launch_at }] = await query('SELECT next_launch_at FROM labels');
+    expect(await stub.armed()).toBe(Number(next_launch_at));
     await send(1);
-    const [failed] = await launches();
-    expect(failed).toMatchObject({ runner_id: null, stop_reason: 'failed_to_start', cleanup: null });
-    expect(failed.stopped_at).not.toBeNull();
-    expect(await starts(failed.name)).toEqual([]);
-    expect(await job()).toEqual({ launch_failures: 1, gave_up_at: null });
+    expect(await launches()).toHaveLength(5);
 
-    await send(1);
-    expect(await launches()).toHaveLength(1);
-    expect(await stub.armed()).toBe(Number(failed.stopped_at) + 30_000);
-
-    await stub.issueJit('test-start-failure');
-    await expireBackoff();
+    for (const [failures, backoff] of [
+        [2, 60_000],
+        [3, 90_000],
+        [4, 300_000],
+    ]) {
+        await elapse();
+        await stub.tick();
+        expect(await label()).toEqual({ failures, backoff });
+    }
+    expect(await launches()).toHaveLength(20);
+    await elapse();
     await stub.tick();
-    const rejected = (await launches())[1];
-    expect(rejected).toMatchObject({ runner_id: 2, stop_reason: 'failed_to_start', cleanup: 'removed' });
-    expect(rejected.name).not.toBe(failed.name);
-    expect(await stub.deletions()).toEqual([2]);
+    await stub.tick();
+    expect(await launches()).toHaveLength(21);
+    expect((await query('SELECT SUM(misses) AS total FROM jobs'))[0].total).toBe(0);
+
+    await stub.saveSettings({ ...settings, retries: 0 });
+    expect(await launches()).toHaveLength(26);
+    expect(await label()).toEqual({ failures: 1, backoff: 300_000 });
+
+    await stub.failJit(0);
+    await stub.issueJit('test-start-failure');
+    await elapse();
+    await stub.tick();
+    const rejected = (await launches()).at(-1)!;
+    expect(rejected).toMatchObject({ stop_reason: 'failed_to_start', cleanup: 'removed' });
+    expect(await stub.deletions()).toEqual([Number(rejected.runner_id)]);
     await container(rejected.name).start('late', 60_000);
     expect(await starts(rejected.name)).toHaveLength(1);
-
-    await expireBackoff();
-    await stub.tick();
-    expect((await job()).launch_failures).toBe(3);
-    expect((await job()).gave_up_at).not.toBeNull();
-    await expireBackoff();
-    await stub.tick();
-    expect(await launches()).toHaveLength(3);
-
     await container('stopped-first').stop();
     await container('stopped-first')
         .recreate()
@@ -145,109 +159,90 @@ test('a failed JIT request or start frees its slot, backs off and gives the job 
     expect(await starts('twice')).toHaveLength(1);
 });
 
-test('an unclaimed runner is removed from GitHub before it is stopped, and only a still-queued job is charged', async () => {
-    const { stub, send, query, launches, container } = await installation('unclaimed');
-    const overdue = (name: unknown) => query(`UPDATE launches SET pickup_by = 1 WHERE name = '${name}'`);
-    const failures = async () => (await query('SELECT job_id, status, launch_failures FROM jobs ORDER BY job_id')).map(Object.values);
+test('only jobs that waited through an idle window collect misses, and a stuck job drops out while siblings run', async () => {
+    const { stub, send, query, launches, label, elapse, overdue, live } = await installation('misses');
+    const jobs = async () => (await query('SELECT job_id, status, misses FROM jobs ORDER BY job_id')).map(Object.values);
+    const expire = async () => {
+        await overdue('pickup_by', (await live())[0].name);
+        await stub.tick();
+    };
+    await stub.saveSettings({ concurrent: 1, unclaimed: 2, lifetime: 60, retries: 1 });
+    await send(9);
+    await send(9, { ...done, conclusion: 'cancelled' });
+    await Bun.sleep(5);
+    await send(1);
+    await expire();
+    expect((await launches())[0]).toMatchObject({ stop_reason: 'unclaimed_timeout', cleanup: 'removed' });
+    expect(await label()).toBeUndefined();
+
+    await stub.forgetRunner(Number((await live())[0].runner_id));
+    await expire();
+    expect((await launches())[1]).toMatchObject({ stop_reason: 'unclaimed_timeout', cleanup: 'absent' });
+    expect(await label()).toBeUndefined();
+
+    await expire();
+    expect(await label()).toEqual({ failures: 1, backoff: 30_000 });
+    await elapse();
+    await stub.tick();
+    await Bun.sleep(5);
+    await send(2);
+    await expire();
+    expect(await label()).toEqual({ failures: 2, backoff: 300_000 });
+    expect(await jobs()).toEqual([
+        [1, 'queued', 2],
+        [2, 'queued', 0],
+        [9, 'completed', 0],
+    ]);
+
+    await elapse();
+    await stub.tick();
+    const [probe] = await live();
+    await send(2, running(probe.runner_id));
+    expect((await label()).failures).toBe(0);
+    expect((await jobs())[0]).toEqual([1, 'queued', 2]);
+    await stub.tick();
+    expect(await launches()).toHaveLength(5);
+
+    await send(1, running(99));
+    expect((await jobs())[0]).toEqual([1, 'in_progress', 2]);
+});
+
+test('pickup expiry keeps one retry time while GitHub refuses, and a claim during the delete wins', async () => {
+    const { stub, send, launches, container, overdue } = await installation('unclaimed');
     await stub.saveSettings({ concurrent: 1, unclaimed: 2, lifetime: 60, retries: 3 });
     await send(1);
-    await send(2, { created_at: '2026-11-30T03:57:00Z' });
     const [first] = await launches();
     expect(await stub.armed()).toBe(Number(first.pickup_by));
 
-    await overdue(first.name);
+    await overdue('pickup_by', first.name);
     await stub.refuseDelete(true);
     await stub.tick();
-    expect((await launches())[0]).toMatchObject({ stopped_at: null, stop_requested_at: null });
-    expect(await container(first.name).isRunning()).toBe(true);
-    const retryAt = Number(await stub.armed());
-    expect(retryAt).toBeLessThanOrEqual(Date.now() + 30_000);
+    const [refused] = await launches();
+    expect(refused).toMatchObject({ stopped_at: null, stop_requested_at: null });
+    expect(await stub.armed()).toBe(Number(refused.retry_at));
+    expect(Number(refused.retry_at)).toBeLessThanOrEqual(Date.now() + 30_000);
     await Bun.sleep(5);
-    await send(2);
-    expect(await stub.armed()).toBe(retryAt);
+    await send(1);
+    expect(await stub.armed()).toBe(Number(refused.retry_at));
 
     await stub.refuseDelete(false);
-    await stub.forgetRunner(1);
-    await stub.reportJob(1, { status: 'completed', conclusion: 'cancelled' });
-    await stub.tick();
-    expect((await launches())[0]).toMatchObject({ stop_reason: 'unclaimed_timeout', cleanup: 'removed' });
-    expect(await container(first.name).isRunning()).toBe(false);
-    expect(await stub.deletions()).toEqual([1]);
-    expect(await failures()).toEqual([
-        [1, 'completed', 0],
-        [2, 'queued', 1],
-    ]);
-
-    await query('UPDATE launches SET stopped_at = 1');
-    await stub.tick();
-    const replacement = (await launches())[1];
-    expect(replacement).toMatchObject({ runner_id: 2, stopped_at: null });
-    expect(await container(replacement.name).isRunning()).toBe(true);
-});
-
-test('a claim that arrives during pickup expiry, or in the job lookup, is neither stopped as unclaimed nor charged', async () => {
-    const { stub, send, query, launches, container } = await installation('claimed-late');
-    const failures = async () => (await query('SELECT SUM(launch_failures) AS total FROM jobs'))[0].total;
-    await send(1);
-    await send(2);
-    const [first, second] = await launches();
-    await query(`UPDATE launches SET pickup_by = 1 WHERE name = '${first.name}'`);
     await stub.claimDuringDelete({ ...workflowJob, id: 1, ...running(first.runner_id) });
     await stub.tick();
     expect((await launches())[0]).toMatchObject({ stopped_at: null, stop_requested_at: null, stop_reason: null });
     expect(await container(first.name).isRunning()).toBe(true);
-
-    await stub.reportJob(2, { ...running(second.runner_id), ...done, completed_at: new Date(Date.now() - 1000).toISOString() } as never);
-    await container(second.name).exit();
-    while ((await launches())[1].stop_reason !== 'completed') await stub.tick();
-    expect(await query('SELECT * FROM pending_charges')).toEqual([]);
-    expect(await failures()).toBe(0);
 });
 
-test('concurrent failures each count once and move on from a job that has given up', async () => {
-    const { stub, send, query, launches } = await installation('charges');
-    const jobs = async () => (await query('SELECT launch_failures, gave_up_at IS NOT NULL AS gave_up FROM jobs ORDER BY job_id')).map(Object.values);
-    await stub.saveSettings({ concurrent: 2, unclaimed: 2, lifetime: 60, retries: 0 });
-    await send(1);
-    await send(2);
-    await query('UPDATE launches SET pickup_by = 1');
-    await stub.holdLookups(4);
-    await stub.tick();
-    expect(await jobs()).toEqual([
-        [1, 1],
-        [1, 1],
-    ]);
-    await stub.tick();
-    expect(await jobs()).toEqual([
-        [1, 1],
-        [1, 1],
-    ]);
-    expect((await launches()).map((row) => row.stop_reason)).toEqual(['unclaimed_timeout', 'unclaimed_timeout']);
-    expect(await query('SELECT * FROM pending_charges')).toEqual([]);
-});
-
-test('a claimed runner is stopped at its lifetime, and the alarm follows the earliest deadline', async () => {
-    const { stub, send, query, launches, container } = await installation('lifetime');
-    await stub.saveSettings({ concurrent: 2, unclaimed: 2, lifetime: 60, retries: 3 });
-    await send(1);
-    await send(2);
-    const [first, second] = await launches();
+test('the lifetime deadline holds when probes and deletes hang or throw, and the alarm survives a failed pass', async () => {
+    const { stub, send, launches, container, overdue, until } = await installation('lifetime');
+    const reason = async (index: number) => (await launches())[index]?.stop_reason;
+    await stub.saveSettings({ concurrent: 3, unclaimed: 2, lifetime: 60, retries: 3 });
+    for (let id = 1; id <= 3; id++) await send(id);
+    const [first, second, third] = await launches();
     await send(1, running(first.runner_id));
     expect(await stub.armed()).toBe(Number(second.pickup_by));
-    await send(2, running(second.runner_id));
-    expect(Number(await stub.armed())).toBeLessThan(Number(first.stop_by));
+    await send(2, done);
+    await send(3, done);
 
-    await query(`UPDATE launches SET stop_by = 1 WHERE name = '${first.name}'`);
-    await stub.tick();
-    expect((await launches())[0]).toMatchObject({ stop_reason: 'lifetime_limit', cleanup: 'removed' });
-    expect(await container(first.name).isRunning()).toBe(false);
-    expect((await launches())[1]).toMatchObject({ stopped_at: null });
-    await send(1, done);
-    expect((await launches())[0].stop_reason).toBe('lifetime_limit');
-    expect((await query('SELECT SUM(launch_failures) AS total FROM jobs'))[0].total).toBe(0);
-
-    await query(`UPDATE launches SET stop_by = 1 WHERE name = '${second.name}'`);
-    await container(second.name).failProbe();
     await stub.breakAlarm(true);
     expect(
         await stub.tick().then(
@@ -255,25 +250,49 @@ test('a claimed runner is stopped at its lifetime, and the alarm follows the ear
             () => 'threw'
         )
     ).toBe('threw');
-    expect(Number(await stub.armed())).toBeLessThanOrEqual(Date.now() + 30_000);
+    const recovery = Number(await stub.armed());
+    expect(recovery).toBeLessThanOrEqual(Date.now() + 30_000);
+    await send(1, running(first.runner_id));
+    expect(await stub.armed()).toBe(recovery);
     await stub.breakAlarm(false);
-    await stub.tick();
-    expect((await launches())[1]).toMatchObject({ stop_reason: 'lifetime_limit' });
+
+    await container(first.name).holdProbe();
+    await container(second.name).failProbe();
+    await overdue('stop_by', second.name);
+    const held = stub.tick();
+    await until(async () => (await reason(1)) === 'lifetime_limit');
+    await container(first.name).releaseProbe();
+    await held;
+    expect(
+        await container(second.name)
+            .isRunning()
+            .catch(() => 'unprobeable')
+    ).toBe('unprobeable');
+
+    await stub.refuseDelete(true);
+    await stub.holdDelete();
+    await overdue('stop_by', third.name);
+    const deleting = stub.tick();
+    await until(async () => (await reason(2)) === 'lifetime_limit');
+    await stub.releaseDelete();
+    await deleting;
+    expect((await launches())[2].cleanup).toBeNull();
+    await stub.refuseDelete(false);
 
     await stub.holdJit();
-    const held = send(3);
-    while ((await launches()).length < 3) await Bun.sleep(5);
-    await send(3, done);
-    await query('UPDATE launches SET stop_by = 1 WHERE stopped_at IS NULL');
+    const launching = send(4);
+    await until(async () => (await launches()).length === 4);
+    await send(4, done);
+    await overdue('stop_by', (await launches())[3].name);
     await stub.tick();
-    expect((await launches())[2]).toMatchObject({ stop_reason: 'lifetime_limit' });
+    expect(await reason(3)).toBe('lifetime_limit');
     await stub.releaseJit();
-    await held;
-    expect(await container((await launches())[2].name).starts()).toEqual([]);
+    await launching;
+    expect(await container((await launches())[3].name).starts()).toEqual([]);
 });
 
 test('a container exit frees its slot at once and admits the next queued job', async () => {
-    const { stub, send, launches, container } = await installation('installation');
+    const { stub, send, launches, container, label } = await installation('installation');
     await stub.saveSettings({ concurrent: 1, unclaimed: 5, lifetime: 60, retries: 3 });
     const settled = async (index: number) => {
         while (!(await launches())[index]?.runner_id) await Bun.sleep(10);
@@ -295,6 +314,14 @@ test('a container exit frees its slot at once and admits the next queued job', a
     await settled(2);
     expect((await launches())[1]).toMatchObject({ stop_reason: 'completed' });
     expect((await launches()).filter((row) => row.stopped_at === null)).toHaveLength(1);
+
+    const third = await settled(2);
+    await container(third.name).exit();
+    while (!(await label())) await Bun.sleep(10);
+    expect((await launches())[2]).toMatchObject({ stop_reason: 'failed_to_start' });
+    await send(3, running(third.runner_id));
+    expect((await launches())[2]).toMatchObject({ stop_reason: 'lost' });
+    expect((await label()).failures).toBe(0);
 });
 
 test('lowering the limit drains without stopping runners, and raising it or backfilling admits waiting jobs', async () => {

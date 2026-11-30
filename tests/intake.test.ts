@@ -56,8 +56,8 @@ test('signed job deliveries apply once and never move a job backwards', async ()
         started_at: null,
         completed_at: null,
         runner_id: null,
-        launch_failures: 0,
-        gave_up_at: null,
+        queued_since: expect.any(Number),
+        misses: 0,
     };
     await send('late-waiting', { status: 'waiting' });
     await send('queued', finished);
@@ -127,7 +127,7 @@ test('without a connected GitHub App jobs are recorded, nothing is launched and 
     await installation.makeTickDue();
     await installation.tick();
     expect(await rows('SELECT * FROM launches')).toEqual([]);
-    expect(await rows('SELECT status, launch_failures FROM jobs')).toEqual([{ status: 'queued', launch_failures: 0 }]);
+    expect(await rows('SELECT status, misses FROM jobs')).toEqual([{ status: 'queued', misses: 0 }]);
     expect(Number(await installation.armed())).toBeGreaterThan(Date.now() + 4 * 60_000);
 });
 

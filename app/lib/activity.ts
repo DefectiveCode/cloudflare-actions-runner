@@ -82,7 +82,11 @@ export type Result = (typeof results)[number] | 'Running';
 
 const conclusions: Record<string, Result> = { success: 'Succeeded', failure: 'Job failed', cancelled: 'Canceled' };
 export const result = (job: Job, launch: Launch): Result =>
-    launch.stopReason === 'lifetime_limit' ? 'Runner problem' : job.conclusion ? conclusions[job.conclusion] : 'Running';
+    launch.stopReason === 'lifetime_limit' || launch.stopReason === 'lost'
+        ? 'Runner problem'
+        : job.conclusion
+          ? conclusions[job.conclusion]
+          : 'Running';
 
 export type Records = Readonly<{ jobs: readonly Job[]; launches: readonly Launch[] }>;
 
