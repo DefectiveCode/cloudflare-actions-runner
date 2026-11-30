@@ -23,10 +23,10 @@ export class RunnerProof extends DurableObject<Env> {
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
         const container = ctx.container;
-        if (container?.running) {
-            ctx.waitUntil(this.observeExit(container));
-            void ctx.blockConcurrencyWhile(() => container.setInactivityTimeout(lifetimeMs));
-        }
+        if (!container?.running) return;
+
+        ctx.waitUntil(this.observeExit(container));
+        void ctx.blockConcurrencyWhile(() => container.setInactivityTimeout(lifetimeMs));
     }
 
     async start(jobId: string) {
@@ -59,13 +59,10 @@ export class RunnerProof extends DurableObject<Env> {
     }
 
     protected async observeExit(container: Container) {
-        let outcome: string;
-        try {
-            await container.monitor();
-            outcome = 'exit-observed';
-        } catch {
-            outcome = 'monitor-error';
-        }
+        const outcome = await container.monitor().then(
+            () => 'exit-observed',
+            () => 'monitor-error'
+        );
         const kv = this.ctx.storage.kv;
         const lifecycle = kv.get<string>('lifecycle');
         if (lifecycle !== 'alarm-stopping' && lifecycle !== 'alarm-destroyed') kv.put('lifecycle', outcome);
