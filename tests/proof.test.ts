@@ -77,6 +77,17 @@ test('validates raw signatures and requires an independent status token', async 
     expect((await status('')).status).toBe(401);
 });
 
+test.each([
+    ['GET', '/github/webhook'],
+    ['POST', '/status'],
+    ['GET', '/'],
+])('%s %s falls through to the dashboard handler', async (method, path) => {
+    await setup();
+    const response = await fetch(new URL(path, origin), { method, headers: { Authorization: `Bearer ${bindings.STATUS_TOKEN}` } });
+    expect(response.status).toBe(404);
+    expect(await response.text()).toBe('fallback');
+});
+
 test('ignores other deliveries, repositories, branches, jobs and label sets', async () => {
     await setup();
     expect((await deliver(queued, { event: 'ping' })).status).toBe(204);

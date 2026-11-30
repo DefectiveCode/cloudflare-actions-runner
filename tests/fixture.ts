@@ -1,5 +1,5 @@
+import { route } from '../app/server/route';
 import { RunnerProof, type Env } from '../app/server/runner';
-import { status, webhook } from '../app/server/webhook';
 
 export class TestRunner extends RunnerProof {
     protected starts: ContainerStartupOptions[] = [];
@@ -53,6 +53,6 @@ export default {
             await env.TEST_RUNNER.getByName('proof').expire();
             return new Response(null, { status: 204 });
         }
-        return path === '/status' ? status(request, env) : webhook(request, env);
+        return route(request, env, () => new Response('fallback', { status: 404 }));
     },
 };
