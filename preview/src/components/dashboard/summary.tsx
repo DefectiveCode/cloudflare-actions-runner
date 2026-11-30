@@ -1,0 +1,41 @@
+import type { ReactNode } from 'react';
+import { Help } from '~/components/dashboard/job-field';
+import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
+import { costHelp, money, summarize, type Records } from '~/lib/activity';
+import { cn } from '~/lib/utils';
+
+export function Summary({ records, snapshotAt }: { records: Records; snapshotAt: string }): ReactNode {
+    const totals = summarize(records, snapshotAt);
+    const metrics = [
+        ['Jobs run', totals.run, `${totals.canceled} canceled`, 'Finished jobs that a runner picked up in this period.'],
+        ['Succeeded', totals.succeeded, null, 'Jobs GitHub recorded as successful.'],
+        ['Job failures', totals.failed, 'Your workflow', 'The runner worked, but a step in your workflow failed.'],
+        [
+            'Runner problems',
+            totals.problems,
+            'Ours',
+            'Runners that failed to start, were never claimed, or were stopped at the lifetime limit. These are on the runner, not your workflow.',
+        ],
+        ['Estimated cost', money(totals.cost), 'Includes live runners so far', costHelp],
+    ] as const;
+    return (
+        <section aria-label="Activity summary" className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+            {metrics.map(([label, value, note, help], index) => (
+                <Card key={label} className={cn('gap-2 py-4', index === metrics.length - 1 && 'col-span-2 lg:col-span-1')}>
+                    <CardHeader className="px-4">
+                        <CardTitle className="text-muted-foreground flex items-center gap-1 text-sm font-medium">
+                            {label}
+                            <Help field={label}>{help}</Help>
+                        </CardTitle>
+                    </CardHeader>
+                    <CardContent className="px-4">
+                        <p data-metric={label} className="text-3xl font-semibold tracking-tight tabular-nums">
+                            {value}
+                        </p>
+                        {note && <p className="text-muted-foreground mt-1 text-xs">{note}</p>}
+                    </CardContent>
+                </Card>
+            ))}
+        </section>
+    );
+}
