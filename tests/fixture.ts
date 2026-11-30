@@ -1,9 +1,9 @@
 import { RunnerContainer } from '../app/server/container';
-import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
+import { Coordinator, type QueuedJobs, type WorkflowJob } from '../app/server/coordinator';
 import type { GitHubClient, JitRequest } from '../app/server/github';
 import { route } from '../app/server/route';
 import { RunnerProof, type Env } from '../app/server/runner';
-import { workflowJob } from './payloads';
+import { repository, workflowJob } from './payloads';
 
 export { Coordinator };
 
@@ -23,6 +23,17 @@ export class TestCoordinator extends Coordinator {
     async makeTickDue() {
         this.ctx.storage.kv.put('tick_at', 0);
     }
+
+    protected broken = false;
+
+    async breakAlarm(broken: boolean) {
+        this.broken = broken;
+    }
+
+    protected async expire() {
+        if (this.broken) throw new Error('Alarm fixture failure');
+        await super.expire();
+    }
 }
 
 export class AdmissionCoordinator extends TestCoordinator {
@@ -31,9 +42,13 @@ export class AdmissionCoordinator extends TestCoordinator {
     protected jitConfig?: string;
     protected deleted: number[] = [];
     protected refusing = false;
-    protected jobStatuses = new Map<number, string>();
+    protected jobChanges = new Map<number, Partial<WorkflowJob>>();
+    protected duringDelete?: () => Promise<void>;
+    protected lookups?: { waiting: number; release: PromiseWithResolvers<void> };
+    protected holding?: PromiseWithResolvers<void>;
 
     protected github: GitHubClient = {
+        connected: true,
         jitConfig: async (request) => {
             this.requested.push(request);
             if (this.failures > 0) {
@@ -41,13 +56,23 @@ export class AdmissionCoordinator extends TestCoordinator {
                 throw new Error('JIT refused');
             }
             const runnerId = this.requested.filter(({ repo }) => request.repo === 'renamed' || repo === request.repo).length;
+            if (this.holding) await this.holding.promise;
             return { runnerId, encodedJitConfig: this.jitConfig ?? `jit-${request.name}` };
         },
         deleteRunner: async ({ runnerId }) => {
+            await this.duringDelete?.();
             if (this.refusing) throw new Error('Runner is busy');
+            if (this.deleted.includes(runnerId)) return 'absent';
             this.deleted.push(runnerId);
+            return 'deleted';
         },
-        job: async ({ jobId }) => ({ ...workflowJob, id: jobId, status: (this.jobStatuses.get(jobId) ?? 'queued') as 'queued' }),
+        job: async ({ jobId }) => {
+            if (this.lookups) {
+                if (--this.lookups.waiting === 0) this.lookups.release.resolve();
+                await this.lookups.release.promise;
+            }
+            return { ...workflowJob, id: jobId, ...this.jobChanges.get(jobId) } as WorkflowJob;
+        },
         queuedJobs: async () => [],
     };
 
@@ -67,12 +92,36 @@ export class AdmissionCoordinator extends TestCoordinator {
         this.refusing = refusing;
     }
 
+    async forgetRunner(runnerId: number) {
+        this.deleted.push(runnerId);
+    }
+
     async deletions() {
         return this.deleted;
     }
 
-    async reportJob(id: number, status: string) {
-        this.jobStatuses.set(id, status);
+    async reportJob(id: number, changes: Partial<WorkflowJob>) {
+        this.jobChanges.set(id, changes);
+    }
+
+    async claimDuringDelete(job: object) {
+        this.duringDelete = async () => {
+            this.duringDelete = undefined;
+            await this.recordJob('claimed-during-delete', repository, job as never);
+        };
+    }
+
+    async holdLookups(count: number) {
+        this.lookups = { waiting: count, release: Promise.withResolvers() };
+    }
+
+    async holdJit() {
+        this.holding = Promise.withResolvers();
+    }
+
+    async releaseJit() {
+        this.holding!.resolve();
+        this.holding = undefined;
     }
 }
 
@@ -124,8 +173,23 @@ export class TestContainer extends RunnerContainer {
         return this.started;
     }
 
+    protected probeFails = false;
+
     async exit() {
         await this.ctx.container!.destroy();
+    }
+
+    async failProbe() {
+        this.probeFails = true;
+    }
+
+    async isRunning() {
+        if (this.probeFails) throw new Error('Probe fixture failure');
+        return super.isRunning();
+    }
+
+    async recreate() {
+        this.ctx.abort();
     }
 }
 

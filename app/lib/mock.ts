@@ -143,7 +143,7 @@ export function mockSnapshot(onboarding: Onboarding): Snapshot {
         workload: (typeof workloads)[number],
         launchedAt: number,
         claimedAt: number,
-        end: { completedAt: number; conclusion: string; reason: 'job_completed' | 'lifetime_limit' } | null
+        end: { completedAt: number; conclusion: string; reason: 'completed' | 'lifetime_limit' } | null
     ): Launch {
         const entry = launch(job, launchedAt, {
             claimedAt: at(claimedAt),
@@ -192,14 +192,14 @@ export function mockSnapshot(onboarding: Onboarding): Snapshot {
             const entry = claim(job, workload, launchedAt, claimedAt, {
                 completedAt,
                 conclusion,
-                reason: reason === 'lifetime_limit' ? reason : 'job_completed',
+                reason: reason === 'lifetime_limit' ? reason : 'completed',
             });
             slots[slot] = Date.parse(entry.stoppedAt!);
         });
     }
 
     const [suite, , build, browser, plan] = workloads;
-    const finished = (clockTime: string) => ({ completedAt: todayAt(clockTime), conclusion: 'success', reason: 'job_completed' as const });
+    const finished = (clockTime: string) => ({ completedAt: todayAt(clockTime), conclusion: 'success', reason: 'completed' as const });
     const long = claim(queue(todayAt('11:37:58'), browser), browser, todayAt('11:38:04'), todayAt('11:39:00'), null);
     claim(queue(todayAt('12:07:50'), browser), browser, todayAt('12:08:00'), todayAt('12:08:42'), finished('12:21:46'));
     claim(queue(todayAt('12:11:55'), suite), suite, todayAt('12:12:00'), todayAt('12:12:51'), finished('12:22:58'));

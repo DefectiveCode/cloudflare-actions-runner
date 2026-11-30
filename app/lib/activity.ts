@@ -1,3 +1,4 @@
+import type { StopReason } from './cloudflare';
 import { secondsBetween } from './jobs';
 import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
@@ -16,7 +17,11 @@ export const problemReasons = {
         label: 'Hit time limit',
         help: 'The runner reached its maximum lifetime while the job was still running, so it was stopped and the job failed.',
     },
-} as const;
+    lost: {
+        label: 'Runner lost',
+        help: 'The container stopped while its job was still running, before GitHub reported the job complete.',
+    },
+} as const satisfies Record<Exclude<StopReason, 'completed'>, { label: string; help: string }>;
 
 export type ProblemReason = keyof typeof problemReasons;
 
@@ -28,7 +33,7 @@ export type Launch = Readonly<{
     launchedAt: string;
     claimedAt: string | null;
     stoppedAt: string | null;
-    stopReason: ProblemReason | 'job_completed' | null;
+    stopReason: StopReason | null;
 }>;
 
 export type ProblemLaunch = Launch & { stoppedAt: string; stopReason: ProblemReason };
@@ -67,7 +72,7 @@ export const cost = (launch: Launch, snapshotAt: string) => secondsBetween(launc
 export const totalCost = (launches: readonly Launch[], snapshotAt: string) => launches.reduce((sum, launch) => sum + cost(launch, snapshotAt), 0);
 export const money = (value: number) => (value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`);
 
-export const isProblem = (launch: Launch): launch is ProblemLaunch => launch.stopReason !== null && launch.stopReason !== 'job_completed';
+export const isProblem = (launch: Launch): launch is ProblemLaunch => launch.stopReason !== null && launch.stopReason !== 'completed';
 
 export const claimedLaunches = (launches: readonly Launch[]) =>
     new Map(launches.filter((launch) => launch.claimedAt).map((launch) => [launch.jobId, launch]));

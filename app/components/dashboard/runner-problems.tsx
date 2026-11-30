@@ -87,7 +87,7 @@ export function RunnerProblems({ records, jobs, snapshotAt }: { records: Records
                 </p>
             </CardHeader>
             <CardContent className="px-4 sm:px-5">
-                <dl className="grid grid-cols-3 gap-2">
+                <dl className="grid grid-cols-2 gap-2">
                     {(Object.keys(problemReasons) as ProblemReason[]).map((key) => {
                         const matching = problems.filter((launch) => launch.stopReason === key);
                         return (

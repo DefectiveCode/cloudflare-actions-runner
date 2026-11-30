@@ -11,7 +11,10 @@ export abstract class RunnerObject extends DurableObject<Env> {
         if (!container?.running) return;
 
         void ctx.blockConcurrencyWhile(() => container.setInactivityTimeout(ctx.storage.kv.get<Launch>('launch')!.lifetimeMs));
+        ctx.waitUntil(this.observeExit(container));
     }
+
+    protected abstract exited(container: Container, outcome: 'exit-observed' | 'monitor-error'): Promise<void>;
 
     protected async startOnce<T extends Launch>(jitConfig: string, launch: T, deadline?: number) {
         const storage = this.ctx.storage;
@@ -27,20 +30,32 @@ export abstract class RunnerObject extends DurableObject<Env> {
 
         const container = this.ctx.container!;
         await this.boot(container, jitConfig);
+        this.ctx.waitUntil(this.observeExit(container));
         await container.setInactivityTimeout(launch.lifetimeMs);
     }
 
     protected async boot(container: Container, jitConfig: string) {
         container.start({ env: { ACTIONS_RUNNER_INPUT_JITCONFIG: jitConfig }, enableInternet: true });
     }
+
+    protected async observeExit(container: Container) {
+        const outcome = await container.monitor().then(
+            () => 'exit-observed' as const,
+            () => 'monitor-error' as const
+        );
+        await this.exited(container, outcome);
+    }
+
+    protected async persistAndDestroy(key: string, value: unknown) {
+        const storage = this.ctx.storage;
+        storage.kv.put(key, value);
+        await storage.sync();
+        const container = this.ctx.container!;
+        if (container.running) await container.destroy();
+    }
 }
 
 export class RunnerContainer extends RunnerObject {
-    constructor(ctx: DurableObjectState, env: Env) {
-        super(ctx, env);
-        if (ctx.container?.running) ctx.waitUntil(this.reportExit(ctx.container));
-    }
-
     async start(jitConfig: string, lifetimeMs: number) {
         await this.startOnce(jitConfig, { lifetimeMs });
     }
@@ -50,19 +65,10 @@ export class RunnerContainer extends RunnerObject {
     }
 
     async stop() {
-        this.ctx.storage.kv.put('stopped', true);
-        await this.ctx.storage.sync();
-        const container = this.ctx.container!;
-        if (container.running) await container.destroy();
+        await this.persistAndDestroy('stopped', true);
     }
 
-    protected async boot(container: Container, jitConfig: string) {
-        await super.boot(container, jitConfig);
-        this.ctx.waitUntil(this.reportExit(container));
-    }
-
-    protected async reportExit(container: Container) {
-        await container.monitor().catch((error) => console.error('Runner container exited with an error', error));
+    protected async exited(container: Container) {
         if (!container.running) await installation(this.env).exited(this.ctx.id.name!);
     }
 }

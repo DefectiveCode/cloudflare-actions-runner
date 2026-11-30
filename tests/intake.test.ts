@@ -120,16 +120,14 @@ test('runs keep their title and pull request number, and fork runs have none', a
     expect(await runs()).toEqual([row, { ...rerun, title: row.title, pr_number: 2 }, fork]);
 });
 
-test('a tick without a connected GitHub App closes what it cannot start and waits for the next tick', async () => {
+test('without a connected GitHub App jobs are recorded, nothing is launched and the tick waits', async () => {
     const installation = (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName('disconnected') as unknown as TestCoordinator;
     const rows = async (sql: string) => (await storage(runtime, 'TestCoordinator', 'disconnected')).exec(sql);
     await installation.recordJob('queued', repository, job(1) as never);
     await installation.makeTickDue();
     await installation.tick();
-    const launched = await rows('SELECT stop_reason, stopped_at FROM launches');
-    expect(launched.every((row) => row.stop_reason === 'failed_to_start' && row.stopped_at !== null)).toBe(true);
-    expect(launched).toHaveLength(2);
-    expect(await rows('SELECT launch_failures FROM jobs')).toEqual([{ launch_failures: 0 }]);
+    expect(await rows('SELECT * FROM launches')).toEqual([]);
+    expect(await rows('SELECT status, launch_failures FROM jobs')).toEqual([{ status: 'queued', launch_failures: 0 }]);
     expect(Number(await installation.armed())).toBeGreaterThan(Date.now() + 4 * 60_000);
 });
 
