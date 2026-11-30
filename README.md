@@ -27,7 +27,7 @@ Run `bun --bun run format` to apply formatting.
 
 ## Worker and dashboard
 
-One TanStack Start Worker in `app/` serves the dashboard and the runner proof. `app/server.ts` handles the GitHub webhook and `/status` before Start. The dashboard requires an owner sign-in and displays illustrative mock data; runner limits are saved in your browser and do not configure a runner or change the recorded jobs.
+One TanStack Start Worker in `app/` serves the dashboard and the runner proof. `app/server.ts` handles the GitHub webhook and `/status` before Start. Signed `workflow_run` deliveries and `workflow_job` deliveries labelled `cloudflare=<run_id>/runner=2cpu-linux-x64` are stored once per delivery ID; the dashboard does not show them yet. The dashboard requires an owner sign-in and displays illustrative mock data; runner limits are saved in your browser and do not configure a runner or change the recorded jobs.
 
 ```sh
 bun run dev

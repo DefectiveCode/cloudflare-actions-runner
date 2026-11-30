@@ -1,19 +1,12 @@
 import { afterEach, beforeAll, expect, test } from 'bun:test';
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import type { RunnerProof } from '../app/server/runner';
+import { repository, workflowJob as job } from './payloads';
 import { bundle } from './runtime';
 
 const bindings = { WEBHOOK_SECRET: 'test-webhook', STATUS_TOKEN: 'test-status', EXPECTED_JOB_ID: '24', JIT_CONFIG: 'test-jit' };
-const job = {
-    id: 24,
-    run_id: 42,
-    name: 'Cloudflare runner proof',
-    head_branch: 'feat/runner-live-proof',
-    status: 'queued',
-    labels: ['cloudflare=42/runner=2cpu-linux-x64'],
-};
-const queued = { action: 'queued', repository: { full_name: 'DefectiveCode/cloudflare-actions-runner', private: true }, workflow_job: job };
+const queued = { action: 'queued', repository, workflow_job: job };
 const unclaimed = { stagedJobId: '24', jobId: null, startedAt: null, state: 'stopped', lifecycle: null };
 const config = Bun.JSONC.parse(await Bun.file('wrangler.jsonc').text()) as { compatibility_date: string; compatibility_flags: string[] };
 let script: string;
@@ -37,7 +30,11 @@ async function setup(overrides: Partial<typeof bindings> = {}) {
         compatibilityDate: config.compatibility_date,
         compatibilityFlags: config.compatibility_flags,
         bindings: { ...bindings, ...overrides },
-        durableObjects: { RUNNER_PROOF: durableObject, TEST_RUNNER: durableObject },
+        durableObjects: {
+            RUNNER_PROOF: durableObject,
+            TEST_RUNNER: durableObject,
+            COORDINATOR: { className: 'Coordinator', useSQLite: true },
+        },
     });
     await runtime?.dispose();
     runtime = new Miniflare(options);
@@ -54,6 +51,7 @@ function deliver(payload: unknown = queued, options: { signedBody?: string; sign
         body,
         headers: {
             'X-GitHub-Event': options.event ?? 'workflow_job',
+            'X-GitHub-Delivery': randomUUID(),
             'X-Hub-Signature-256': options.signature ?? `sha256=${signature}`,
         },
     });
@@ -77,15 +75,17 @@ test('validates raw signatures and requires an independent status token', async 
     expect((await status('')).status).toBe(401);
 });
 
-test.each([
-    ['GET', '/github/webhook'],
-    ['POST', '/status'],
-    ['GET', '/'],
-])('%s %s falls through to the dashboard handler', async (method, path) => {
+test('other methods and paths fall through to the dashboard handler', async () => {
     await setup();
-    const response = await fetch(new URL(path, origin), { method, headers: { Authorization: `Bearer ${bindings.STATUS_TOKEN}` } });
-    expect(response.status).toBe(404);
-    expect(await response.text()).toBe('fallback');
+    for (const [method, path] of [
+        ['GET', '/github/webhook'],
+        ['POST', '/status'],
+        ['GET', '/'],
+    ]) {
+        const response = await fetch(new URL(path, origin), { method, headers: { Authorization: `Bearer ${bindings.STATUS_TOKEN}` } });
+        expect(response.status).toBe(404);
+        expect(await response.text()).toBe('fallback');
+    }
 });
 
 test('ignores other deliveries, repositories, branches, jobs and label sets', async () => {
