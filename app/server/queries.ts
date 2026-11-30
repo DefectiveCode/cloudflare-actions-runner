@@ -16,6 +16,8 @@ const jobSource = `jobs
     LEFT JOIN runs ON runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.attempt = jobs.attempt
     LEFT JOIN launches ON ${assigned}`;
 
+const searchable = "(launches.name IS NOT NULL OR jobs.status = 'completed')";
+
 const newestFirst = 'jobs.queued_at DESC, jobs.job_id DESC';
 
 function records(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
@@ -142,9 +144,9 @@ const contains = (...columns: string[]) => columns.map((column) => `instr(lower(
 const numbered = "instr(runs.pr_number, term.value ->> 'number') = 1";
 const sha = "length(term.value ->> 'text') >= 4 AND instr(runs.head_sha, term.value ->> 'text') = 1";
 
-const grouped = (key: string, test: string, limit: number) => `launches.name IS NOT NULL AND (jobs.repo_id, ${key}) IN (
+const grouped = (key: string, test: string, limit: number) => `${searchable} AND (jobs.repo_id, ${key}) IN (
     SELECT jobs.repo_id, ${key} FROM ${jobSource}
-    WHERE launches.name IS NOT NULL AND ${key} IS NOT NULL AND ${everyTerm(test)}
+    WHERE ${searchable} AND ${key} IS NOT NULL AND ${everyTerm(test)}
     GROUP BY jobs.repo_id, ${key}
     ORDER BY MAX(jobs.queued_at) DESC
     LIMIT ${limit}
@@ -164,7 +166,7 @@ export function searchRecords(sql: SqlStorage, query: string): SearchResults {
         jobs: index(
             `jobs.rowid IN (
                 SELECT jobs.rowid FROM ${jobSource}
-                WHERE launches.name IS NOT NULL AND ${everyTerm(`${numbered} OR ${sha} OR ${contains(...text, 'jobs.name', 'jobs.workflow_name', 'runs.title')}`)}
+                WHERE ${searchable} AND ${everyTerm(`${numbered} OR ${sha} OR ${contains(...text, 'jobs.name', 'jobs.workflow_name', 'runs.title')}`)}
                 ORDER BY ${newestFirst}
                 LIMIT ${searchLimits.jobs}
             )`

@@ -6,7 +6,7 @@ export const filterSchema = z.object({ repo: z.string().optional(), branch: z.st
 
 export type Filter = z.infer<typeof filterSchema>;
 
-export type JobMatch = Readonly<{ job: Job; launch: Launch; pullRequest: PullRequest | undefined; result: Result }>;
+export type JobMatch = Readonly<{ job: Job; launch: Launch | undefined; pullRequest: PullRequest | undefined; result: Result }>;
 
 export type JobGroup = Readonly<{
     key: string;
@@ -61,7 +61,9 @@ export function searchIndex({ jobs, launches, runs }: Pick<Snapshot, 'jobs' | 'l
     const matches = jobs
         .flatMap((job): JobMatch[] => {
             const launch = claimed.get(job.id);
-            return launch ? [{ job, launch, pullRequest: runs[job.runId].pullRequest, result: result(job, launch) }] : [];
+            return launch || job.status === 'completed'
+                ? [{ job, launch, pullRequest: runs[job.runId].pullRequest, result: result(job, launch) }]
+                : [];
         })
         .reverse();
     return {

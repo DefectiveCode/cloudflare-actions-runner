@@ -13,7 +13,7 @@ import {
     type Snapshot,
 } from '../app/lib/activity';
 import { runnerVersion } from '../app/lib/cloudflare';
-import type { SearchResults } from '../app/lib/search';
+import { filterRecords, type SearchResults } from '../app/lib/search';
 import type { TestCoordinator } from './fixture';
 import { repository, workflowJob, workflowRun } from './payloads';
 import { bundle, coordinator, start, storage } from './runtime';
@@ -200,7 +200,7 @@ test('stop reasons are classified at read time, stalled work is listed and cost 
 });
 
 test('search finds a pull request number, branch, commit prefix and literal wildcards', async () => {
-    const { job, run, launch, search } = await installation('search');
+    const { job, run, launch, snapshot, search } = await installation('search');
     const longBranch = `feat/${'very-long-branch-name-'.repeat(4)}end`;
     const seed = async (id: number, runId: number, conclusion = 'success', name = 'Build') => {
         await job(id, { run: runId, runner: id, queued: at(2, id), completed: at(2, id + 100), conclusion, name });
@@ -217,15 +217,18 @@ test('search finds a pull request number, branch, commit prefix and literal wild
     await seed(5, 4);
     for (let id = 10; id < 20; id++) await seed(id, 3);
     await job(30, { run: 1, queued: at(1) });
+    await job(31, { run: 1, queued: at(2, 31), completed: at(2, 90), conclusion: 'cancelled' });
 
     const ids = async (term: string) => (await search(term)).jobs.map(({ job: found }) => found.id);
     const byNumber = await search('#142');
     expect(byNumber.pullRequests).toMatchObject([
-        { pullRequest: { number: 142, title: 'Add rate limiter' }, branch: 'feat/rate-limit', count: 2, failed: 1, last: 'Succeeded' },
+        { pullRequest: { number: 142, title: 'Add rate limiter' }, branch: 'feat/rate-limit', count: 3, failed: 1, last: 'Canceled' },
     ]);
-    expect(byNumber.jobs.map(({ job: found }) => found.id)).toEqual([2, 1]);
-    expect((await search('FEAT/rate')).branches).toMatchObject([{ branch: 'feat/rate-limit', count: 2, failed: 1 }]);
-    expect(await ids('a1b2c3d')).toEqual([2, 1]);
+    expect(byNumber.jobs.map(({ job: found }) => found.id)).toEqual([31, 2, 1]);
+    const history = filterRecords(await snapshot(7), { pr: 142 }).jobs.filter(({ status }) => status === 'completed');
+    expect(history).toHaveLength(byNumber.pullRequests[0].count);
+    expect((await search('FEAT/rate')).branches).toMatchObject([{ branch: 'feat/rate-limit', count: 3, failed: 1 }]);
+    expect(await ids('a1b2c3d')).toEqual([31, 2, 1]);
     expect(await ids('b2c3d4e')).toEqual([]);
     expect(await ids('rate lint')).toEqual([1]);
     expect((await search('%')).branches.map(({ branch }) => branch)).toEqual(['chore/100%-coverage']);
