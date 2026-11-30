@@ -98,10 +98,7 @@ export function History({ records, runs, snapshotAt, filter, onClearFilter }: Hi
                         <Help field="Estimated cost per job">{costHelp}</Help>
                     </span>
                 ),
-                cell: ({ row }) => {
-                    const { launch } = row.original;
-                    return <span className="tabular-nums">{money(launch ? cost(launch, snapshotAt) : 0)}</span>;
-                },
+                cell: ({ row }) => <span className="tabular-nums">{money(cost(row.original.launch, snapshotAt))}</span>,
             }),
             column.display({
                 id: 'github',

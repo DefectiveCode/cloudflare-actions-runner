@@ -1,4 +1,5 @@
 import { claimedProblemReasons, type StopReason } from './cloudflare';
+import { elapsedMs } from './jobs';
 import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
 import type { Job } from './proof';
@@ -68,8 +69,8 @@ export const rate = { since: '2026-11-13', perSecond: 8 * 0.0000025 + 16 * 0.000
 export const costHelp =
     'Upper-bound estimate at Cloudflare list price from container launch to stop, assuming full CPU. Excludes included allowances, Workers/Durable Object fees and egress. Not an invoice.';
 
-export const cost = (launch: Launch, snapshotAt: string) =>
-    ((Date.parse(launch.stoppedAt ?? snapshotAt) - Date.parse(launch.launchedAt)) / 1000) * rate.perSecond;
+export const cost = (launch: Launch | undefined, snapshotAt: string) =>
+    launch ? (elapsedMs(launch.launchedAt, launch.stoppedAt ?? snapshotAt) / 1000) * rate.perSecond : 0;
 export const totalCost = (launches: readonly Launch[], snapshotAt: string) => launches.reduce((sum, launch) => sum + cost(launch, snapshotAt), 0);
 export const money = (value: number) => (value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`);
 
@@ -109,9 +110,10 @@ const jobTime = (job: Job, claimed: ReturnType<typeof claimedLaunches>) => claim
 export function periodRecords({ jobs, launches, snapshotAt }: Snapshot, days: number): Records {
     const from = periodStart(snapshotAt, days);
     const claimed = claimedLaunches(launches);
+    const within = (time: string) => time >= from && time <= snapshotAt;
     return {
-        jobs: jobs.filter((job) => jobTime(job, claimed) >= from),
-        launches: launches.filter((launch) => launch.launchedAt >= from),
+        jobs: jobs.filter((job) => within(jobTime(job, claimed))),
+        launches: launches.filter((launch) => within(launch.launchedAt)),
     };
 }
 

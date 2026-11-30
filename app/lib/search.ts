@@ -56,9 +56,9 @@ function group(matches: readonly JobMatch[], keyOf: (match: JobMatch) => string 
     return [...groups.values()];
 }
 
-export function searchIndex({ jobs, launches, runs }: Pick<Snapshot, 'jobs' | 'launches' | 'runs'>) {
+export function jobMatches({ jobs, launches, runs }: Pick<Snapshot, 'jobs' | 'launches' | 'runs'>): JobMatch[] {
     const claimed = claimedLaunches(launches);
-    const matches = jobs
+    return jobs
         .flatMap((job): JobMatch[] => {
             const launch = claimed.get(job.id);
             return launch || job.status === 'completed'
@@ -66,6 +66,10 @@ export function searchIndex({ jobs, launches, runs }: Pick<Snapshot, 'jobs' | 'l
                 : [];
         })
         .reverse();
+}
+
+export function searchIndex(snapshot: Snapshot) {
+    const matches = jobMatches(snapshot);
     return {
         jobs: matches,
         pullRequests: group(matches, ({ job, pullRequest }) => (pullRequest ? `${job.repository}#${pullRequest.number}` : null)),
@@ -89,7 +93,7 @@ const hasNumber = (pullRequest: PullRequest | undefined, number: string | null) 
 
 const contains = (term: string, values: readonly (string | undefined)[]) => values.some((value) => value?.toLowerCase().includes(term));
 
-export function search({ jobs, pullRequests, branches }: SearchResults, query: string) {
+export function search({ jobs, pullRequests, branches }: ReturnType<typeof searchIndex>, query: string) {
     const terms = searchTerms(query);
     const every = (test: (term: (typeof terms)[number]) => boolean) => terms.every(test);
     return {

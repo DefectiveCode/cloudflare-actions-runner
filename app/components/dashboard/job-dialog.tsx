@@ -133,7 +133,7 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: 
                         help={costHelp}
                         className="flex flex-col justify-between"
                     >
-                        {money(launch ? cost(launch, snapshotAt) : 0)}
+                        {money(cost(launch, snapshotAt))}
                     </Field>
                 </dl>
                 <dl className="mt-3 space-y-2">

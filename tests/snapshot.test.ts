@@ -108,8 +108,13 @@ test('card totals equal the chart sums and history rows for each period', async 
     await job(8, { queued: at(2), completed: at(2, 60), conclusion: 'skipped' });
     await job(9, { queued: at(20), completed: at(20, 60), conclusion: 'cancelled' });
 
+    const later = Date.now() + 3_600_000;
+    await job(11, { queued: later, completed: later + 60_000, conclusion: 'cancelled' });
+    await job(12, { queued: later });
+
     const data = await snapshot(7);
-    expect(data.jobs.map(({ id }) => id).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 7, 8, 10]);
+    expect(data.jobs.map(({ id }) => id).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 7, 8, 10, 12]);
+    expect(periodRecords(data, 7).jobs.map(({ id }) => id)).not.toContain(12);
     const [first] = buckets(periodRecords(data, 7), data.snapshotAt, 7);
     expect(first).toMatchObject({ run: 1, succeeded: 1 });
     expect(data.jobs.find(({ id }) => id === 7)).toMatchObject({ status: 'completed', runnerId: null, runnerName: null });
@@ -206,6 +211,19 @@ test('stop reasons are classified at read time, stalled work is listed and cost 
     expect(cost(launches.live, data.snapshotAt)).toBeCloseTo(60 * 0.00006112, 5);
     expect(totalCost([launches.failed, launches.unclaimed], data.snapshotAt)).toBeCloseTo(390 * 0.00006112, 10);
     await stub.idle();
+});
+
+test('only a job that succeeded under the effective outcome rule verifies the installation', async () => {
+    const { job, launch, snapshot } = await installation('verified');
+    const seed = async (id: number, reason: string) => {
+        await job(id, { runner: id, queued: at(1), completed: at(1, 700) });
+        await launch(`runner-${id}`, { runner: id, launched: at(1), claimed: true, stopped: at(1, 600), reason });
+    };
+    await seed(1, 'lost');
+    await seed(2, 'lifetime_limit');
+    expect((await snapshot(7)).health.status).toBe('connected');
+    await seed(3, 'completed');
+    expect((await snapshot(7)).health.status).toBe('verified');
 });
 
 test('search finds a pull request number, branch, commit prefix and literal wildcards', async () => {

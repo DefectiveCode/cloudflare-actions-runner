@@ -3,7 +3,7 @@ import { claimedProblemReasons, runnerProfile, runnerVersion } from '../lib/clou
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
 import type { Job } from '../lib/proof';
-import { searchIndex, searchLimits, searchTerms, type JobGroup, type SearchResults } from '../lib/search';
+import { jobMatches, searchLimits, searchTerms, type JobGroup, type SearchResults } from '../lib/search';
 
 type JobRow = Omit<Job, 'steps'> & { prNumber: number | null; prTitle: string };
 
@@ -20,6 +20,13 @@ const stopReason = `CASE
     WHEN launches.stop_reason IN (SELECT value FROM json_each(?)) AND jobs.completed_at <= launches.stopped_at THEN 'completed'
     ELSE launches.stop_reason
 END`;
+
+const outcome = `CASE
+    WHEN ${stopReason} IN (SELECT value FROM json_each(?)) THEN 'Runner problem'
+    ELSE COALESCE((SELECT value FROM json_each(?) WHERE key = jobs.conclusion), 'Running')
+END`;
+
+const outcomeValues = [JSON.stringify(claimedProblemReasons), JSON.stringify(claimedProblemReasons), JSON.stringify(conclusions)];
 
 const jobSource = `jobs
     JOIN repositories ON repositories.repo_id = jobs.repo_id
@@ -79,6 +86,7 @@ export function readSnapshot(
 ): Snapshot {
     const snapshotAt = new Date().toISOString();
     const from = Date.parse(periodStart(snapshotAt, days));
+    const until = Date.parse(snapshotAt);
     const repositories = sql
         .exec<{ full_name: string }>('SELECT full_name FROM repositories ORDER BY full_name')
         .toArray()
@@ -86,12 +94,15 @@ export function readSnapshot(
     const { firstJob } = sql
         .exec<{ firstJob: Onboarding['firstJob'] }>(
             `SELECT CASE
-                WHEN EXISTS (SELECT 1 FROM jobs JOIN launches ON ${assigned} WHERE jobs.conclusion = 'success' AND launches.stopped_at IS NOT NULL)
-                    THEN 'succeeded'
+                WHEN EXISTS (
+                    SELECT 1 FROM launches CROSS JOIN jobs ON ${assigned}
+                    WHERE launches.stopped_at > 0 AND ${outcome} = 'Succeeded'
+                ) THEN 'succeeded'
                 WHEN EXISTS (SELECT 1 FROM jobs WHERE status = 'in_progress') THEN 'running'
                 WHEN EXISTS (SELECT 1 FROM jobs WHERE status = 'queued') THEN 'queued'
                 ELSE 'none'
-            END AS firstJob`
+            END AS firstJob`,
+            ...outcomeValues
         )
         .one();
     const onboarding: Onboarding = {
@@ -141,11 +152,12 @@ export function readSnapshot(
                 SELECT rowid FROM jobs WHERE status = 'queued'
                 UNION ALL
                 SELECT jobs.rowid FROM jobs LEFT JOIN launches ON ${assigned}
-                WHERE jobs.status = 'completed' AND jobs.queued_at >= ? AND launches.name IS NULL
+                WHERE jobs.status = 'completed' AND jobs.queued_at BETWEEN ? AND ? AND launches.name IS NULL
                 UNION ALL
                 SELECT jobs.rowid FROM launches JOIN jobs ON ${assigned} WHERE launches.rowid IN (${periodLaunches})
             )`,
             from,
+            until,
             from
         ),
     };
@@ -158,18 +170,22 @@ const shaPrefix = (column: string) => `length(term.value ->> 'text') >= 4 AND in
 
 type GroupRow = Omit<JobGroup, 'pullRequest'> & { prNumber: number | null; prTitle: string };
 
-function groups(sql: SqlStorage, key: string, separator: string, test: string, limit: number, terms: string): JobGroup[] {
+type GroupColumns = { number: string; repository: string; branch: string; title: string };
+
+function groups(sql: SqlStorage, key: string, separator: string, test: (columns: GroupColumns) => string, limit: number, terms: string): JobGroup[] {
     const rows = sql
         .exec(
             `WITH grouped AS (
                 SELECT jobs.repo_id, ${key} AS group_key, repositories.full_name AS repository, COALESCE(${branch}, '') AS group_branch,
                     runs.pr_number, runs.title, jobs.queued_at, jobs.job_id, jobs.attempt,
-                    CASE
-                        WHEN ${stopReason} IN (SELECT value FROM json_each(?)) THEN 'Runner problem'
-                        ELSE COALESCE((SELECT value FROM json_each(?) WHERE key = jobs.conclusion), 'Running')
-                    END AS outcome
+                    ${outcome} AS outcome
                 FROM ${jobSource}
-                WHERE ${searchable} AND ${key} IS NOT NULL
+                WHERE ${searchable} AND (jobs.repo_id, ${key}) IN (
+                    SELECT jobs.repo_id, ${key} FROM ${jobSource}
+                    WHERE ${searchable} AND ${everyTerm(
+                        test({ number: 'runs.pr_number', repository: 'repositories.full_name', branch, title: 'runs.title' })
+                    )}
+                )
             ), ranked AS (
                 SELECT *, COUNT(*) OVER same AS total, SUM(outcome = 'Job failed') OVER same AS failures,
                     ROW_NUMBER() OVER (PARTITION BY repo_id, group_key ORDER BY queued_at DESC, job_id DESC, attempt DESC) AS position
@@ -179,12 +195,11 @@ function groups(sql: SqlStorage, key: string, separator: string, test: string, l
             SELECT repository || ? || group_key AS key, repository, group_branch AS branch, pr_number AS prNumber, COALESCE(title, '') AS prTitle,
                 total AS count, failures AS failed, outcome AS last
             FROM ranked
-            WHERE position = 1 AND ${everyTerm(test)}
+            WHERE position = 1 AND ${everyTerm(test({ number: 'pr_number', repository: 'repository', branch: 'group_branch', title: 'title' }))}
             ORDER BY queued_at DESC, job_id DESC, attempt DESC, repo_id, group_key
             LIMIT ?`,
-            JSON.stringify(claimedProblemReasons),
-            JSON.stringify(claimedProblemReasons),
-            JSON.stringify(conclusions),
+            ...outcomeValues,
+            terms,
             separator,
             terms,
             limit
@@ -209,17 +224,17 @@ export function searchRecords(sql: SqlStorage, query: string): SearchResults {
         terms
     );
     const names = JSON.stringify(found.jobs.map((job) => job.runnerName));
-    const matched = searchIndex({ ...found, launches: launchRecords(sql, 'launches.name IN (SELECT value FROM json_each(?))', names) });
+    const matched = jobMatches({ ...found, launches: launchRecords(sql, 'launches.name IN (SELECT value FROM json_each(?))', names) });
     return {
         pullRequests: groups(
             sql,
             'runs.pr_number',
             '#',
-            `${numbered('pr_number')} OR ${contains('repository', 'group_branch', 'title')}`,
+            (columns) => `${numbered(columns.number)} OR ${contains(columns.repository, columns.branch, columns.title)}`,
             searchLimits.pullRequests,
             terms
         ),
-        branches: groups(sql, branch, ':', contains('repository', 'group_branch'), searchLimits.branches, terms),
-        jobs: matched.jobs,
+        branches: groups(sql, branch, ':', (columns) => contains(columns.repository, columns.branch), searchLimits.branches, terms),
+        jobs: matched,
     };
 }
