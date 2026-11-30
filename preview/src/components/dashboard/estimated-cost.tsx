@@ -1,25 +1,28 @@
 import type { ReactNode } from 'react';
+import { useTapToggle } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
 import { cn } from '~/lib/utils';
 
 export const reason = 'Container stop time not recorded';
 
 export function EstimatedCost({ className }: { className?: string }): ReactNode {
+    const tap = useTapToggle();
     return (
-        <Popover>
-            <PopoverTrigger asChild>
+        <Tooltip open={tap.open} onOpenChange={tap.setOpen}>
+            <TooltipTrigger asChild>
                 <Button
                     type="button"
                     variant="ghost"
                     size="icon"
                     aria-label={`Estimated cost unavailable. ${reason}`}
                     className={cn('font-mono', className)}
+                    {...tap.triggerProps}
                 >
                     —
                 </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-auto px-3 py-2 text-xs">{reason}</PopoverContent>
-        </Popover>
+            </TooltipTrigger>
+            <TooltipContent className="w-auto px-3 py-2 text-xs">{reason}</TooltipContent>
+        </Tooltip>
     );
 }

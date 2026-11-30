@@ -40,7 +40,13 @@ export function JobDialog({ job, snapshotAt, trigger }: { job: Job; snapshotAt: 
     return (
         <Dialog>
             <DialogTrigger asChild>{trigger}</DialogTrigger>
-            <DialogContent className="max-h-[90dvh] grid-cols-1 overflow-x-hidden overflow-y-auto overscroll-contain sm:max-w-xl">
+            <DialogContent
+                className="max-h-[90dvh] grid-cols-1 overflow-x-hidden overflow-y-auto overscroll-contain sm:max-w-xl"
+                onOpenAutoFocus={(event) => {
+                    event.preventDefault();
+                    (event.currentTarget as HTMLElement).focus();
+                }}
+            >
                 <header className="space-y-1.5 pr-10">
                     <p className="eyebrow">Job details / Attempt {job.attempt}</p>
                     <DialogTitle className="text-2xl leading-tight">{job.name}</DialogTitle>

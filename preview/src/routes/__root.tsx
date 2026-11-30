@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
+import { TooltipProvider } from '~/components/ui/tooltip';
 import appCss from '~/styles/app.css?url';
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -28,7 +29,9 @@ function RootComponent(): ReactNode {
                 <HeadContent />
             </head>
             <body>
-                <Outlet />
+                <TooltipProvider>
+                    <Outlet />
+                </TooltipProvider>
                 <Scripts />
             </body>
         </html>

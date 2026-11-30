@@ -1,23 +1,44 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
-import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
 import { cn } from '~/lib/utils';
 
+export function useTapToggle() {
+    const [open, setOpen] = useState(false);
+    const tap = useRef({ touch: false, wasOpen: false });
+    return {
+        open,
+        setOpen,
+        triggerProps: {
+            onPointerDown: (event: PointerEvent<HTMLElement>) => {
+                tap.current = { touch: event.pointerType === 'touch', wasOpen: open };
+            },
+            onClick: (event: MouseEvent<HTMLElement>) => {
+                event.preventDefault();
+                if (tap.current.touch) setOpen(!tap.current.wasOpen);
+                tap.current.touch = false;
+            },
+        },
+    };
+}
+
 export function Help({ field, children }: { field: string; children: ReactNode }): ReactNode {
+    const tap = useTapToggle();
     return (
-        <Popover>
-            <PopoverTrigger asChild>
-                <Button type="button" variant="ghost" size="icon-xs" aria-label={`About ${field}`}>
+        <Tooltip open={tap.open} onOpenChange={tap.setOpen}>
+            <TooltipTrigger asChild>
+                <Button type="button" variant="ghost" size="icon-xs" aria-label={`About ${field}`} {...tap.triggerProps}>
                     <Icon name="circle-info" size={12} />
                 </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-64 max-w-[calc(100vw-2rem)] px-3 py-2 text-xs font-normal">{children}</PopoverContent>
-        </Popover>
+            </TooltipTrigger>
+            <TooltipContent className="w-64 max-w-[calc(100vw-2rem)] px-3 py-2 text-xs font-normal">{children}</TooltipContent>
+        </Tooltip>
     );
 }
 
 export function Truncated({ value, display = value, className }: { value: string; display?: string; className?: string }): ReactNode {
+    const tap = useTapToggle();
     const [clipped, setClipped] = useState(false);
     const measure = useCallback((node: HTMLSpanElement) => {
         const observer = new ResizeObserver(() => setClipped(node.scrollWidth > node.clientWidth));
@@ -33,8 +54,8 @@ export function Truncated({ value, display = value, className }: { value: string
         return <div className={cn('min-w-0', className)}>{text}</div>;
     }
     return (
-        <Popover>
-            <PopoverTrigger asChild>
+        <Tooltip open={tap.open} onOpenChange={tap.setOpen}>
+            <TooltipTrigger asChild>
                 <button
                     type="button"
                     aria-label={`Show full value: ${value}`}
@@ -42,12 +63,13 @@ export function Truncated({ value, display = value, className }: { value: string
                         'block w-full min-w-0 cursor-pointer rounded-sm text-left underline decoration-dotted underline-offset-4',
                         className
                     )}
+                    {...tap.triggerProps}
                 >
                     {text}
                 </button>
-            </PopoverTrigger>
-            <PopoverContent className="w-auto max-w-[min(24rem,calc(100vw-2rem))] px-3 py-2 font-mono text-xs wrap-anywhere">{value}</PopoverContent>
-        </Popover>
+            </TooltipTrigger>
+            <TooltipContent className="w-auto max-w-[min(24rem,calc(100vw-2rem))] px-3 py-2 font-mono text-xs wrap-anywhere">{value}</TooltipContent>
+        </Tooltip>
     );
 }
 
