@@ -62,7 +62,9 @@ type Admitted = { name: string; label: string; repository: string; instance: Ins
 
 type LiveLaunch = { name: string; runner_id: number | null };
 
-type StoppingLaunch = { runner_id: number | null; claimed_at: number | null; stop_reason: StopReason | null; cleanup: string | null };
+type StoredReason = StopReason | 'abandoned';
+
+type StoppingLaunch = { runner_id: number | null; claimed_at: number | null; stop_reason: StoredReason | null; cleanup: string | null };
 
 type ClosedLaunch = {
     repo_id: number;
@@ -70,7 +72,7 @@ type ClosedLaunch = {
     runner_id: number | null;
     launched_at: number;
     claimed_at: number | null;
-    stop_reason: StopReason;
+    stop_reason: StoredReason;
     cleanup: string | null;
 };
 
@@ -90,6 +92,7 @@ export type WorkflowJob = Pick<
     | 'created_at'
     | 'completed_at'
     | 'runner_id'
+    | 'steps'
 > & { started_at: string | null };
 
 export type WorkflowRun = Pick<RunPayload, 'id' | 'run_attempt' | 'head_branch' | 'head_sha' | 'event' | 'actor' | 'path' | 'pull_requests'> & {
@@ -686,7 +689,7 @@ export class Coordinator extends DurableObject<Env> {
             const closed = sql
                 .exec<ClosedLaunch>(
                     `UPDATE launches SET stop_reason = CASE
-                        WHEN stop_reason = 'lifetime_limit' THEN stop_reason
+                        WHEN stop_reason IN ('lifetime_limit', 'abandoned') THEN stop_reason
                         WHEN claimed_at IS NULL THEN COALESCE(stop_reason, 'failed_to_start')
                         ELSE ${claimedOutcome('stopped_at')}
                     END
@@ -829,6 +832,25 @@ export class Coordinator extends DurableObject<Env> {
     protected applyJob(repositoryId: number, job: WorkflowJob) {
         this.insertJob(repositoryId, job, advanceJob);
         if (job.status === 'in_progress' || job.status === 'completed') this.claimLaunch(repositoryId, job);
+        if (job.status === 'completed') this.finishLaunch(repositoryId, job);
+    }
+
+    protected finishLaunch(repositoryId: number, { runner_id, steps }: WorkflowJob) {
+        const { sql } = this.ctx.storage;
+        if (steps.some((step) => step.status !== 'completed')) {
+            sql.exec(
+                "UPDATE launches SET stop_reason = 'abandoned' WHERE repo_id = ? AND runner_id = ? AND stop_reason IS NOT 'lifetime_limit'",
+                repositoryId,
+                runner_id
+            );
+        }
+        sql.exec(
+            `UPDATE launches SET stop_requested_at = ?, retry_at = NULL
+            WHERE repo_id = ? AND runner_id = ? AND stopped_at IS NULL AND stop_requested_at IS NULL`,
+            Date.now(),
+            repositoryId,
+            runner_id
+        );
     }
 
     protected claimLaunch(repositoryId: number, { runner_id }: WorkflowJob) {
@@ -846,7 +868,7 @@ export class Coordinator extends DurableObject<Env> {
         }
         sql.exec(
             `UPDATE launches SET stop_reason = ${claimedOutcome('stopped_at')}
-            WHERE repo_id = ? AND runner_id = ? AND stopped_at IS NOT NULL AND stop_reason NOT IN ('lifetime_limit', 'completed')`,
+            WHERE repo_id = ? AND runner_id = ? AND stopped_at IS NOT NULL AND stop_reason NOT IN ('lifetime_limit', 'abandoned', 'completed')`,
             repositoryId,
             runner_id
         );

@@ -21,7 +21,7 @@ export const problemReasons = {
     },
     lost: {
         label: 'Runner lost',
-        help: 'The container stopped while its job was still running, before GitHub reported the job complete.',
+        help: 'The container stopped or stopped responding while its job was still running, so the job did not finish its steps.',
     },
 } as const satisfies Record<Exclude<StopReason, 'completed'>, { label: string; help: string }>;
 

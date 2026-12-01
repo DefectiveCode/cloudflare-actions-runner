@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
+import { result } from '../app/lib/activity';
 import type { AdmissionCoordinator, TestContainer } from './fixture';
 import { repository, workflowJob } from './payloads';
 import { bundle, coordinator, start, storage } from './runtime';
@@ -111,6 +112,44 @@ test('the label picks the machine type each launch records and starts, and an un
     expect(launched.map((row) => row.profile)).toEqual([...types]);
     expect(await Promise.all(launched.map(async (row) => (await starts(row.name))[0]))).toMatchObject(types.map((instance) => ({ instance })));
     expect((await stub.snapshot(7)).jobs.map((job) => [job.id, job.profile])).toEqual(types.map((type, index) => [index + 1, type]));
+});
+
+test('a completed job stops its container at once, and an unfinished step marks the runner lost whatever GitHub concludes', async () => {
+    const { stub, send, launches, container, until } = await installation('finished');
+    await send(1);
+    await send(2);
+    const [first, second] = await launches();
+    await send(1, running(first.runner_id));
+    await send(2, running(second.runner_id));
+    const failed = (runnerId: unknown, status: string) => ({
+        ...done,
+        conclusion: 'failure',
+        runner_id: runnerId,
+        completed_at: new Date(Date.now() - 1000).toISOString(),
+        steps: [{ name: 'Setup Bun', number: 1, status, conclusion: null }],
+    });
+    await send(1, failed(first.runner_id, 'in_progress'));
+    await send(2, failed(second.runner_id, 'completed'));
+    await until(async () => (await launches()).every((row) => row.stopped_at !== null));
+    await stub.idle();
+    expect([await container(first.name).isRunning(), await container(second.name).isRunning()]).toEqual([false, false]);
+    await send(1, running(first.runner_id));
+    await send(2, failed(second.runner_id, 'completed'));
+
+    const snapshot = await stub.snapshot(7);
+    const reasons = Object.fromEntries(snapshot.launches.map((launch) => [launch.jobId, launch.stopReason]));
+    expect(reasons).toEqual({ 1: 'lost', 2: 'completed' });
+    expect(
+        snapshot.jobs.map((job) =>
+            result(
+                job,
+                snapshot.launches.find((launch) => launch.jobId === job.id)
+            )
+        )
+    ).toEqual(['Runner problem', 'Job failed']);
+
+    await send(2, failed(second.runner_id, 'queued'));
+    expect((await stub.snapshot(7)).launches.find((launch) => launch.jobId === 2)!.stopReason).toBe('lost');
 });
 
 test('a queued job that is later skipped completes, stops driving launches and leaves the dashboard', async () => {
@@ -469,8 +508,8 @@ test('a completed runner is only recorded as removed once GitHub confirms it', a
     await send(1);
     const [{ name, runner_id }] = await launches();
     await send(1, running(runner_id));
-    await send(1, { ...done, runner_id });
     await stub.forgetRunner(Number(runner_id));
+    await send(1, { ...done, runner_id });
     await container(name).exit();
     await stub.exited(String(name));
     await until(async () => (await launches())[0].cleanup !== null);
