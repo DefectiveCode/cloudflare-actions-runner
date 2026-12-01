@@ -1,4 +1,5 @@
 export const workerName = 'cloudflare-actions-runner';
+export const containerName = `${workerName}-jobs`;
 export const instanceTypes = {
     lite: { vcpu: 1 / 16, memoryGib: 0.25, diskGb: 2 },
     basic: { vcpu: 1 / 4, memoryGib: 1, diskGb: 4 },
@@ -20,6 +21,8 @@ export const stopReasons = [...retryableReasons, ...claimedProblemReasons, 'comp
 export type StopReason = (typeof stopReasons)[number];
 export const runnerLabel = (runId: number | string, instance: InstanceType) => `cloudflare=${runId}/runner=${instance}`;
 export const labelInstance = (label: string) => label.slice(label.lastIndexOf('=') + 1) as InstanceType;
+
+export const workerSettingsUrl = (worker: string) => `https://dash.cloudflare.com/?to=/:account/workers/services/view/${worker}/production/settings`;
 
 export function workerLogsUrl(worker: string): string {
     return `https://dash.cloudflare.com/?to=/:account/workers/services/view/${worker}/production/observability/logs`;

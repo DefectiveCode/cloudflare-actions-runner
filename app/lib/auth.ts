@@ -4,6 +4,7 @@ import { deleteCookie, getCookie, getRequestHeader, setCookie, setResponseStatus
 import { env } from 'cloudflare:workers';
 import { claimSchema, signInSchema } from './claim';
 import { sessionCookie } from './session';
+import { uninstallSchema } from './uninstall';
 import { installation, sessionSeconds, type SignedIn } from '../server/coordinator';
 import type { Env } from '../server/env';
 
@@ -67,4 +68,13 @@ export const signOut = createServerFn({ method: 'POST' })
     .handler(async () => {
         await coordinator().signOut(getCookie(sessionCookie)!);
         deleteCookie(sessionCookie, cookieOptions);
+    });
+
+export const uninstall = createServerFn({ method: 'POST' })
+    .middleware([requireOwner])
+    .validator(uninstallSchema)
+    .handler(async () => {
+        const result = await coordinator().uninstall();
+        deleteCookie(sessionCookie, cookieOptions);
+        return { app: result.app };
     });

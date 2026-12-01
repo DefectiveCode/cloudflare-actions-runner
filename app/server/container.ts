@@ -57,6 +57,13 @@ export class Runner extends DurableObject<Env> {
         if (container.running) await container.destroy();
     }
 
+    async remove() {
+        const container = this.ctx.container!;
+        if (container.running) await container.destroy();
+        await this.ctx.storage.deleteAlarm();
+        await this.ctx.storage.deleteAll();
+    }
+
     protected async observeExit(container: Container) {
         const exit = () => (container.running ? undefined : installation(this.env).exited(this.ctx.id.name!));
         await container.monitor().then(exit, exit);

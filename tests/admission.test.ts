@@ -602,3 +602,64 @@ test('lowering the limit drains without stopping runners, and raising it or back
     await stub.backfill([{ repository: renamed, jobs: [] }]);
     expect((await launches()).filter((row) => row.stopped_at === null)).toHaveLength(3);
 });
+
+const empty = { rows: 0, keys: [], alarm: null };
+const emptyRunner = { keys: [], alarm: null };
+
+test('a closed runner keeps no storage once its registration is gone', async () => {
+    const { stub, send, launches, container, query, until } = await installation('released');
+    await send(1);
+    const [launch] = await launches();
+    expect((await container(launch.name).stored()).keys).toContain('launch');
+    await send(1, running(launch.runner_id));
+    await send(1, { ...done, runner_id: launch.runner_id });
+    await until(async () => (await query('SELECT name FROM released')).length === 1);
+    await stub.idle();
+    expect(await container(launch.name).stored()).toEqual(emptyRunner);
+});
+
+test('uninstalling stops containers, then removes registrations, then the installation, and leaves nothing stored', async () => {
+    const { stub, send, launches, container, until } = await installation('uninstall');
+    await stub.install([repository.full_name]);
+    await stub.watchRemovals();
+    await send(1);
+    await send(2);
+    const [first, second] = await launches();
+    await send(1, running(first.runner_id));
+
+    await stub.refuseDelete(true);
+    expect(await stub.uninstall().then(() => 'finished', String)).toContain('Runner is busy');
+    expect([await container(first.name).isRunning(), await container(second.name).isRunning()]).toEqual([false, false]);
+    expect(await stub.removed()).not.toContain('installation');
+    await send(3);
+    expect(await launches()).toHaveLength(2);
+
+    await stub.refuseDelete(false);
+    await stub.idle();
+    expect(await stub.uninstall()).toEqual({ app: { owner: 'DefectiveCode', slug: 'runner-test' } });
+    const removed = await stub.removed();
+    expect(removed.at(-1)).toBe('installation');
+    expect(removed.slice(0, -1).every((entry) => entry.endsWith('with 0 containers running'))).toBe(true);
+    expect((await stub.deletions()).sort()).toEqual([first.runner_id, second.runner_id].map(Number).sort());
+
+    await stub.exited(String(first.name));
+    await until(async () => (await stub.stored()).alarm === null);
+    expect(await stub.stored()).toEqual(empty);
+    expect([await container(first.name).stored(), await container(second.name).stored()]).toEqual([emptyRunner, emptyRunner]);
+    expect(await stub.webhookApp()).toBeUndefined();
+});
+
+test('uninstalling waits for a runner that is still launching', async () => {
+    const { stub, send, launches, container, until } = await installation('uninstall-launching');
+    await stub.install([repository.full_name]);
+    await stub.holdJit();
+    const sending = send(1);
+    await until(async () => (await stub.requests()).length === 1);
+    const [launch] = await launches();
+    const uninstalling = stub.uninstall();
+    await stub.releaseJit();
+    await Promise.all([sending, uninstalling]);
+    expect(await container(launch.name).isRunning()).toBe(false);
+    expect(await container(launch.name).stored()).toEqual(emptyRunner);
+    expect((await stub.stored()).rows).toBe(0);
+});

@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as OwnerRouteImport } from './routes/_owner'
 import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as UninstallRouteImport } from './routes/uninstall'
 import { Route as OwnerIndexRouteImport } from './routes/_owner/index'
 import { Route as OwnerDeployRouteImport } from './routes/_owner/deploy'
 import { Route as OwnerSetupRouteImport } from './routes/_owner/setup'
@@ -22,6 +23,11 @@ const OwnerRoute = OwnerRouteImport.update({
 const SignInRoute = SignInRouteImport.update({
   id: '/sign-in',
   path: '/sign-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UninstallRoute = UninstallRouteImport.update({
+  id: '/uninstall',
+  path: '/uninstall',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OwnerIndexRoute = OwnerIndexRouteImport.update({
@@ -43,11 +49,13 @@ const OwnerSetupRoute = OwnerSetupRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof OwnerIndexRoute
   '/sign-in': typeof SignInRoute
+  '/uninstall': typeof UninstallRoute
   '/deploy': typeof OwnerDeployRoute
   '/setup': typeof OwnerSetupRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
+  '/uninstall': typeof UninstallRoute
   '/deploy': typeof OwnerDeployRoute
   '/setup': typeof OwnerSetupRoute
   '/': typeof OwnerIndexRoute
@@ -56,19 +64,21 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_owner': typeof OwnerRouteWithChildren
   '/sign-in': typeof SignInRoute
+  '/uninstall': typeof UninstallRoute
   '/_owner/deploy': typeof OwnerDeployRoute
   '/_owner/setup': typeof OwnerSetupRoute
   '/_owner/': typeof OwnerIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/sign-in' | '/deploy' | '/setup'
+  fullPaths: '/' | '/sign-in' | '/uninstall' | '/deploy' | '/setup'
   fileRoutesByTo: FileRoutesByTo
-  to: '/sign-in' | '/deploy' | '/setup' | '/'
+  to: '/sign-in' | '/uninstall' | '/deploy' | '/setup' | '/'
   id:
     | '__root__'
     | '/_owner'
     | '/sign-in'
+    | '/uninstall'
     | '/_owner/deploy'
     | '/_owner/setup'
     | '/_owner/'
@@ -77,6 +87,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   OwnerRoute: typeof OwnerRouteWithChildren
   SignInRoute: typeof SignInRoute
+  UninstallRoute: typeof UninstallRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -93,6 +104,13 @@ declare module '@tanstack/react-router' {
       path: '/sign-in'
       fullPath: '/sign-in'
       preLoaderRoute: typeof SignInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/uninstall': {
+      id: '/uninstall'
+      path: '/uninstall'
+      fullPath: '/uninstall'
+      preLoaderRoute: typeof UninstallRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_owner/': {
@@ -136,6 +154,7 @@ const OwnerRouteWithChildren = OwnerRoute._addFileChildren(OwnerRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   OwnerRoute: OwnerRouteWithChildren,
   SignInRoute: SignInRoute,
+  UninstallRoute: UninstallRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

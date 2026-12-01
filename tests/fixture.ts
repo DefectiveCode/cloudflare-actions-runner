@@ -80,6 +80,7 @@ export class AdmissionCoordinator extends TestCoordinator {
     protected duringDelete?: () => Promise<void>;
     protected holdingDelete?: PromiseWithResolvers<void>;
     protected holding?: PromiseWithResolvers<void>;
+    protected removals?: string[];
 
     protected github: GitHubClient = {
         connected: true,
@@ -95,6 +96,7 @@ export class AdmissionCoordinator extends TestCoordinator {
         },
         deleteRunner: async ({ runnerId }) => {
             this.attempted++;
+            this.removals?.push(`runner ${runnerId} with ${await this.containersRunning()} containers running`);
             await this.duringDelete?.();
             if (this.holdingDelete) await this.holdingDelete.promise;
             if (this.refusing) throw new Error('Runner is busy');
@@ -103,7 +105,36 @@ export class AdmissionCoordinator extends TestCoordinator {
             return 'deleted';
         },
         queuedJobs: async () => [],
+        uninstall: async () => {
+            this.removals?.push('installation');
+            return 'deleted';
+        },
     };
+
+    protected async containersRunning() {
+        const names = this.ctx.storage.sql.exec<{ name: string }>('SELECT name FROM launches').toArray();
+        const running = await Promise.all(names.map(({ name }) => this.env.RUNNERS.getByName(name).isRunning()));
+        return running.filter(Boolean).length;
+    }
+
+    async watchRemovals() {
+        this.removals = [];
+    }
+
+    async removed() {
+        return this.removals!;
+    }
+
+    async stored() {
+        const tables = this.ctx.storage.sql
+            .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '[_]cf*' AND name NOT GLOB 'sqlite*'")
+            .toArray();
+        const rows = tables.reduce(
+            (total, { name }) => total + this.ctx.storage.sql.exec<{ rows: number }>(`SELECT COUNT(*) AS rows FROM ${name}`).one().rows,
+            0
+        );
+        return { rows, keys: [...this.ctx.storage.kv.list()].map(([key]) => key), alarm: await this.ctx.storage.getAlarm() };
+    }
 
     async failJit(count: number) {
         this.failures = count;
@@ -259,6 +290,10 @@ export class TestContainer extends Runner {
         if (this.probeFails) throw new Error('Probe fixture failure');
         if (this.holdingProbe) await this.holdingProbe.promise;
         return super.isRunning();
+    }
+
+    async stored() {
+        return { keys: [...this.ctx.storage.kv.list()].map(([key]) => key), alarm: await this.ctx.storage.getAlarm() };
     }
 
     async recreate() {

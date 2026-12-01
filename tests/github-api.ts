@@ -19,7 +19,7 @@ export function fakeGitHub() {
     const calls: { call: string; body?: unknown }[] = [];
     const installed = [{ id: repository.id, full_name: repository.full_name }];
 
-    const state: { deleted: boolean; failing?: string; beforeRepositories?: () => Promise<unknown> } = { deleted: false };
+    const state: { deleted: boolean; uninstalled?: boolean; failing?: string; beforeRepositories?: () => Promise<unknown> } = { deleted: false };
 
     async function handle(request: Request) {
         const { pathname, search, searchParams } = new URL(request.url);
@@ -42,6 +42,12 @@ export function fakeGitHub() {
         }
         if (pathname === '/app/installations/99/access_tokens') {
             return Response.json({ token: 'installation-token', expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 });
+        }
+        if (request.method === 'DELETE' && pathname === '/app/installations/99') {
+            if (!request.headers.get('Authorization')?.startsWith('bearer ey')) return Response.json({ message: 'jwt required' }, { status: 401 });
+            if (state.uninstalled) return Response.json({ message: 'Not Found' }, { status: 404 });
+            state.uninstalled = true;
+            return new Response(null, { status: 204 });
         }
         if (pathname === '/app') return Response.json({ message: 'app' }, { status: state.deleted ? 404 : 200 });
         if (state.failing && pathname.startsWith(`/repos/${state.failing}/`)) return Response.json({ message: 'broken' }, { status: 500 });
