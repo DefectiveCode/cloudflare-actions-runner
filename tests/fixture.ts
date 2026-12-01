@@ -1,4 +1,4 @@
-import { RunnerContainer } from '../app/server/container';
+import { Runner } from '../app/server/container';
 import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
 import type { GitHubClient, JitRequest } from '../app/server/github';
 import { route } from '../app/server/route';
@@ -165,6 +165,7 @@ function fakeContainer(ctx: DurableObjectState) {
     let jitConfig: unknown;
     const container = {
         running: false,
+        images: { base: 'test-image' },
         start: (options: ContainerStartupOptions) => {
             starts.push(options);
             jitConfig = options.env?.ACTIONS_RUNNER_INPUT_JITCONFIG;
@@ -172,7 +173,8 @@ function fakeContainer(ctx: DurableObjectState) {
             if (jitConfig === 'test-start-failure') throw new Error('Sensitive start error fixture');
             container.running = true;
         },
-        setInactivityTimeout: async () => {
+        setInactivityTimeout: async (durationMs: number) => {
+            if (durationMs > 6 * 60 * 60 * 1000) throw new Error('Inactivity timeout above the platform maximum');
             if (jitConfig === 'test-late-rejection') throw new Error('Inactivity timeout fixture failure');
         },
         monitor: () => {
@@ -183,6 +185,10 @@ function fakeContainer(ctx: DurableObjectState) {
             if (jitConfig === 'test-exit') {
                 container.running = false;
                 exit.resolve();
+            }
+            if (jitConfig === 'test-quota-refusal') {
+                container.running = false;
+                return Promise.reject(new Error('SURPASSED_TOTAL_LIMITS fixture'));
             }
             if (jitConfig === 'test-monitor-error') {
                 container.running = false;
@@ -200,7 +206,7 @@ function fakeContainer(ctx: DurableObjectState) {
     return starts;
 }
 
-export class TestContainer extends RunnerContainer {
+export class TestContainer extends Runner {
     protected started: ContainerStartupOptions[];
 
     constructor(ctx: DurableObjectState, env: Env) {

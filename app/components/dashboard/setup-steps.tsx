@@ -10,7 +10,7 @@ import { Icon } from '~/components/ui/icon';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
 import { costHelp, money, rate } from '~/lib/activity';
-import { runnerLabel } from '~/lib/cloudflare';
+import { runnerLabel, runnerSize } from '~/lib/cloudflare';
 import { validatedForm } from '~/lib/form';
 import { appEvents, appInstallUrl, appName, appNameLimit, appPermissions, appSchema } from '~/lib/github-app';
 import { quantity } from '~/lib/jobs';
@@ -240,7 +240,7 @@ export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () =>
                     <Help field="worst-case cost">{costHelp}</Help>
                 </p>
                 <p className="text-muted-foreground mt-1 text-xs">
-                    Upper bound at Cloudflare list price on standard-3. The maximum lifetime limits how long one runner can accrue it.
+                    Upper bound at Cloudflare list price on {runnerSize.instance}. The maximum lifetime limits how long one runner can accrue it.
                     <Help field="list price">The published price before any included allowance or discount.</Help>
                 </p>
             </div>

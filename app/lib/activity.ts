@@ -1,6 +1,6 @@
 import { countBy } from 'es-toolkit';
 import { z } from 'zod';
-import { claimedProblemReasons, type StopReason } from './cloudflare';
+import { claimedProblemReasons, runnerSize, type StopReason } from './cloudflare';
 import { elapsedMs } from './jobs';
 import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
@@ -93,7 +93,10 @@ export function queuedRows({ jobs, launches, liveRunners, stalled }: Snapshot) {
 
 export const runKey = ({ repository, runId, attempt }: Pick<Job, 'repository' | 'runId' | 'attempt'>) => `${repository}/${runId}/${attempt}`;
 
-export const rate = { since: '2026-11-13', perSecond: 8 * 0.0000025 + 16 * 0.00000007 + 2 * 0.00002 };
+export const rate = {
+    since: '2026-11-13',
+    perSecond: runnerSize.memoryGib * 0.0000025 + runnerSize.diskGb * 0.00000007 + runnerSize.vcpu * 0.00002,
+};
 
 export const costHelp =
     'Upper-bound estimate at Cloudflare list price from container launch to stop, assuming full CPU. Excludes included allowances, Workers/Durable Object fees and egress. Not an invoice.';

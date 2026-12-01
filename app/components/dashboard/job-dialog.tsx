@@ -6,6 +6,7 @@ import { Button } from '~/components/ui/button';
 import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
 import { conclusions, cost, costHelp, money, result, type Launch, type PullRequest } from '~/lib/activity';
+import { runnerSpec } from '~/lib/cloudflare';
 import { duration, outcome, pullRequestUrl, runtime, secondsBetween, shortRefs, started, utc, wait } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 
@@ -97,10 +98,7 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: 
             </Section>
             <Section title="Runner">
                 <dl className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
-                    <Field
-                        label="Runner profile"
-                        help="The size requested in runs-on: 2 vCPU, 8 GiB memory and 16 GB disk on Cloudflare Containers standard-3."
-                    >
+                    <Field label="Runner profile" help={`The size requested in runs-on: ${runnerSpec}`}>
                         <Truncated value={job.profile} />
                     </Field>
                     <Field label="Requested label" help="The runs-on label the job asked for, which names the run and runner size.">

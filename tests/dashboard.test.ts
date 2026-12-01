@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
 import { createHash } from 'node:crypto';
 import { toJSON } from 'seroval';
-import { limitFields, releaseLimits } from '../app/lib/limits';
+import { releaseLimits } from '../app/lib/limits';
 import { changedMessage, livePath, sessionCookie, sessionEnded, signedOutMessage } from '../app/lib/session';
 import { fakeGitHub, replacementSecret, storedSecret } from './github-api';
 import { repository, webhookSecret, workflowJob } from './payloads';
@@ -105,27 +105,23 @@ test('signed-out pages and server functions are sent to sign-in', async () => {
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(200);
 });
 
-test('the owner saves limits within range and the concurrent maximum matches the container', async () => {
-    const config = Bun.JSONC.parse(await Bun.file('wrangler.jsonc').text()) as { containers: { class_name: string; max_instances: number }[] };
-    expect(config.containers.find(({ class_name }) => class_name === 'RunnerContainer')!.max_instances).toBe(limitFields[0].max);
-
+test('the owner saves any limits at or above the minimums', async () => {
     const stored = async () => (await coordinator(runtime)).settings();
     expect(await stored()).toEqual(releaseLimits);
     expect(await (await call('saveLimits', 'POST', {}, { ...releaseLimits, concurrent: 3 })).text()).toContain('/sign-in');
     for (const invalid of [
         { concurrent: 0 },
-        { concurrent: 9 },
-        { unclaimed: 121 },
-        { lifetime: 121 },
+        { concurrent: 1.5 },
+        { unclaimed: 0 },
+        { lifetime: 0 },
         { retries: -1 },
-        { retries: 11 },
         { unclaimed: 11, lifetime: 10 },
         { retries: null },
         { retries: '' },
         { retries: ' ' },
     ]) {
         const response = await call('saveLimits', 'POST', { Cookie: cookie }, { ...releaseLimits, ...invalid });
-        expect([invalid, /too_small|too_big|invalid_union|must not exceed/.test(await response.text())]).toEqual([invalid, true]);
+        expect([invalid, /too_small|invalid_type|invalid_union|must not exceed/.test(await response.text())]).toEqual([invalid, true]);
     }
     const rpc = (await coordinator(runtime)).saveSettings({ ...releaseLimits, retries: null as never });
     expect(
@@ -135,6 +131,10 @@ test('the owner saves limits within range and the concurrent maximum matches the
         )
     ).toBe('refused');
     expect(await stored()).toEqual(releaseLimits);
+
+    const large = { concurrent: 20_000, unclaimed: 10_000, lifetime: 20_000, retries: 500 };
+    expect((await call('saveLimits', 'POST', { Cookie: cookie }, large)).status).toBe(200);
+    expect(await stored()).toEqual(large);
 
     const saved = { concurrent: 8, unclaimed: 10, lifetime: 10, retries: 0 };
     expect((await call('saveLimits', 'POST', { Cookie: cookie }, saved)).status).toBe(200);

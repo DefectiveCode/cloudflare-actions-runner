@@ -10,22 +10,22 @@
     "version_metadata": { "binding": "CF_VERSION_METADATA" },
     "containers": [
         {
-            "class_name": "RunnerContainer",
-            "scheduling_policy": "default",
-            "image": "./container/Dockerfile",
-            "instance_type": "standard-3",
-            "max_instances": 8,
+            "name": "cloudflare-actions-runner-jobs",
+            "class_name": "Runner",
+            "scheduling_policy": "durable_object",
+            "images": { "base": { "dockerfile": "./container/Dockerfile" } },
         },
     ],
     "durable_objects": {
         "bindings": [
             { "name": "COORDINATOR", "class_name": "Coordinator" },
-            { "name": "RUNNER", "class_name": "RunnerContainer" },
+            { "name": "RUNNER", "class_name": "Runner" },
         ],
     },
     "exports": {
         "RunnerProof": { "type": "durable-object", "state": "deleted" },
         "Coordinator": { "type": "durable-object", "storage": "sqlite" },
-        "RunnerContainer": { "type": "durable-object", "storage": "sqlite" },
+        "RunnerContainer": { "type": "durable-object", "state": "deleted" },
+        "Runner": { "type": "durable-object", "storage": "sqlite" },
     },
 }

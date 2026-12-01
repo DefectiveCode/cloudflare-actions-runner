@@ -6,26 +6,31 @@ import { bundle, coordinator, start, storage } from './runtime';
 
 let runtime: Miniflare;
 
-beforeAll(async () => {
-    runtime = start(await bundle('tests/fixture.ts'), {
+async function boot() {
+    const booted = start(await bundle('tests/fixture.ts'), {
         durableObjects: {
             COORDINATOR: { className: 'AdmissionCoordinator', useSQLite: true },
             RUNNER: { className: 'TestContainer', useSQLite: true },
         },
     });
-    await runtime.ready;
+    await booted.ready;
+    return booted;
+}
+
+beforeAll(async () => {
+    runtime = await boot();
 });
 afterAll(() => runtime.dispose());
 
-async function installation(name: string) {
-    const stub = (await coordinator(runtime, name)) as unknown as AdmissionCoordinator;
+async function installation(name: string, host = runtime) {
+    const stub = (await coordinator(host, name)) as unknown as AdmissionCoordinator;
     let deliveries = 0;
     const send = (id: number, changes: object = {}, from = repository, delivery = `delivery-${deliveries++}`) =>
         stub.recordJob(delivery, from, { ...workflowJob, id, ...changes } as never);
-    const query = async (sql: string, ...values: (string | number)[]) => (await storage(runtime, 'AdmissionCoordinator', name)).exec(sql, ...values);
+    const query = async (sql: string, ...values: (string | number)[]) => (await storage(host, 'AdmissionCoordinator', name)).exec(sql, ...values);
     const launches = () => query('SELECT * FROM launches ORDER BY rowid');
     const stop = (launch: unknown) => query('UPDATE launches SET stopped_at = 1 WHERE name = ?', String(launch));
-    const namespace = await runtime.getDurableObjectNamespace('RUNNER');
+    const namespace = await host.getDurableObjectNamespace('RUNNER');
     const container = (launch: unknown) => namespace.getByName(String(launch)) as unknown as TestContainer;
     const starts = (launch: unknown) => container(launch).starts();
     const label = async () => (await query('SELECT failures, next_launch_at - last_counted_at AS backoff FROM labels'))[0];
@@ -69,7 +74,9 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
         name: String(first[0].name),
         labels: ['cloudflare=42/runner=2cpu-linux-x64'],
     });
-    expect(await starts(first[0].name)).toEqual([{ env: { ACTIONS_RUNNER_INPUT_JITCONFIG: `jit-${first[0].name}` }, enableInternet: true }]);
+    expect(await starts(first[0].name)).toEqual([
+        { image: 'test-image', instance: 'standard-3', env: { ACTIONS_RUNNER_INPUT_JITCONFIG: `jit-${first[0].name}` }, enableInternet: true },
+    ]);
 
     await send(1, {}, repository, 'delivery-0');
     await send(1);
@@ -497,6 +504,22 @@ test('a container exit frees its slot at once and admits the next queued job', a
     await query("UPDATE launches SET stop_by = stopped_at, stop_reason = 'lost' WHERE name = ?", String(third.name));
     await send(3, running(third.runner_id));
     expect((await launches())[2]).toMatchObject({ stop_reason: 'lifetime_limit' });
+});
+
+test('a start Cloudflare refuses after accepting the call is a failed start, and a long lifetime still starts', async () => {
+    const host = await boot();
+    const { stub, send, launches, starts, container, label, closed } = await installation('installation', host);
+    await stub.saveSettings({ concurrent: 1, unclaimed: 5, lifetime: 100_000, retries: 3 });
+    await stub.issueJit('test-quota-refusal');
+    await send(1);
+    await closed();
+    const [refused] = await launches();
+    expect(refused).toMatchObject({ stop_reason: 'failed_to_start', cleanup: 'removed' });
+    expect(await starts(refused.name)).toHaveLength(1);
+    expect((await label()).failures).toBe(1);
+    await container('long').start('jit', 100_000 * 60_000);
+    expect(await starts('long')).toHaveLength(1);
+    await host.dispose();
 });
 
 test('lowering the limit drains without stopping runners, and raising it or backfilling admits waiting jobs', async () => {

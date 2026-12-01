@@ -31,7 +31,9 @@ One TanStack Start Worker in `app/` serves the dashboard and the runners. `app/s
 
 The coordinator keeps jobs, runs and launches indefinitely. They share one SQLite-backed Durable Object, which is [limited to 10 GB](https://developers.cloudflare.com/durable-objects/platform/limits/); once full, writes fail and nothing prunes old rows.
 
-Queued jobs are admitted up to the concurrent limit, one `RunnerContainer` per launch. Nothing is launched until the GitHub App is created and installed. Once connected, one coordinator alarm stops runners that are unclaimed or past their lifetime, backs off a label whose launches fail, pauses it to one probe launch once the retry limit is passed and runs a five-minute backfill. The concurrent maximum of 8 is the `RunnerContainer` `max_instances` in `wrangler.jsonc`.
+Queued jobs are admitted up to the concurrent limit, one `Runner` container per launch. Nothing is launched until the GitHub App is created and installed. Once connected, one coordinator alarm stops runners that are unclaimed or past their lifetime, backs off a label whose launches fail, pauses it to one probe launch once the retry limit is passed and runs a five-minute backfill.
+
+Concurrency is bounded by your concurrent setting and by your Cloudflare account’s [container limits](https://developers.cloudflare.com/containers/platform/limits/#account-limits); neither the app nor `wrangler.jsonc` adds a maximum. The runner uses the [`durable_object` scheduling policy](https://developers.cloudflare.com/containers/configuration/scheduling-policy/) (public beta), which has no `max_instances`, so the coordinator enforces your setting. A runner Cloudflare cannot start is recorded as a failed start and retried with backoff.
 
 ```sh
 bun run dev
