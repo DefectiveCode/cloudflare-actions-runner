@@ -70,6 +70,13 @@ export const signOut = createServerFn({ method: 'POST' })
         deleteCookie(sessionCookie, cookieOptions);
     });
 
+export const getRegisteredApp = createServerFn({ method: 'GET' })
+    .middleware([requireOwner])
+    .handler(async () => {
+        const { app } = await coordinator().registeredApp();
+        return { app };
+    });
+
 export const uninstall = createServerFn({ method: 'POST' })
     .middleware([requireOwner])
     .validator(uninstallSchema)

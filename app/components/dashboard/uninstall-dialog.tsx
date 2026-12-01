@@ -1,8 +1,15 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
+import {
+    AlertDialog,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+} from '~/components/ui/alert-dialog';
 import { Button } from '~/components/ui/button';
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '~/components/ui/dialog';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
 import { uninstall } from '~/lib/auth';
@@ -14,7 +21,7 @@ export function UninstallDialog({ onUninstalled }: { onUninstalled: (result: Uni
     const [typed, setTyped] = useState('');
     const submit = useServerFn(uninstall);
     const mutation = useMutation({
-        mutationFn: () => submit({ data: { confirmation: uninstallWord } }),
+        mutationFn: () => submit({ data: { confirmation: typed } }),
         onSuccess: (result) => {
             queryClient.clear();
             onUninstalled(result);
@@ -27,27 +34,25 @@ export function UninstallDialog({ onUninstalled }: { onUninstalled: (result: Uni
     }
 
     return (
-        <Dialog
+        <AlertDialog
             onOpenChange={() => {
                 setTyped('');
                 mutation.reset();
             }}
         >
-            <DialogTrigger asChild>
+            <AlertDialogTrigger asChild>
                 <Button variant="destructive" className="min-h-11 w-full sm:w-auto">
                     Uninstall…
                 </Button>
-            </DialogTrigger>
-            <DialogContent
+            </AlertDialogTrigger>
+            <AlertDialogContent
                 className="max-h-[90dvh] overflow-y-auto overscroll-contain"
-                showCloseButton={!mutation.isPending}
                 onEscapeKeyDown={(event) => mutation.isPending && event.preventDefault()}
-                onInteractOutside={(event) => mutation.isPending && event.preventDefault()}
             >
-                <header className="space-y-1.5 pr-10">
+                <header className="space-y-1.5">
                     <p className="eyebrow">Installation</p>
-                    <DialogTitle className="text-2xl leading-tight">Uninstall this installation?</DialogTitle>
-                    <DialogDescription>Running jobs fail and all stored data is erased. This cannot be undone.</DialogDescription>
+                    <AlertDialogTitle className="text-2xl leading-tight">Uninstall this installation?</AlertDialogTitle>
+                    <AlertDialogDescription>Running jobs fail and all stored data is erased. This cannot be undone.</AlertDialogDescription>
                 </header>
                 <form onSubmit={confirm} className="space-y-4">
                     <div className="space-y-1.5">
@@ -70,17 +75,17 @@ export function UninstallDialog({ onUninstalled }: { onUninstalled: (result: Uni
                         </p>
                     )}
                     <div className="flex flex-wrap justify-end gap-2">
-                        <DialogClose asChild>
+                        <AlertDialogCancel asChild>
                             <Button type="button" variant="ghost" disabled={mutation.isPending} className="min-h-11">
                                 Cancel
                             </Button>
-                        </DialogClose>
+                        </AlertDialogCancel>
                         <Button type="submit" variant="destructive" disabled={typed !== uninstallWord || mutation.isPending} className="min-h-11">
                             {mutation.isPending ? 'Uninstalling…' : 'Uninstall'}
                         </Button>
                     </div>
                 </form>
-            </DialogContent>
-        </Dialog>
+            </AlertDialogContent>
+        </AlertDialog>
     );
 }

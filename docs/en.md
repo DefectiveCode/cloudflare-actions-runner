@@ -165,9 +165,11 @@ npx wrangler secret put ACCESS_AUD --name cloudflare-actions-runner
 
 Find the tag under **Zero Trust** > **Access controls** > **Applications**, in the application’s **Additional settings**. Use secrets rather than plain variables: a deploy [replaces variables set in the dashboard](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth), which would silently turn this off.
 
-With `ACCESS_AUD` set, the Worker answers `403` to everything except GitHub’s `POST /github/webhook`, unless the request carries a valid [Access token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) for that application. Every hostname you use must belong to the same application. Static files such as scripts and images are served without running the Worker, so only Access protects those.
+With both set, the Worker answers `403` to everything except GitHub’s `POST /github/webhook`, unless the request carries a valid [Access token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) for that application. Every hostname you use must belong to the same application. Static files such as scripts and images [run through the Worker](https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first) first, so the same check covers them.
 
-If you are locked out, delete the `ACCESS_AUD` secret.
+Set both values or neither. With only one of them set, the Worker answers `403` to everything except GitHub’s webhook.
+
+If you are locked out, delete both secrets.
 
 # Updating
 
@@ -185,28 +187,35 @@ Open the account menu and choose **Uninstall**, then type `uninstall` to confirm
 
 If a step fails, your stored data is kept and no new runners start. Wait a few minutes and choose **Uninstall** again.
 
+A runner that GitHub registered but whose ID the installation never stored, for example when GitHub’s reply was lost, cannot be removed by uninstalling. GitHub [removes such runners itself](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/remove-runners): an ephemeral runner that has not connected for more than 1 day is removed automatically.
+
 Uninstall before you delete the app or the Worker by hand.
 
 ## Finish by hand
 
-The confirmation page shows these steps with your own names. It cannot be shown again, so keep it open until you finish.
+The uninstall page shows these steps before you confirm and again afterwards. The second time cannot be reopened, so keep it open until you finish.
 
-1. **Delete the GitHub App**, which cannot delete itself. Open `https://github.com/organizations/<organization>/settings/apps/<app-name>`, choose **Advanced**, then [**Delete GitHub App**](https://docs.github.com/en/apps/maintaining-github-apps/deleting-a-github-app).
-2. **Delete the Worker** in the dashboard, or with [`wrangler delete`](https://developers.cloudflare.com/workers/wrangler/commands/workers/#delete):
+1. **Delete the Worker.** In your copy of the repository, run [`wrangler delete`](https://developers.cloudflare.com/workers/wrangler/commands/workers/#delete), which reads the Worker’s name from `wrangler.jsonc`:
 
     ```sh
-    npx wrangler delete --name cloudflare-actions-runner
+    npx wrangler delete
     ```
 
-3. **Delete the container application and its images** with [`wrangler containers`](https://developers.cloudflare.com/workers/wrangler/commands/containers/):
+    When it offers to delete the Worker’s container applications too, answer yes. If you delete the Worker in the dashboard under **Workers & Pages** instead, its container application stays behind and keeps its configuration. Delete it with [`wrangler containers`](https://developers.cloudflare.com/workers/wrangler/commands/containers/):
 
     ```sh
     npx wrangler containers list
     npx wrangler containers delete <CONTAINER_ID>
+    ```
+
+2. **Delete the container images** that belong to this installation:
+
+    ```sh
     npx wrangler containers images list
     npx wrangler containers images delete <IMAGE>:<TAG>
     ```
 
+3. **Delete the GitHub App**, which cannot delete itself. Open `https://github.com/organizations/<organization>/settings/apps/<app-name>`, choose **Advanced**, then [**Delete GitHub App**](https://docs.github.com/en/apps/maintaining-github-apps/deleting-a-github-app).
 4. **Delete your copy of the repository** if you no longer want it.
 
 If you set up Cloudflare Access, delete its applications too.
@@ -236,4 +245,4 @@ A runner that fails to start or is never claimed is retried with a growing delay
 
 ## The dashboard answers 403
 
-`ACCESS_AUD` is set and the request had no valid Access token. Check that the hostname is protected by the application whose tag you used, and that `ACCESS_TEAM_DOMAIN` is exact. The Worker’s logs name the reason when a token is refused.
+The response says which case it is: only one of `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN` is set, or the request had no valid Access token. Check that the hostname is protected by the application whose tag you used, and that `ACCESS_TEAM_DOMAIN` is exact. The Worker’s logs name the reason when a token is refused.

@@ -2,7 +2,7 @@ import { redirect } from '@tanstack/react-router';
 import { parse } from 'cookie-es';
 import { installedPath, manifestCallbackPath, webhookPath } from '../lib/github-app';
 import { livePath, sessionCookie } from '../lib/session';
-import { accessGranted } from './access';
+import { accessRefusal } from './access';
 import { installation } from './coordinator';
 import type { Env } from './env';
 import { webhook } from './webhook';
@@ -39,7 +39,8 @@ async function github(request: Request, env: Env) {
 export async function route(request: Request, env: Env, fallback: (request: Request) => Response | Promise<Response>) {
     const { pathname } = new URL(request.url);
     if (pathname === webhookPath && request.method === 'POST') return webhook(request, env);
-    if (env.ACCESS_AUD && !(await accessGranted(request, env))) return refuse('Cloudflare Access sign-in is required.', 403);
+    const refusal = await accessRefusal(request, env);
+    if (refusal) return refuse(refusal, 403);
     if ((pathname === manifestCallbackPath || pathname === installedPath) && request.method === 'GET') return github(request, env);
     if (pathname === livePath && request.headers.get('Upgrade') === 'websocket') return live(request, env);
     return fallback(request);

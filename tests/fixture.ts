@@ -273,9 +273,9 @@ export class TestContainer extends Runner {
         this.holdingStop = undefined;
     }
 
-    async stop() {
+    async stop(stopBy?: number) {
         if (this.holdingStop) await this.holdingStop.promise;
-        await super.stop();
+        await super.stop(stopBy);
     }
 
     async exit() {

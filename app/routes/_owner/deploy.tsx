@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
+import { SectionCard } from '~/components/app/section-card';
 import { Shell } from '~/components/app/shell';
 import { Button } from '~/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 
 export const Route = createFileRoute('/_owner/deploy')({ component: Deploy });
@@ -18,19 +18,6 @@ const next = [
     'Open your Worker URL.',
     "Paste the one-time setup code from your Worker's logs and choose a password.",
 ];
-
-function Section({ title, children }: { title: string; children: ReactNode }): ReactNode {
-    return (
-        <Card className="gap-4 py-5">
-            <CardHeader className="px-4 sm:px-5">
-                <CardTitle className="text-xl">
-                    <h2>{title}</h2>
-                </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4 px-4 sm:px-5">{children}</CardContent>
-        </Card>
-    );
-}
 
 function Checklist({ items }: { items: string[] }): ReactNode {
     return (
@@ -53,13 +40,13 @@ function Deploy(): ReactNode {
                 <p className="text-muted-foreground mt-2 text-sm">Run GitHub Actions jobs in your own Cloudflare account.</p>
             </div>
             <div className="grid gap-4 sm:gap-5 md:grid-cols-2">
-                <Section title="What you need">
+                <SectionCard title="What you need">
                     <Checklist items={needs} />
-                </Section>
-                <Section title="What the deploy creates">
+                </SectionCard>
+                <SectionCard title="What the deploy creates">
                     <Checklist items={creates} />
                     <p className="text-muted-foreground text-sm">All in your Cloudflare account. Nothing is created in Defective Code's account.</p>
-                </Section>
+                </SectionCard>
             </div>
             <Button asChild variant="brand" className="min-h-11 w-full px-6 sm:w-auto">
                 <a href={deployUrl} target="_blank" rel="noopener">
@@ -67,13 +54,13 @@ function Deploy(): ReactNode {
                     <Icon name="arrow-up-right-from-square" size={12} />
                 </a>
             </Button>
-            <Section title="What happens next">
+            <SectionCard title="What happens next">
                 <ol className="list-decimal space-y-2 ps-5 text-sm">
                     {next.map((item) => (
                         <li key={item}>{item}</li>
                     ))}
                 </ol>
-            </Section>
+            </SectionCard>
         </Shell>
     );
 }
