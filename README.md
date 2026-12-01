@@ -7,7 +7,7 @@
 
 # Cloudflare Actions Runner
 
-Cloudflare Actions Runner runs GitHub Actions jobs on Linux x64 Cloudflare Containers using GitHub’s official runner image.
+Cloudflare Actions Runner runs GitHub Actions jobs on Linux x64 Cloudflare Containers using GitHub’s official runner image. Jobs can use `services:`, `container:` and Docker steps; a database service needs `standard-1` or larger in practice, because of memory.
 
 Read the [project guide](docs/en.md) to connect GitHub and run a job.
 

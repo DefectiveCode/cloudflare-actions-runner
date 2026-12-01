@@ -26,6 +26,10 @@ The label is `cloudflare=<run_id>/runner=<instance>`, where `<instance>` is one 
 
 The runner image must fit on the instance’s disk along with everything the job writes, so the smaller types suit only very light jobs.
 
+## Docker
+
+Each runner starts a Docker daemon before it takes its job, so [`services:`](https://docs.github.com/en/actions/tutorials/use-containerized-services/use-docker-service-containers), [`container:`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/run-jobs-in-a-container) and steps that run Docker work. A runner whose daemon exits during startup stops without taking a job. A database service needs `standard-1` or larger in practice, because of memory.
+
 The dashboard estimates cost from the instance’s vCPU, memory and disk at Cloudflare’s [list prices](https://developers.cloudflare.com/containers/platform/pricing/) as of 2026-11-13, assuming full CPU: $0.000020 per vCPU-second, $0.0000025 per GiB-second of memory and $0.00000007 per GB-second of disk.
 
 The app asks for Administration (write) to register runners, and Actions and Metadata (read) to follow jobs.
