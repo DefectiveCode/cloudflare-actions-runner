@@ -7,7 +7,7 @@ permissions:
 
 jobs:
   tests:
-    runs-on: cloudflare=${{ github.run_id }}/runner=lite
+    runs-on: cloudflare=${{ github.run_id }}/runner=standard-1
 
     steps:
       - name: Checkout code
