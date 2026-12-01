@@ -69,3 +69,28 @@ jobs:
         continue-on-error: true
       - run: sudo docker run -d --name pg -p 5432:5432 -e POSTGRES_PASSWORD=secret --tmpfs /var/lib/postgresql pgvector/pgvector:0.8.2-pg18 && sleep 15 && sudo docker logs pg | tail -5 && (echo > /dev/tcp/127.0.0.1/5432) && echo "postgres port open"
         continue-on-error: true
+
+  services:
+    if: contains(github.event.head_commit.message, '[services]')
+    runs-on: cloudflare=${{ github.run_id }}/runner=standard-1
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.2-pg18
+        ports: ['5432:5432']
+        env: { POSTGRES_DB: tests, POSTGRES_PASSWORD: secret }
+        options: --health-cmd pg_isready --health-interval 1s --health-timeout 5s --health-retries 30 --tmpfs /var/lib/postgresql
+      redis:
+        image: valkey/valkey:9-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "valkey-cli ping" --health-interval 1s --health-timeout 5s --health-retries 30
+    steps:
+      - run: (echo > /dev/tcp/127.0.0.1/5432) && echo "postgres reachable"
+      - run: (echo > /dev/tcp/127.0.0.1/6379) && echo "valkey reachable"
+      - run: docker ps
+
+  container:
+    if: contains(github.event.head_commit.message, '[services]')
+    runs-on: cloudflare=${{ github.run_id }}/runner=standard-1
+    container: node:22-bookworm-slim
+    steps:
+      - run: node --version && cat /etc/os-release | head -2
