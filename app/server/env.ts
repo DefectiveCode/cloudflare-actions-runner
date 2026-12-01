@@ -3,7 +3,7 @@ import type { Coordinator } from './coordinator';
 
 export interface Env {
     COORDINATOR: DurableObjectNamespace<Coordinator>;
-    RUNNER: DurableObjectNamespace<Runner>;
+    RUNNERS: DurableObjectNamespace<Runner>;
     CF_VERSION_METADATA: WorkerVersionMetadata;
     RESET_OWNER?: string;
 }

@@ -623,7 +623,7 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected running(name: string) {
-        return this.within(this.env.RUNNER.getByName(name).isRunning()).then(
+        return this.within(this.env.RUNNERS.getByName(name).isRunning()).then(
             (running) => running,
             (error) => {
                 console.error(`Runner ${name} could not be probed`, error);
@@ -667,7 +667,7 @@ export class Coordinator extends DurableObject<Env> {
                 .exec<StoppingLaunch>('SELECT runner_id, claimed_at, stop_reason, cleanup FROM launches WHERE name = ? AND stopped_at IS NULL', name)
                 .toArray()[0];
         if (!stopping()) return;
-        await this.within(this.env.RUNNER.getByName(name).stop());
+        await this.within(this.env.RUNNERS.getByName(name).stop());
         const stoppedAt = Date.now();
         if (!(await this.running(name))) this.markDown(name);
         const launch = stopping();
@@ -818,7 +818,7 @@ export class Coordinator extends DurableObject<Env> {
             throw error;
         });
         this.ctx.storage.sql.exec('UPDATE launches SET runner_id = ? WHERE name = ?', runnerId, name);
-        await this.within(this.env.RUNNER.getByName(name).start(encodedJitConfig, lifetimeMs, stopBy)).catch(async (error) => {
+        await this.within(this.env.RUNNERS.getByName(name).start(encodedJitConfig, lifetimeMs, stopBy)).catch(async (error) => {
             if (!(await this.running(name))) this.recordExit(name);
             throw error;
         });

@@ -10,7 +10,7 @@ async function boot() {
     const booted = start(await bundle('tests/fixture.ts'), {
         durableObjects: {
             COORDINATOR: { className: 'AdmissionCoordinator', useSQLite: true },
-            RUNNER: { className: 'TestContainer', useSQLite: true },
+            RUNNERS: { className: 'TestContainer', useSQLite: true },
         },
     });
     await booted.ready;
@@ -30,7 +30,7 @@ async function installation(name: string, host = runtime) {
     const query = async (sql: string, ...values: (string | number)[]) => (await storage(host, 'AdmissionCoordinator', name)).exec(sql, ...values);
     const launches = () => query('SELECT * FROM launches ORDER BY rowid');
     const stop = (launch: unknown) => query('UPDATE launches SET stopped_at = 1 WHERE name = ?', String(launch));
-    const namespace = await host.getDurableObjectNamespace('RUNNER');
+    const namespace = await host.getDurableObjectNamespace('RUNNERS');
     const container = (launch: unknown) => namespace.getByName(String(launch)) as unknown as TestContainer;
     const starts = (launch: unknown) => container(launch).starts();
     const label = async () => (await query('SELECT failures, next_launch_at - last_counted_at AS backoff FROM labels'))[0];
