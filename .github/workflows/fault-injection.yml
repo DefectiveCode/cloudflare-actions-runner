@@ -41,3 +41,18 @@ jobs:
     runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
     steps:
       - run: sleep 600
+
+  size:
+    if: contains(github.event.head_commit.message, '[size]')
+    runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+    steps:
+      - run: nproc; free -h; df -h /; cat /sys/fs/cgroup/cpu.max 2>/dev/null || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: feat/runner-acceptance
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - run: time bun install --frozen-lockfile
+      - run: time bun run build
