@@ -7,7 +7,7 @@ permissions:
 
 jobs:
   code-styling:
-    runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+    runs-on: cloudflare=${{ github.run_id }}/runner=lite
 
     steps:
       - name: Checkout code
