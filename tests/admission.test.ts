@@ -606,15 +606,22 @@ test('lowering the limit drains without stopping runners, and raising it or back
 const empty = { rows: 0, keys: [], alarm: null };
 const emptyRunner = { keys: [], alarm: null };
 
-test('a closed runner keeps no storage once its registration is gone', async () => {
-    const { stub, send, launches, container, query, until } = await installation('released');
+test('a closed runner refuses a late start, and keeps no storage once its lifetime has passed', async () => {
+    const { stub, send, launches, starts, container, query, overdue, until } = await installation('released');
     await send(1);
     const [launch] = await launches();
     expect((await container(launch.name).stored()).keys).toContain('launch');
     await send(1, running(launch.runner_id));
     await send(1, { ...done, runner_id: launch.runner_id });
-    await until(async () => (await query('SELECT name FROM released')).length === 1);
+    await until(async () => (await launches())[0].cleanup !== null);
     await stub.idle();
+    await container(launch.name).start('late', 'lite', 60_000, Number(launch.stop_by));
+    expect(await starts(launch.name)).toHaveLength(1);
+    expect(await query('SELECT name FROM released')).toEqual([]);
+
+    await overdue('stop_by', launch.name);
+    await stub.tick();
+    expect(await query('SELECT name FROM released')).toEqual([{ name: launch.name }]);
     expect(await container(launch.name).stored()).toEqual(emptyRunner);
 });
 

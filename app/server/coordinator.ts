@@ -653,7 +653,9 @@ export class Coordinator extends DurableObject<Env> {
         const closed = sql
             .exec<{ name: string }>(
                 `SELECT name FROM launches
-                WHERE stopped_at IS NOT NULL AND (cleanup IS NOT NULL OR runner_id IS NULL) AND name NOT IN (SELECT name FROM released)`
+                WHERE stopped_at IS NOT NULL AND stop_by <= ? AND (cleanup IS NOT NULL OR runner_id IS NULL)
+                    AND name NOT IN (SELECT name FROM released)`,
+                Date.now()
             )
             .toArray()
             .filter(({ name }) => !this.launching.has(name));

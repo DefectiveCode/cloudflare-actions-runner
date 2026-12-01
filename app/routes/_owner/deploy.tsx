@@ -9,7 +9,7 @@ export const Route = createFileRoute('/_owner/deploy')({ component: Deploy });
 
 const deployUrl = 'https://deploy.workers.cloudflare.com/?url=https://github.com/DefectiveCode/cloudflare-actions-runner';
 
-const needs = ['A Cloudflare Workers Paid plan', 'A GitHub account or organization where you can create a GitHub App', 'About 5 minutes'];
+const needs = ['A Cloudflare Workers Paid plan', 'A GitHub organization where you can create a GitHub App', 'About 5 minutes'];
 
 const creates = ['One Worker', 'One Durable Object with its SQLite storage', 'A container application for your runners'];
 
