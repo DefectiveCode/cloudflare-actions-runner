@@ -10,13 +10,13 @@ permissions:
 jobs:
   failure:
     if: contains(github.event.head_commit.message, '[failure]')
-    runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+    runs-on: cloudflare=${{ github.run_id }}/runner=standard-3
     steps:
       - run: echo "Failing on purpose" && exit 1
 
   concurrent:
     if: contains(github.event.head_commit.message, '[concurrent]')
-    runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+    runs-on: cloudflare=${{ github.run_id }}/runner=standard-3
     strategy:
       matrix:
         slot: [1, 2, 3]
@@ -25,26 +25,26 @@ jobs:
 
   canceled:
     if: contains(github.event.head_commit.message, '[canceled]')
-    runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+    runs-on: cloudflare=${{ github.run_id }}/runner=standard-3
     steps:
       - run: sleep 60
 
   lost:
     if: contains(github.event.head_commit.message, '[lost]')
-    runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+    runs-on: cloudflare=${{ github.run_id }}/runner=standard-3
     steps:
       - run: ps -eo pid,comm,args | grep -E 'Runner\.(Listener|Worker)' | grep -v grep
       - run: sleep 5 && kill -9 $(pgrep -f 'Runner\.(Listener|Worker)')
 
   lifetime:
     if: contains(github.event.head_commit.message, '[lifetime]')
-    runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+    runs-on: cloudflare=${{ github.run_id }}/runner=standard-3
     steps:
       - run: sleep 600
 
   size:
     if: contains(github.event.head_commit.message, '[size]')
-    runs-on: cloudflare=${{ github.run_id }}/runner=2cpu-linux-x64
+    runs-on: cloudflare=${{ github.run_id }}/runner=standard-3
     steps:
       - run: nproc; free -h; df -h /; cat /sys/fs/cgroup/cpu.max 2>/dev/null || true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -56,3 +56,16 @@ jobs:
           bun-version-file: package.json
       - run: time bun install --frozen-lockfile
       - run: time bun run build
+
+  docker:
+    if: contains(github.event.head_commit.message, '[docker]')
+    runs-on: cloudflare=${{ github.run_id }}/runner=standard-3
+    steps:
+      - run: id; sudo -n true && echo "sudo ok"; uname -a; cat /proc/1/cgroup | head -3; ls -la /dev | head -40; cat /proc/filesystems | tr '\n' ' '
+      - run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/dev/null && docker --version
+      - run: (sudo dockerd > /tmp/dockerd.log 2>&1 &) ; sleep 15; sudo tail -30 /tmp/dockerd.log; sudo docker info 2>&1 | head -30
+        continue-on-error: true
+      - run: sudo docker run --rm hello-world
+        continue-on-error: true
+      - run: sudo docker run -d --name pg -p 5432:5432 -e POSTGRES_PASSWORD=secret --tmpfs /var/lib/postgresql pgvector/pgvector:0.8.2-pg18 && sleep 15 && sudo docker logs pg | tail -5 && (echo > /dev/tcp/127.0.0.1/5432) && echo "postgres port open"
+        continue-on-error: true
