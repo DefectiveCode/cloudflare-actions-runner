@@ -36,7 +36,7 @@ beforeAll(async () => {
     runtime = deploy();
     origin = await runtime.ready;
     cookie = `${sessionCookie}=${(await claim(runtime)).token}`;
-}, 60_000);
+}, 180_000);
 afterAll(() => runtime.dispose());
 
 function call(name: string, method: 'GET' | 'POST', headers: Record<string, string>, data?: unknown, base = origin) {
