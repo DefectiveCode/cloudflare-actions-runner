@@ -213,7 +213,10 @@ test('stop reasons are classified at read time, stalled work is listed and cost 
 
     expect(cost({ ...launches['runner-1'], stoppedAt: iso(at(1) + 1_400) }, data.snapshotAt)).toBeCloseTo(1.4 * 0.00006112, 10);
     expect(cost(launches['runner-1'], data.snapshotAt)).toBeCloseTo(600 * 0.00006112, 10);
-    expect(cost(launches.live, data.snapshotAt)).toBeCloseTo(60 * 0.00006112, 5);
+    expect(cost(launches.live, data.snapshotAt)).toBeCloseTo(
+        ((Date.parse(data.snapshotAt) - Date.parse(launches.live.launchedAt)) / 1000) * 0.00006112,
+        10
+    );
     expect(totalCost([launches.failed, launches.unclaimed], data.snapshotAt)).toBeCloseTo(390 * 0.00006112, 10);
     expect(cost({ ...launches['runner-1'], profile: 'lite' }, data.snapshotAt)).toBeCloseTo(600 * 0.000002015, 10);
     await stub.idle();
