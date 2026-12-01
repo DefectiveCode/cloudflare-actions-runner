@@ -1,3 +1,5 @@
+import type { InstanceType } from './cloudflare';
+
 type Step = Readonly<{
     name: string;
     status: string;
@@ -21,7 +23,7 @@ export type Job = Readonly<{
     completedAt: string | null;
     runnerName: string | null;
     runnerId: number | null;
-    profile: string;
+    profile: InstanceType;
     label: string;
     headSha: string;
     workflowName: string;

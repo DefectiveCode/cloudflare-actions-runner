@@ -14,7 +14,7 @@ import {
     totalCost,
     type Snapshot,
 } from '../app/lib/activity';
-import { runnerLabel, runnerProfile, runnerVersion } from '../app/lib/cloudflare';
+import { runnerLabel, runnerVersion } from '../app/lib/cloudflare';
 import { filterRecords, type SearchResults } from '../app/lib/search';
 import type { TestCoordinator } from './fixture';
 import { repository, workflowJob, workflowRun } from './payloads';
@@ -47,7 +47,7 @@ async function installation(name: string) {
             run_id: run,
             run_attempt: attempt,
             name,
-            labels: [runnerLabel(run)],
+            labels: [runnerLabel(run, 'standard-3')],
             status: completed ? 'completed' : runner ? 'in_progress' : 'queued',
             conclusion: completed ? (conclusion ?? 'success') : null,
             created_at: iso(queued),
@@ -72,7 +72,7 @@ async function installation(name: string) {
             id,
             repository.id,
             runner ?? null,
-            runnerProfile,
+            'standard-3',
             launched,
             launched + 300_000,
             launched + 3_600_000,
@@ -195,8 +195,8 @@ test('stop reasons are classified at read time, stalled work is listed and cost 
         { launchId: 'booting', label: 'label', state: 'starting' },
     ]);
     expect(data.stalled).toEqual([
-        { repository: repository.full_name, label: runnerLabel(5), jobId: 5 },
-        { repository: repository.full_name, label: runnerLabel(6), jobId: null },
+        { repository: repository.full_name, label: runnerLabel(5, 'standard-3'), jobId: 5 },
+        { repository: repository.full_name, label: runnerLabel(6, 'standard-3'), jobId: null },
     ]);
     expect(queued(data)).toEqual([
         [5, 'dropped'],
@@ -215,6 +215,7 @@ test('stop reasons are classified at read time, stalled work is listed and cost 
     expect(cost(launches['runner-1'], data.snapshotAt)).toBeCloseTo(600 * 0.00006112, 10);
     expect(cost(launches.live, data.snapshotAt)).toBeCloseTo(60 * 0.00006112, 5);
     expect(totalCost([launches.failed, launches.unclaimed], data.snapshotAt)).toBeCloseTo(390 * 0.00006112, 10);
+    expect(cost({ ...launches['runner-1'], profile: 'lite' }, data.snapshotAt)).toBeCloseTo(600 * 0.000002015, 10);
     await stub.idle();
 });
 
@@ -226,7 +227,7 @@ test('the oldest queued jobs of a label read as starting, one per unassigned liv
     await launch('registered', { runner: 20, launched: Date.now() });
     await launch('claimed', { runner: 21, launched: Date.now(), claimed: true });
     await launch('stopped', { launched: Date.now(), stopped: Date.now() });
-    await query('UPDATE launches SET label = ?', runnerLabel(1));
+    await query('UPDATE launches SET label = ?', runnerLabel(1, 'standard-3'));
 
     expect(queued(await snapshot(7))).toEqual([
         [5, 'waiting'],

@@ -32,7 +32,7 @@ export const workflowJob = {
     started_at: '2026-11-30T03:56:04Z' as string | null,
     completed_at: null as string | null,
     steps: [],
-    labels: ['cloudflare=42/runner=2cpu-linux-x64'],
+    labels: ['cloudflare=42/runner=standard-3'],
     runner_id: null as number | null,
     runner_name: null as string | null,
     runner_group_id: null as number | null,

@@ -59,9 +59,9 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
     expect(first).toHaveLength(2);
     expect(first[0]).toMatchObject({
         repo_id: repository.id,
-        label: 'cloudflare=42/runner=2cpu-linux-x64',
+        label: 'cloudflare=42/runner=standard-3',
         runner_id: 1,
-        profile: '2cpu-linux-x64',
+        profile: 'standard-3',
         claimed_at: null,
         stopped_at: null,
         stop_reason: null,
@@ -72,7 +72,7 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
         owner: 'DefectiveCode',
         repo: 'cloudflare-actions-runner',
         name: String(first[0].name),
-        labels: ['cloudflare=42/runner=2cpu-linux-x64'],
+        labels: ['cloudflare=42/runner=standard-3'],
     });
     expect(await starts(first[0].name)).toEqual([
         { image: 'test-image', instance: 'standard-3', env: { ACTIONS_RUNNER_INPUT_JITCONFIG: `jit-${first[0].name}` }, enableInternet: true },
@@ -98,6 +98,19 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
     await send(3, done);
     expect(await launches()).toHaveLength(5);
     expect((await launches()).filter((row) => row.stopped_at === null)).toHaveLength(2);
+});
+
+test('the label picks the machine type each launch records and starts, and an unknown type is not ours', async () => {
+    const { stub, send, launches, starts } = await installation('machines');
+    await stub.saveSettings({ concurrent: 20, unclaimed: 5, lifetime: 60, retries: 3 });
+    const types = ['lite', 'basic', 'standard-1', 'standard-2', 'standard-3', 'standard-4'] as const;
+    for (const [index, type] of [...types, 'standard-5', '2cpu-linux-x64'].entries()) {
+        await send(index + 1, { run_id: index + 1, labels: [`cloudflare=${index + 1}/runner=${type}`] });
+    }
+    const launched = await launches();
+    expect(launched.map((row) => row.profile)).toEqual([...types]);
+    expect(await Promise.all(launched.map(async (row) => (await starts(row.name))[0]))).toMatchObject(types.map((instance) => ({ instance })));
+    expect((await stub.snapshot(7)).jobs.map((job) => [job.id, job.profile])).toEqual(types.map((type, index) => [index + 1, type]));
 });
 
 test('a queued job that is later skipped completes, stops driving launches and leaves the dashboard', async () => {
@@ -181,7 +194,7 @@ test('failures count once per round, back off, pause the label with one probe an
     const rejected = (await launches()).at(-1)!;
     expect(rejected).toMatchObject({ stop_reason: 'failed_to_start', cleanup: 'removed' });
     expect(await stub.deletions()).toEqual([Number(rejected.runner_id)]);
-    await container(rejected.name).start('late', 60_000);
+    await container(rejected.name).start('late', 'lite', 60_000);
     expect(await starts(rejected.name)).toHaveLength(1);
     const counted = await label();
     await stub.refuseDelete(true);
@@ -202,9 +215,9 @@ test('failures count once per round, back off, pause the label with one probe an
     await container('stopped-first')
         .recreate()
         .catch(() => {});
-    await container('stopped-first').start('jit', 60_000);
+    await container('stopped-first').start('jit', 'lite', 60_000);
     expect(await starts('stopped-first')).toEqual([]);
-    await Promise.all([container('twice').start('jit', 60_000), container('twice').start('jit', 60_000)]);
+    await Promise.all([container('twice').start('jit', 'lite', 60_000), container('twice').start('jit', 'lite', 60_000)]);
     expect(await starts('twice')).toHaveLength(1);
 });
 
@@ -517,7 +530,7 @@ test('a start Cloudflare refuses after accepting the call is a failed start, and
     expect(refused).toMatchObject({ stop_reason: 'failed_to_start', cleanup: 'removed' });
     expect(await starts(refused.name)).toHaveLength(1);
     expect((await label()).failures).toBe(1);
-    await container('long').start('jit', 100_000 * 60_000);
+    await container('long').start('jit', 'lite', 100_000 * 60_000);
     expect(await starts('long')).toHaveLength(1);
     await host.dispose();
 });

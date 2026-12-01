@@ -1,6 +1,6 @@
 import { countBy } from 'es-toolkit';
 import { z } from 'zod';
-import { claimedProblemReasons, runnerSize, type StopReason } from './cloudflare';
+import { claimedProblemReasons, instanceTypes, type InstanceType, type StopReason } from './cloudflare';
 import { elapsedMs } from './jobs';
 import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
@@ -32,7 +32,7 @@ export type Launch = Readonly<{
     jobId: number | null;
     repository: string;
     runnerName: string;
-    profile: string;
+    profile: InstanceType;
     launchedAt: string;
     claimedAt: string | null;
     stoppedAt: string | null;
@@ -93,16 +93,18 @@ export function queuedRows({ jobs, launches, liveRunners, stalled }: Snapshot) {
 
 export const runKey = ({ repository, runId, attempt }: Pick<Job, 'repository' | 'runId' | 'attempt'>) => `${repository}/${runId}/${attempt}`;
 
-export const rate = {
-    since: '2026-11-13',
-    perSecond: runnerSize.memoryGib * 0.0000025 + runnerSize.diskGb * 0.00000007 + runnerSize.vcpu * 0.00002,
-};
+export const listPrices = { since: '2026-11-13', vcpuSecond: 0.00002, memoryGibSecond: 0.0000025, diskGbSecond: 0.00000007 };
+
+export function ratePerSecond(instance: InstanceType) {
+    const { vcpu, memoryGib, diskGb } = instanceTypes[instance];
+    return vcpu * listPrices.vcpuSecond + memoryGib * listPrices.memoryGibSecond + diskGb * listPrices.diskGbSecond;
+}
 
 export const costHelp =
     'Upper-bound estimate at Cloudflare list price from container launch to stop, assuming full CPU. Excludes included allowances, Workers/Durable Object fees and egress. Not an invoice.';
 
 export const cost = (launch: Launch | undefined, snapshotAt: string) =>
-    launch ? (elapsedMs(launch.launchedAt, launch.stoppedAt ?? snapshotAt) / 1000) * rate.perSecond : 0;
+    launch ? (elapsedMs(launch.launchedAt, launch.stoppedAt ?? snapshotAt) / 1000) * ratePerSecond(launch.profile) : 0;
 export const totalCost = (launches: readonly Launch[], snapshotAt: string) => launches.reduce((sum, launch) => sum + cost(launch, snapshotAt), 0);
 export const money = (value: number) => (value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`);
 
