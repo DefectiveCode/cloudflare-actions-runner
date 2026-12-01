@@ -6,4 +6,6 @@ export interface Env {
     RUNNERS: DurableObjectNamespace<Runner>;
     CF_VERSION_METADATA: WorkerVersionMetadata;
     RESET_OWNER?: string;
+    ACCESS_AUD?: string;
+    ACCESS_TEAM_DOMAIN?: string;
 }
