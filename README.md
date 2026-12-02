@@ -38,7 +38,7 @@ One TanStack Start Worker in `app/` serves the dashboard and the runners. `dev` 
 
 The installation’s database schema lives in `app/server/schema.ts`, and the SQL that builds it lives in `drizzle/`. To change the schema, edit the schema file, run `bun run db:generate --name <change>` and commit everything it writes. Pending migrations run when the Durable Object next starts, so never edit one that has been deployed.
 
-Review the generated SQL before committing it; `tests/migrations.test.ts` fails if a migration or its snapshot changes a column’s `NOT NULL` or primary key away from the schema.
+Review the generated SQL before committing it; `tests/migrations.test.ts` fails if the committed snapshot or the migrated database drifts from the schema.
 
 ## Community support
 

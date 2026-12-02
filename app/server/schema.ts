@@ -30,12 +30,16 @@ export const deliveries = sqliteTable(
     (table) => [primaryKey({ columns: [table.id], name: 'deliveries_pk' }), index('deliveries_received_at').on(table.receivedAt)]
 );
 
-export const githubStates = sqliteTable('github_states', {
-    hash: blob({ mode: 'buffer' }).primaryKey(),
-    sessionId: blob('session_id', { mode: 'buffer' }).notNull(),
-    purpose: text().notNull(),
-    expiresAt: integer('expires_at').notNull(),
-});
+export const githubStates = sqliteTable(
+    'github_states',
+    {
+        hash: blob({ mode: 'buffer' }).notNull(),
+        sessionId: blob('session_id', { mode: 'buffer' }).notNull(),
+        purpose: text().notNull(),
+        expiresAt: integer('expires_at').notNull(),
+    },
+    (table) => [primaryKey({ columns: [table.hash], name: 'github_states_pk' })]
+);
 
 export const jobs = sqliteTable(
     'jobs',
@@ -123,9 +127,13 @@ export const repositories = sqliteTable('repositories', {
     fullName: text('full_name').notNull(),
 });
 
-export const resetVersions = sqliteTable('reset_versions', {
-    version: text().primaryKey(),
-});
+export const resetVersions = sqliteTable(
+    'reset_versions',
+    {
+        version: text().notNull(),
+    },
+    (table) => [primaryKey({ columns: [table.version], name: 'reset_versions_pk' })]
+);
 
 export const runs = sqliteTable(
     'runs',
@@ -144,13 +152,21 @@ export const runs = sqliteTable(
     (table) => [primaryKey({ columns: [table.repoId, table.runId, table.attempt], name: 'runs_pk' })]
 );
 
-export const sessions = sqliteTable('sessions', {
-    id: blob({ mode: 'buffer' }).primaryKey(),
-    createdAt: integer('created_at').notNull(),
-    expiresAt: integer('expires_at').notNull(),
-});
+export const sessions = sqliteTable(
+    'sessions',
+    {
+        id: blob({ mode: 'buffer' }).notNull(),
+        createdAt: integer('created_at').notNull(),
+        expiresAt: integer('expires_at').notNull(),
+    },
+    (table) => [primaryKey({ columns: [table.id], name: 'sessions_pk' })]
+);
 
-export const setupCode = sqliteTable('setup_code', {
-    hash: blob({ mode: 'buffer' }).primaryKey(),
-    expiresAt: integer('expires_at').notNull(),
-});
+export const setupCode = sqliteTable(
+    'setup_code',
+    {
+        hash: blob({ mode: 'buffer' }).notNull(),
+        expiresAt: integer('expires_at').notNull(),
+    },
+    (table) => [primaryKey({ columns: [table.hash], name: 'setup_code_pk' })]
+);

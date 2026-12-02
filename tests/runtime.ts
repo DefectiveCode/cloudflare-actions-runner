@@ -28,14 +28,6 @@ export function start(script: string, options: Record<string, unknown>) {
     );
 }
 
-export function persisted(script: string, resourcePersistencePath: string, bindings: Record<string, unknown> = {}) {
-    return start(script, {
-        bindings: { CF_VERSION_METADATA: { id: 'first' }, ...bindings },
-        durableObjects: { COORDINATOR: { className: 'Coordinator', useSQLite: true } },
-        resourcePersistencePath,
-    });
-}
-
 export async function coordinator(runtime: Miniflare, name = 'installation') {
     return (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName(name) as unknown as Coordinator;
 }

@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS `app` (
+CREATE TABLE `app` (
 	`id` integer PRIMARY KEY,
 	`app_id` integer NOT NULL,
 	`slug` text NOT NULL,
@@ -10,25 +10,26 @@ CREATE TABLE IF NOT EXISTS `app` (
 	CONSTRAINT "app_check_1" CHECK(id = 1)
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS `attempts` (
+CREATE TABLE `attempts` (
 	`key` text NOT NULL,
 	`at` integer NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS `deliveries` (
+CREATE TABLE `deliveries` (
 	`id` text NOT NULL,
 	`received_at` integer NOT NULL,
 	CONSTRAINT `deliveries_pk` PRIMARY KEY(`id`)
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS `github_states` (
-	`hash` blob PRIMARY KEY,
+CREATE TABLE `github_states` (
+	`hash` blob NOT NULL,
 	`session_id` blob NOT NULL,
 	`purpose` text NOT NULL,
-	`expires_at` integer NOT NULL
+	`expires_at` integer NOT NULL,
+	CONSTRAINT `github_states_pk` PRIMARY KEY(`hash`)
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS `jobs` (
+CREATE TABLE `jobs` (
 	`repo_id` integer NOT NULL,
 	`job_id` integer NOT NULL,
 	`attempt` integer NOT NULL,
@@ -50,7 +51,7 @@ CREATE TABLE IF NOT EXISTS `jobs` (
 	CONSTRAINT `jobs_pk` PRIMARY KEY(`repo_id`, `job_id`, `attempt`)
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS `labels` (
+CREATE TABLE `labels` (
 	`repo_id` integer NOT NULL,
 	`label` text NOT NULL,
 	`failures` integer DEFAULT 0 NOT NULL,
@@ -59,7 +60,7 @@ CREATE TABLE IF NOT EXISTS `labels` (
 	CONSTRAINT `labels_pk` PRIMARY KEY(`repo_id`, `label`)
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS `launches` (
+CREATE TABLE `launches` (
 	`name` text NOT NULL,
 	`repo_id` integer NOT NULL,
 	`label` text NOT NULL,
@@ -80,7 +81,7 @@ CREATE TABLE IF NOT EXISTS `launches` (
 	CONSTRAINT `launches_repo_id_runner_id_unique` UNIQUE(`repo_id`,`runner_id`)
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS `owner` (
+CREATE TABLE `owner` (
 	`id` integer PRIMARY KEY,
 	`hash` blob NOT NULL,
 	`salt` blob NOT NULL,
@@ -89,16 +90,17 @@ CREATE TABLE IF NOT EXISTS `owner` (
 	CONSTRAINT "owner_check_2" CHECK(id = 1)
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS `repositories` (
+CREATE TABLE `repositories` (
 	`repo_id` integer PRIMARY KEY,
 	`full_name` text NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS `reset_versions` (
-	`version` text PRIMARY KEY
+CREATE TABLE `reset_versions` (
+	`version` text NOT NULL,
+	CONSTRAINT `reset_versions_pk` PRIMARY KEY(`version`)
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS `runs` (
+CREATE TABLE `runs` (
 	`repo_id` integer NOT NULL,
 	`run_id` integer NOT NULL,
 	`attempt` integer NOT NULL,
@@ -112,19 +114,21 @@ CREATE TABLE IF NOT EXISTS `runs` (
 	CONSTRAINT `runs_pk` PRIMARY KEY(`repo_id`, `run_id`, `attempt`)
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS `sessions` (
-	`id` blob PRIMARY KEY,
+CREATE TABLE `sessions` (
+	`id` blob NOT NULL,
 	`created_at` integer NOT NULL,
-	`expires_at` integer NOT NULL
+	`expires_at` integer NOT NULL,
+	CONSTRAINT `sessions_pk` PRIMARY KEY(`id`)
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS `setup_code` (
-	`hash` blob PRIMARY KEY,
-	`expires_at` integer NOT NULL
+CREATE TABLE `setup_code` (
+	`hash` blob NOT NULL,
+	`expires_at` integer NOT NULL,
+	CONSTRAINT `setup_code_pk` PRIMARY KEY(`hash`)
 );
 --> statement-breakpoint
-CREATE INDEX IF NOT EXISTS `deliveries_received_at` ON `deliveries` (`received_at`);--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS `jobs_status_queued_at` ON `jobs` (`status`,`queued_at`);--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS `jobs_runner` ON `jobs` (`repo_id`,`runner_id`);--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS `launches_stopped_at` ON `launches` (`stopped_at`);--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS `launches_launched_at` ON `launches` (`launched_at`);
+CREATE INDEX `deliveries_received_at` ON `deliveries` (`received_at`);--> statement-breakpoint
+CREATE INDEX `jobs_status_queued_at` ON `jobs` (`status`,`queued_at`);--> statement-breakpoint
+CREATE INDEX `jobs_runner` ON `jobs` (`repo_id`,`runner_id`);--> statement-breakpoint
+CREATE INDEX `launches_stopped_at` ON `launches` (`stopped_at`);--> statement-breakpoint
+CREATE INDEX `launches_launched_at` ON `launches` (`launched_at`);

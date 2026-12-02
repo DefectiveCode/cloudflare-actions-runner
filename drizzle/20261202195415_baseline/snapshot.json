@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "68b5f9cc-06d0-4d9d-83ee-3cde291399a0",
+  "id": "4b2da628-d703-4647-bf66-4046a9cbdb2f",
   "prevIds": [
     "00000000-0000-0000-0000-000000000000"
   ],
@@ -182,7 +182,7 @@
       "table": "github_states",
       "name": "hash",
       "type": "blob",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -682,7 +682,7 @@
       "table": "reset_versions",
       "name": "version",
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -792,7 +792,7 @@
       "table": "sessions",
       "name": "id",
       "type": "blob",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -822,7 +822,7 @@
       "table": "setup_code",
       "name": "hash",
       "type": "blob",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -926,6 +926,15 @@
       "entityType": "pks"
     },
     {
+      "table": "github_states",
+      "name": "github_states_pk",
+      "columns": [
+        "hash"
+      ],
+      "nameExplicit": true,
+      "entityType": "pks"
+    },
+    {
       "table": "jobs",
       "name": "jobs_pk",
       "columns": [
@@ -956,6 +965,15 @@
       "entityType": "pks"
     },
     {
+      "table": "reset_versions",
+      "name": "reset_versions_pk",
+      "columns": [
+        "version"
+      ],
+      "nameExplicit": true,
+      "entityType": "pks"
+    },
+    {
       "table": "runs",
       "name": "runs_pk",
       "columns": [
@@ -967,19 +985,28 @@
       "entityType": "pks"
     },
     {
+      "table": "sessions",
+      "name": "sessions_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": true,
+      "entityType": "pks"
+    },
+    {
+      "table": "setup_code",
+      "name": "setup_code_pk",
+      "columns": [
+        "hash"
+      ],
+      "nameExplicit": true,
+      "entityType": "pks"
+    },
+    {
       "table": "app",
       "name": "app_pk",
       "columns": [
         "id"
-      ],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "github_states",
-      "name": "github_states_pk",
-      "columns": [
-        "hash"
       ],
       "nameExplicit": false,
       "entityType": "pks"
@@ -998,33 +1025,6 @@
       "name": "repositories_pk",
       "columns": [
         "repo_id"
-      ],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "reset_versions",
-      "name": "reset_versions_pk",
-      "columns": [
-        "version"
-      ],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "sessions",
-      "name": "sessions_pk",
-      "columns": [
-        "id"
-      ],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "setup_code",
-      "name": "setup_code_pk",
-      "columns": [
-        "hash"
       ],
       "nameExplicit": false,
       "entityType": "pks"
