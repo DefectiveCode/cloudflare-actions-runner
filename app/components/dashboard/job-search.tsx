@@ -57,7 +57,7 @@ export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilt
     function filterHistory(filter: Filter): void {
         setOpen(false);
         onFilter();
-        navigate({ to: '/', search: filter, hash: 'history' });
+        navigate({ to: '/', search: { ...filter, view: 'jobs' }, hash: 'history' });
     }
     return (
         <>

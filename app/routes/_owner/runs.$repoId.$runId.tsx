@@ -5,14 +5,15 @@ import { z } from 'zod';
 import { Shell } from '~/components/app/shell';
 import { Artifacts } from '~/components/dashboard/artifacts';
 import { GraphJobs } from '~/components/dashboard/graph-jobs';
-import { GraphStatus, stateLabel } from '~/components/dashboard/graph-status';
+import { GraphStatus, StateGlyph, stateLabel } from '~/components/dashboard/graph-status';
 import { JobPanel } from '~/components/dashboard/job-panel';
 import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { historyPeriod, queuedRows, type Snapshot } from '~/lib/activity';
 import { withStarting, type RunGraph } from '~/lib/graph';
 import { pullRequestUrl } from '~/lib/jobs';
-import { runGraphQuery } from '~/lib/run-graph';
+import { runGraphQuery, runWorkflowsQuery } from '~/lib/run-graph';
 import { snapshotQuery } from '~/lib/snapshot';
 
 const RunGraphCanvas = lazy(() => import('~/components/dashboard/run-graph'));
@@ -27,22 +28,47 @@ export const Route = createFileRoute('/_owner/runs/$repoId/$runId')({
     component: Run,
 });
 
+const tabStates = { Running: 'running', Failed: 'failed', Succeeded: 'succeeded' } as const;
+
 function Run(): ReactNode {
     const { repoId, runId } = Route.useParams();
     const { data, error } = useQuery(runGraphQuery(repoId, runId));
     const { data: snapshot } = useQuery(snapshotQuery(historyPeriod));
+    const { data: workflows } = useQuery(runWorkflowsQuery(repoId, runId));
+    const navigate = Route.useNavigate();
+    const view = data ? (
+        <RunView key={data.run.id} graph={data} snapshot={snapshot} />
+    ) : (
+        <p role="status" className="text-muted-foreground py-6 text-sm">
+            {error ? error.message : 'Loading the run…'}
+        </p>
+    );
     return (
         <Shell>
             <Link to="/" className="inline-flex items-center gap-1.5 text-sm underline underline-offset-4">
                 <Icon name="chevron-left" size={11} />
                 Dashboard
             </Link>
-            {data ? (
-                <RunView key={data.run.id} graph={data} snapshot={snapshot} />
+            {workflows && workflows.length > 1 ? (
+                <Tabs
+                    value={`${runId}`}
+                    onValueChange={(value) => void navigate({ to: '/runs/$repoId/$runId', params: { repoId, runId: Number(value) }, search: {} })}
+                >
+                    <TabsList aria-label="Workflows on this commit" className="flex-wrap">
+                        {workflows.map((workflow) => (
+                            <TabsTrigger key={workflow.runId} value={`${workflow.runId}`}>
+                                {workflow.outcome && <StateGlyph state={tabStates[workflow.outcome]} />}
+                                {workflow.name}
+                                {workflow.outcome && <span className="sr-only">, {workflow.outcome}</span>}
+                            </TabsTrigger>
+                        ))}
+                    </TabsList>
+                    <TabsContent value={`${runId}`} className="space-y-4 sm:space-y-5">
+                        {view}
+                    </TabsContent>
+                </Tabs>
             ) : (
-                <p role="status" className="text-muted-foreground py-6 text-sm">
-                    {error ? error.message : 'Loading the run…'}
-                </p>
+                view
             )}
         </Shell>
     );
@@ -110,6 +136,7 @@ function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | un
                     key={node?.id ?? search.job}
                     node={node}
                     job={job}
+                    jobId={search.job}
                     repoId={repoId}
                     snapshot={snapshot}
                     pullRequest={pullRequest}

@@ -1,8 +1,20 @@
 import { z } from 'zod';
-import { claimedLaunches, result, runKey, type Launch, type PullRequest, type Records, type Result, type Snapshot } from './activity';
+import { claimedLaunches, result, runKey, type Change, type Launch, type PullRequest, type Records, type Result, type Snapshot } from './activity';
 import type { Job } from './proof';
 
-export const filterSchema = z.object({ repo: z.string().optional(), branch: z.string().optional(), pr: z.number().optional() });
+export const historyViews = [
+    ['pulls', 'Pull requests'],
+    ['jobs', 'Jobs'],
+] as const;
+
+export type HistoryView = (typeof historyViews)[number][0];
+
+export const filterSchema = z.object({
+    repo: z.string().optional(),
+    branch: z.string().optional(),
+    pr: z.number().optional(),
+    view: z.enum(['pulls', 'jobs']).optional(),
+});
 
 export type Filter = z.infer<typeof filterSchema>;
 
@@ -35,6 +47,13 @@ export function filterRecords({ jobs, launches, runs }: Snapshot, { repo, branch
         ),
         launches,
     };
+}
+
+export function filterChanges(changes: readonly Change[], { repo, branch, pr }: Filter): Change[] {
+    return changes.filter(
+        (change) =>
+            (!repo || change.repository === repo) && (!branch || change.branch === branch) && (pr === undefined || change.pullRequest?.number === pr)
+    );
 }
 
 export function jobMatches({ jobs, launches, runs }: Pick<Snapshot, 'jobs' | 'launches' | 'runs'>): JobMatch[] {

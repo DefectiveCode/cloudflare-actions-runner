@@ -90,11 +90,13 @@ function JobPane({ job, repoId, snapshot, pullRequest }: Context & { job: GraphJ
 type JobPanelProps = Context & {
     node: GraphNode | undefined;
     job: GraphJob | undefined;
+    jobId: number | undefined;
     onSelect: (jobId: number) => void;
     onClose: () => void;
 };
 
-export function JobPanel({ node, job, onSelect, onClose, ...context }: JobPanelProps): ReactNode {
+export function JobPanel({ node, job, jobId, onSelect, onClose, ...context }: JobPanelProps): ReactNode {
+    const earlier = context.snapshot?.jobs.find(({ id }) => id === jobId);
     const jobs = node?.jobs ?? [];
     const [initial] = useState(() => preferred(jobs)?.id);
     const shown = job ?? jobs.find(({ id }) => id === initial) ?? preferred(jobs);
@@ -130,11 +132,27 @@ export function JobPanel({ node, job, onSelect, onClose, ...context }: JobPanelP
                 ) : shown ? (
                     <JobPane key={shown.id} job={shown} {...context} />
                 ) : (
-                    <p className="text-muted-foreground text-sm">
-                        {node
-                            ? 'GitHub has not listed a job for this step of the workflow.'
-                            : 'That job is not part of the latest attempt of this run.'}
-                    </p>
+                    <div className="text-muted-foreground flex flex-wrap items-center gap-3 text-sm">
+                        <p>
+                            {node
+                                ? 'GitHub has not listed a job for this step of the workflow.'
+                                : 'That job is not part of the latest attempt of this run.'}
+                        </p>
+                        {!node && earlier && (
+                            <JobDialog
+                                job={earlier}
+                                pullRequest={context.pullRequest}
+                                launch={claimedLaunches(context.snapshot!.launches).get(earlier.id)}
+                                snapshotAt={context.snapshot!.snapshotAt}
+                                runLink={false}
+                                trigger={
+                                    <Button variant="outline" size="sm">
+                                        Details of {earlier.name}
+                                    </Button>
+                                }
+                            />
+                        )}
+                    </div>
                 )}
             </CardContent>
         </Card>

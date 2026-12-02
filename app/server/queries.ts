@@ -1,4 +1,15 @@
-import { conclusions, finishedLingerMs, periodStart, runKey, type Run, type Snapshot } from '../lib/activity';
+import {
+    conclusions,
+    finishedLingerMs,
+    periodStart,
+    runKey,
+    type Change,
+    type ChangeOutcome,
+    type Run,
+    type Snapshot,
+    type Workflow,
+} from '../lib/activity';
+import { groupBy, sortBy, uniqBy } from 'es-toolkit';
 import { claimedProblemReasons, runnerVersion } from '../lib/cloudflare';
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
@@ -82,6 +93,109 @@ function launchRecords(sql: SqlStorage, where: string, ...values: SqlStorageValu
         .toArray() as unknown as Snapshot['launches'][number][];
 }
 
+type ChangeJob = {
+    repoId: number;
+    repository: string;
+    branch: string;
+    prNumber: number | null;
+    title: string;
+    sha: string;
+    runId: number;
+    attempt: number;
+    workflow: string;
+    activeAt: number;
+    ranMs: number;
+    outcome: string;
+};
+
+function changeJobs(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
+    return sql
+        .exec(
+            `SELECT jobs.repo_id AS repoId, repositories.full_name AS repository, COALESCE(${branch}, '') AS branch, runs.pr_number AS prNumber,
+                COALESCE(runs.title, '') AS title, COALESCE(${commit}, '') AS sha, jobs.run_id AS runId, jobs.attempt,
+                COALESCE(jobs.workflow_name, '') AS workflow, COALESCE(jobs.completed_at, jobs.started_at, jobs.queued_at) AS activeAt,
+                CASE WHEN launches.name IS NULL THEN 0 ELSE COALESCE(jobs.completed_at - jobs.started_at, 0) END AS ranMs, ${outcome} AS outcome
+            FROM ${jobSource}
+            WHERE (${where}) AND ${notSkipped}
+            ORDER BY ${newestFirst}`,
+            ...outcomeValues,
+            ...values
+        )
+        .toArray() as unknown as ChangeJob[];
+}
+
+const latestAttempts = (jobs: ChangeJob[]) =>
+    Object.values(groupBy(jobs, (job) => job.runId)).map((run) =>
+        run.filter((job) => job.attempt === Math.max(...run.map(({ attempt }) => attempt)))
+    );
+
+const rollup = (jobs: ChangeJob[]): ChangeOutcome =>
+    jobs.some((job) => job.outcome === 'Running')
+        ? 'Running'
+        : jobs.some((job) => job.outcome === 'Job failed' || job.outcome === 'Runner problem')
+          ? 'Failed'
+          : 'Succeeded';
+
+function readChanges(sql: SqlStorage, from: number): Change[] {
+    const grouped = groupBy(changeJobs(sql, 'jobs.queued_at >= ?', from), (job) =>
+        job.prNumber === null ? `${job.repoId}:${job.branch}` : `${job.repoId}#${job.prNumber}`
+    );
+    const changes = Object.entries(grouped).map(([key, jobs]): Change => {
+        const [newest] = jobs;
+        const runs = sortBy(latestAttempts(jobs.filter((job) => job.sha === newest.sha)), [(run) => -run[0].runId]);
+        const relevant = runs.find((run) => rollup(run) === 'Failed') ?? runs.find((run) => rollup(run) === 'Running') ?? runs[0];
+        const current = runs.flat();
+        return {
+            key,
+            repoId: newest.repoId,
+            repository: newest.repository,
+            branch: newest.branch,
+            pullRequest: newest.prNumber === null ? undefined : { number: newest.prNumber, title: newest.title },
+            sha: newest.sha,
+            runId: relevant[0].runId,
+            workflows: runs.length,
+            activeAt: new Date(Math.max(...jobs.map(({ activeAt }) => activeAt))).toISOString(),
+            seconds: Math.round(current.reduce((total, job) => total + job.ranMs, 0) / 1000),
+            outcome: rollup(current),
+        };
+    });
+    return sortBy(changes, [({ activeAt }) => -Date.parse(activeAt)]);
+}
+
+export function readWorkflows(sql: SqlStorage, repoId: number, runId: number): Workflow[] {
+    const commitRuns = sql
+        .exec<{ runId: number; path: string }>(
+            `WITH commits AS (
+                SELECT run_id, head_sha, COALESCE(workflow_path, '') AS path FROM runs WHERE repo_id = ?1
+                UNION ALL
+                SELECT run_id, head_sha, '' FROM jobs
+                WHERE repo_id = ?1 AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id)
+            )
+            SELECT run_id AS runId, path FROM commits WHERE head_sha IN (SELECT head_sha FROM commits WHERE run_id = ?2)`,
+            repoId,
+            runId
+        )
+        .toArray();
+    const jobs = changeJobs(
+        sql,
+        'jobs.repo_id = ? AND jobs.run_id IN (SELECT value FROM json_each(?))',
+        repoId,
+        JSON.stringify(commitRuns.map((run) => run.runId))
+    );
+    return sortBy(
+        uniqBy(commitRuns, (run) => run.runId),
+        ['runId']
+    ).map(({ runId: id, path }) => {
+        const [own] = latestAttempts(jobs.filter((job) => job.runId === id));
+        const file = path
+            .split('@')[0]
+            .split('/')
+            .at(-1)!
+            .replace(/\.ya?ml$/, '');
+        return { runId: id, name: own?.[0].workflow || file || `Run ${id}`, outcome: own ? rollup(own) : null };
+    });
+}
+
 export function readSnapshot(
     sql: SqlStorage,
     days: number,
@@ -141,6 +255,7 @@ export function readSnapshot(
             )
             .toArray() as unknown as Snapshot['liveRunners'],
         launches: launchRecords(sql, `launches.rowid IN (${periodLaunches})`, from, lingering),
+        changes: readChanges(sql, from),
         stalled: sql
             .exec(
                 `SELECT repositories.full_name AS repository, labels.label, NULL AS jobId

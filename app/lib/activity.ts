@@ -56,6 +56,25 @@ export type PullRequest = Readonly<{ number: number; title: string }>;
 
 export type Run = Readonly<{ pullRequest?: PullRequest }>;
 
+export const changeOutcomes = ['Running', 'Failed', 'Succeeded'] as const;
+export type ChangeOutcome = (typeof changeOutcomes)[number];
+
+export type Change = Readonly<{
+    key: string;
+    repoId: number;
+    repository: string;
+    branch: string;
+    pullRequest: PullRequest | undefined;
+    sha: string;
+    runId: number;
+    workflows: number;
+    activeAt: string;
+    seconds: number;
+    outcome: ChangeOutcome;
+}>;
+
+export type Workflow = Readonly<{ runId: number; name: string; outcome: ChangeOutcome | null }>;
+
 export type Snapshot = Readonly<{
     snapshotAt: string;
     installation: Installation;
@@ -67,6 +86,7 @@ export type Snapshot = Readonly<{
     stalled: readonly Readonly<{ repository: string; label: string; jobId: number | null }>[];
     jobs: readonly Job[];
     runs: Readonly<Record<string, Run>>;
+    changes: readonly Change[];
 }>;
 
 export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped';

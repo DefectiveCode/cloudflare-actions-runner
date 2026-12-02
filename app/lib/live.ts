@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { WebSocket } from 'partysocket';
-import { runGraphKey, runSignalKey } from './run-graph';
+import { runGraphKey, runSignalKey, runWorkflowsKey } from './run-graph';
 import { changedMessage, livePath, sessionEnded, signedOutMessage, type RunSignal } from './session';
 import { searchKey, snapshotKey } from './snapshot';
 
@@ -11,8 +11,7 @@ export function useLiveUpdates(): void {
     const navigate = useNavigate();
     useEffect(() => {
         const socket = new WebSocket(`${location.origin.replace(/^http/, 'ws')}${livePath}`);
-        const refresh = () =>
-            Promise.all([queryClient.invalidateQueries({ queryKey: snapshotKey }), queryClient.invalidateQueries({ queryKey: searchKey })]);
+        const refresh = () => Promise.all([snapshotKey, searchKey, runWorkflowsKey].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
         const refreshRun = ({ repoId, runId, at }: RunSignal) => {
             queryClient.setQueryData(runSignalKey(repoId, runId), at);
             return queryClient.invalidateQueries({ queryKey: [...runGraphKey, repoId, runId] });

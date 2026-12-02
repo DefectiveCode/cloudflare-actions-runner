@@ -3,7 +3,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvid
 import { renderToStaticMarkup } from 'react-dom/server';
 import { History } from '../app/components/dashboard/history';
 import { TooltipProvider } from '../app/components/ui/tooltip';
-import type { Records } from '../app/lib/activity';
+import type { Change, Records } from '../app/lib/activity';
 
 const job = {
     id: 1,
@@ -28,11 +28,28 @@ const job = {
 
 const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
 
-test('a finished job in history links to its run beside the dialog trigger, not inside it', () => {
-    const markup = renderToStaticMarkup(
+const change = {
+    key: '5#17',
+    repoId: 5,
+    runId: 9,
+    repository: 'owner/repository',
+    branch: 'feature',
+    pullRequest: { number: 17, title: 'Add rate limiter' },
+    sha: 'abcdef0123',
+    workflows: 2,
+    activeAt: '2026-12-01T10:01:00Z',
+    seconds: 65,
+    outcome: 'Failed',
+} satisfies Change;
+
+const render = (view: 'pulls' | 'jobs') =>
+    renderToStaticMarkup(
         <RouterContextProvider router={router}>
             <TooltipProvider>
                 <History
+                    view={view}
+                    onViewChange={() => {}}
+                    changes={[change]}
                     records={{ jobs: [job], launches: [] } as unknown as Records}
                     runs={{ 'owner/repository/7/1': {} }}
                     snapshotAt="2026-12-02T10:00:00Z"
@@ -42,6 +59,18 @@ test('a finished job in history links to its run beside the dialog trigger, not 
             </TooltipProvider>
         </RouterContextProvider>
     );
-    expect(markup).toContain('href="/runs/5/7"');
-    expect(markup).toMatch(/aria-haspopup="dialog"(?:(?!<\/button>).)*<\/button><a [^>]*href="\/runs\/5\/7"/);
+
+test('a job row opens its run with that job selected', () => {
+    const markup = render('jobs');
+    expect(markup).toContain('href="/runs/5/7?job=1"');
+    expect(markup).not.toContain('Add rate limiter');
+});
+
+test('a pull request row opens the run chosen for it and shows its outcome', () => {
+    const markup = render('pulls');
+    expect(markup).toContain('href="/runs/5/9"');
+    expect(markup).toContain('#17 Add rate limiter');
+    expect(markup).toContain('2 workflows');
+    expect(markup).toContain('Failed');
+    expect(markup).not.toContain('finished-job');
 });

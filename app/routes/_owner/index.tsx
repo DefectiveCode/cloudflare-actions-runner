@@ -13,7 +13,7 @@ import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { Summary } from '~/components/dashboard/summary';
 import { defaultPeriod, historyPeriod, periodLabel, periodRecords, periods, type Period, type Snapshot } from '~/lib/activity';
 import { utc } from '~/lib/jobs';
-import { filterLabel, filterRecords, filterSchema } from '~/lib/search';
+import { filterChanges, filterLabel, filterRecords, filterSchema } from '~/lib/search';
 import { snapshotQuery } from '~/lib/snapshot';
 
 export const Route = createFileRoute('/_owner/')({
@@ -79,11 +79,14 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                 <RunnerProblems records={records} jobs={jobs} snapshotAt={snapshotAt} />
             </div>
             <History
+                view={filter.view ?? 'pulls'}
+                onViewChange={(view) => navigate({ search: (current) => ({ ...current, view }), replace: true, resetScroll: false })}
+                changes={filterChanges(data.changes, filter)}
                 records={history}
                 runs={runs}
                 snapshotAt={snapshotAt}
                 filter={label}
-                onClearFilter={() => navigate({ search: {}, resetScroll: false })}
+                onClearFilter={() => navigate({ search: ({ view }) => ({ view }), resetScroll: false })}
             />
         </Shell>
     );

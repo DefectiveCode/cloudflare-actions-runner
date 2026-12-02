@@ -365,3 +365,43 @@ test('the board keeps live and just-finished jobs, grouped by run with running r
         )
     ).toBe('Queued');
 });
+
+test('history groups by pull request or branch, judging only the latest commit and its latest attempts', async () => {
+    const { stub, job, run, launch, snapshot } = await installation('changes');
+    const old = 'a'.repeat(40);
+    const next = 'b'.repeat(40);
+    const finish = async (id: number, runId: number, queued: number, conclusion = 'success', attempt = 1) => {
+        await job(id, { run: runId, attempt, runner: id, queued, completed: queued + 60_000, conclusion });
+        await launch(`runner-${id}`, { runner: id, launched: queued, claimed: true, stopped: queued + 70_000, reason: 'completed' });
+    };
+    await run(1, 'feat/one', { sha: old, pr: 17, title: 'Add rate limiter' });
+    await run(2, 'feat/one', { sha: next, pr: 17, title: 'Add rate limiter' });
+    await run(3, 'feat/one', { sha: next, pr: 17, title: 'Add rate limiter' });
+    await run(4, 'main', { sha: next });
+    await run(5, 'chore/rerun', { sha: next, pr: 18 });
+    await run(5, 'chore/rerun', { sha: next, pr: 18, attempt: 2 });
+    await finish(1, 1, at(1, 100), 'failure');
+    await finish(2, 2, at(1, 200));
+    await finish(3, 3, at(1, 300), 'cancelled');
+    await job(4, { run: 4, runner: 4, queued: at(1, 400) });
+    await finish(5, 5, at(1, 10), 'failure');
+    await finish(6, 5, at(1, 500), 'success', 2);
+
+    const changes = async () => (await snapshot(7)).changes;
+    const grouped = await changes();
+    expect(grouped.map(({ pullRequest, branch, outcome, workflows, runId }) => [pullRequest?.number ?? branch, outcome, workflows, runId])).toEqual([
+        [18, 'Succeeded', 1, 5],
+        ['main', 'Running', 1, 4],
+        [17, 'Succeeded', 2, 3],
+    ]);
+    expect(grouped[2]).toMatchObject({ sha: next, seconds: 60, pullRequest: { title: 'Add rate limiter' } });
+
+    await finish(7, 2, at(1, 250), 'failure');
+    expect((await changes()).find(({ pullRequest }) => pullRequest?.number === 17)).toMatchObject({ outcome: 'Failed', runId: 2 });
+    expect(await stub.workflows(repository.id, 3)).toEqual([
+        { runId: 2, name: workflowJob.workflow_name, outcome: 'Failed' },
+        { runId: 3, name: workflowJob.workflow_name, outcome: 'Succeeded' },
+        { runId: 4, name: workflowJob.workflow_name, outcome: 'Running' },
+        { runId: 5, name: workflowJob.workflow_name, outcome: 'Succeeded' },
+    ]);
+});

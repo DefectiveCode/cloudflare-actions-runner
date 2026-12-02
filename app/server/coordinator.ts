@@ -8,7 +8,7 @@ import { appInstallUrl } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { changedMessage, sessionCookie, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
-import { readSnapshot, searchRecords } from './queries';
+import { readSnapshot, readWorkflows, searchRecords } from './queries';
 import type { Env } from './env';
 
 export const sessionSeconds = 7 * 24 * 60 * 60;
@@ -341,6 +341,10 @@ export class Coordinator extends DurableObject<Env> {
             )
             .toArray();
         return { ...source, pullRequest: pull && { number: pull.number, title: pull.title ?? '' } };
+    }
+
+    async workflows(repoId: number, runId: number) {
+        return readWorkflows(this.ctx.storage.sql, repoId, runId);
     }
 
     async search(query: string) {

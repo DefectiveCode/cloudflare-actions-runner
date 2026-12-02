@@ -2,6 +2,7 @@ import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import { env } from 'cloudflare:workers';
 import { z } from 'zod';
+import type { Workflow } from './activity';
 import { requireOwner } from './auth';
 import type { Artifact, RunGraph } from './graph';
 import { fallbackRefetchMs } from './session';
@@ -61,6 +62,21 @@ export const runArtifactsQuery = (repoId: number, runId: number, attempt: number
         queryKey: ['run-artifacts', repoId, runId, attempt, completed],
         queryFn: () => getRunArtifacts({ data: { repoId, runId } }),
         refetchOnMount: 'always',
+        placeholderData: keepPreviousData,
+    });
+
+export const getRunWorkflows = createServerFn({ method: 'GET' })
+    .middleware([requireOwner])
+    .validator(runSchema)
+    .handler(async ({ data }): Promise<Workflow[]> => await installation(env as unknown as Env).workflows(data.repoId, data.runId));
+
+export const runWorkflowsKey = ['run-workflows'];
+
+export const runWorkflowsQuery = (repoId: number, runId: number) =>
+    queryOptions({
+        queryKey: [...runWorkflowsKey, repoId, runId],
+        queryFn: () => getRunWorkflows({ data: { repoId, runId } }),
+        refetchInterval: fallbackRefetchMs,
         placeholderData: keepPreviousData,
     });
 
