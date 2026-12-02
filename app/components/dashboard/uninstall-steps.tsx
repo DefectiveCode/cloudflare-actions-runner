@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { CopyCommand } from '~/components/app/copy-command';
 import { SectionCard } from '~/components/app/section-card';
 import { Segmented } from '~/components/app/segmented';
-import { External } from '~/components/dashboard/setup-steps';
+import { External } from '~/components/dashboard/external';
 import { containersDashboardUrl, durableObjectsDashboardUrl, workerName, workerSettingsUrl, workersDashboardUrl } from '~/lib/cloudflare';
 import { appSettingsUrl } from '~/lib/github-app';
 import type { Uninstalled } from '~/server/coordinator';

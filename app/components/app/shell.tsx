@@ -52,6 +52,9 @@ function AccountMenu(): ReactNode {
                 <DropdownMenuItem asChild className="min-h-10">
                     <Link to="/">Dashboard</Link>
                 </DropdownMenuItem>
+                <DropdownMenuItem asChild className="min-h-10 md:hidden">
+                    <Link to="/builder">Workflow builder</Link>
+                </DropdownMenuItem>
                 <DropdownMenuItem asChild className="min-h-10">
                     <Link to="/setup">Setup guide</Link>
                 </DropdownMenuItem>
@@ -71,6 +74,9 @@ function Actions(): ReactNode {
     const { data: limits } = useQuery(limitsQuery());
     return (
         <>
+            <Button asChild variant="outline" className="hidden min-h-10 md:inline-flex">
+                <Link to="/builder">Workflow builder</Link>
+            </Button>
             <JobSearch />
             {limits && <LimitsDialog limits={limits} />}
             <AccountMenu />

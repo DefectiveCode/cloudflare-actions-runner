@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ToggleGroup } from 'radix-ui';
 import { RadioGroup, RadioGroupItem } from '~/components/ui/radio-group';
+import { cn } from '~/lib/utils';
 
 const frame = 'bg-card flex gap-0 rounded-lg border p-0.5';
 
@@ -9,14 +10,22 @@ export function Segmented<T extends string>({
     value,
     options,
     onChange,
+    className,
 }: {
     label: string;
     value: T;
-    options: readonly (readonly [T, string])[];
+    options: readonly (readonly [T, ReactNode])[];
     onChange: (value: T) => void;
+    className?: string;
 }): ReactNode {
     return (
-        <RadioGroup aria-label={label} orientation="horizontal" value={value} onValueChange={(next) => onChange(next as T)} className={frame}>
+        <RadioGroup
+            aria-label={label}
+            orientation="horizontal"
+            value={value}
+            onValueChange={(next) => onChange(next as T)}
+            className={cn(frame, className)}
+        >
             {options.map(([option, text]) => (
                 <RadioGroupItem
                     key={option}

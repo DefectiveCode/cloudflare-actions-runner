@@ -83,12 +83,20 @@ function JobRow({ job, launch, state, estimate, now, lifetime, name = job.name }
                             <span className="min-w-0 flex-1 truncate" title={name}>
                                 {name}
                             </span>
-                            <span className="text-muted-foreground max-w-[55%] truncate text-right text-xs font-normal tabular-nums">
+                            <span
+                                className={cn(
+                                    'text-muted-foreground truncate text-right text-xs font-normal tabular-nums',
+                                    state === 'running' ? 'flex max-w-[72%] justify-end whitespace-pre' : 'max-w-[55%]'
+                                )}
+                            >
                                 {queue && `${queue.label} · ${duration(secondsBetween(job.createdAt, now))}`}
                                 {state === 'running' && (
                                     <>
                                         <span className="sr-only">Running · </span>
-                                        <span className="font-mono">{profileText(job.profile)}</span> · {duration(ran!)}
+                                        <span className="truncate font-mono" title={profileText(job.profile)}>
+                                            {profileText(job.profile)}
+                                        </span>
+                                        <span className="shrink-0"> · {duration(ran!)}</span>
                                     </>
                                 )}
                                 {state === 'finished' && (

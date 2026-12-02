@@ -36,11 +36,12 @@ export function containerInstance(profile: Profile) {
     return { vcpu: cpu, memoryMib: Math.round(ram * 1024), diskMb: Math.round(disk * 1000) };
 }
 
-export const profileText = (profile: Profile) => {
-    if (isInstance(profile)) return profile;
+export const sizeText = (profile: Profile) => {
     const { vcpu, memoryGib, diskGb } = sizeOf(profile);
     return `${vcpu} vCPU · ${memoryGib} GiB · ${diskGb} GB`;
 };
+
+export const profileText = (profile: Profile) => (isInstance(profile) ? profile : sizeText(profile));
 
 export const instanceSpec = (profile: Profile) => {
     const { vcpu, memoryGib, diskGb } = sizeOf(profile);

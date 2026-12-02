@@ -3,15 +3,14 @@ import { RepositoryLink } from '~/components/app/github-link';
 import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
-import { CopyCommand } from '~/components/app/copy-command';
+import { External } from '~/components/dashboard/external';
+import { WorkflowBuilder } from '~/components/dashboard/workflow-builder';
 import { Help } from '~/components/dashboard/job-field';
 import { LimitsForm } from '~/components/dashboard/limits-form';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { costHelp, money, ratePerSecond } from '~/lib/activity';
-import { instanceNames, instanceSpec, runnerLabel, type InstanceType } from '~/lib/cloudflare';
 import { validatedForm } from '~/lib/form';
 import { appEvents, appInstallUrl, appName, appNameLimit, appPermissions, appSchema } from '~/lib/github-app';
 import { quantity } from '~/lib/jobs';
@@ -20,10 +19,6 @@ import { cn } from '~/lib/utils';
 import type { Installation } from '~/lib/activity';
 import type { Limits } from '~/lib/limits';
 import type { Onboarding } from '~/lib/onboarding';
-
-const largest = instanceNames.at(-1)!;
-const hourly = (instance: InstanceType) => money(ratePerSecond(instance) * 3600);
-const runsOn = (instance: InstanceType) => `runs-on: ${runnerLabel('${{ github.run_id }}', instance)}`;
 
 const grants = [
     ...appPermissions.map(({ name, access, reason }) => ({ name, access, reason })),
@@ -42,17 +37,6 @@ function Complete({ children }: { children: ReactNode }): ReactNode {
             <Icon name="check" size={14} className="shrink-0" />
             {children}
         </p>
-    );
-}
-
-export function External({ href, children }: { href: string; children: ReactNode }): ReactNode {
-    return (
-        <Button asChild variant="link" className="h-auto min-h-11 px-0 whitespace-normal has-[>svg]:px-0">
-            <a href={href} target="_blank" rel="noopener noreferrer">
-                {children}
-                <Icon name="arrow-up-right-from-square" size={12} />
-            </a>
-        </Button>
     );
 }
 
@@ -257,26 +241,10 @@ export function TestStep({ firstJob, repositories }: { firstJob: Onboarding['fir
     return (
         <>
             <p className="text-sm">
-                Add one of these lines to any job you want to run here. The name after <code>runner=</code> picks the Cloudflare machine type.
+                Pick a size, add the workflow to a repository and run it.
                 <Help field="runs-on">The workflow setting that tells GitHub which runner a job needs.</Help>
             </p>
-            <ul aria-label="Machine types" className="space-y-3">
-                {instanceNames.map((instance) => (
-                    <li key={instance} className="space-y-1.5">
-                        <p className="text-muted-foreground text-xs">
-                            {instanceSpec(instance)} · up to {hourly(instance)} per hour
-                        </p>
-                        <CopyCommand value={runsOn(instance)} />
-                    </li>
-                ))}
-            </ul>
-            <ul aria-label="Actions pages" className="flex flex-wrap gap-x-5">
-                {repositories.map((repository) => (
-                    <li key={repository}>
-                        <External href={`https://github.com/${repository}/actions`}>Open Actions for {repository}</External>
-                    </li>
-                ))}
-            </ul>
+            <WorkflowBuilder repositories={repositories} />
             <div role="status" className="space-y-3 rounded-lg border p-3">
                 <ol className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
                     {stages.map(([stage, label], index) => (
