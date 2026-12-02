@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { Help } from '~/components/dashboard/job-field';
 import { Badge } from '~/components/ui/badge';
 import { Card } from '~/components/ui/card';
 import { ago, quantity } from '~/lib/jobs';
@@ -36,36 +35,27 @@ export function HealthStrip({ health, installation, snapshotAt, update }: Health
     const status = statuses[health.status];
     const now = useNow(snapshotAt);
     const facts = [
-        [
-            'Last GitHub event',
-            health.lastEventAt ? ago(health.lastEventAt, now) : 'No jobs yet',
-            'When GitHub last delivered a webhook to this installation.',
-        ],
-        [
-            'GitHub App access',
-            quantity(installation.repositories.length, 'repository', 'repositories'),
-            `Repositories the GitHub App can run jobs for: ${installation.repositories.join(', ') || 'none yet'}.`,
-        ],
-        ['Runner version', installation.runnerVersion, 'The GitHub Actions runner version built into new containers.'],
+        ['Last GitHub event', health.lastEventAt ? ago(health.lastEventAt, now) : 'No jobs yet'],
+        ['GitHub App access', quantity(installation.repositories.length, 'repository', 'repositories')],
+        ['Runner version', installation.runnerVersion],
     ];
     return (
         <Card role="region" aria-label="Installation health" className="flex-row flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3 sm:px-5">
-            <div className="flex items-center gap-1">
-                <Badge asChild variant="secondary" className={cn('rounded-full px-2.5 py-1', status.tone)}>
-                    <Link to="/health">
-                        <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-                        {status.label}
-                    </Link>
-                </Badge>
-                <Help field="installation status">{status.help}</Help>
-            </div>
-            <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
-                {facts.map(([label, value, help]) => (
+            <dl className="flex flex-wrap items-center gap-x-8 gap-y-2 text-sm">
+                <div className="flex items-center gap-1.5">
+                    <dt className="text-muted-foreground text-xs">Status</dt>
+                    <dd>
+                        <Badge asChild variant="secondary" className={cn('rounded-full px-2.5 py-1', status.tone)}>
+                            <Link to="/health">
+                                <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+                                {status.label}
+                            </Link>
+                        </Badge>
+                    </dd>
+                </div>
+                {facts.map(([label, value]) => (
                     <div key={label} className="flex items-center gap-1.5">
-                        <dt className="text-muted-foreground flex items-center gap-0.5 text-xs">
-                            {label}
-                            <Help field={label}>{help}</Help>
-                        </dt>
+                        <dt className="text-muted-foreground text-xs">{label}</dt>
                         <dd className="font-medium">
                             <Link to="/health" className={opens} aria-label={`${label}: ${value}, open health`}>
                                 {value}
