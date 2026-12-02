@@ -399,9 +399,27 @@ test('history groups by pull request or branch, judging only the latest commit a
     await finish(7, 2, at(1, 250), 'failure');
     expect((await changes()).find(({ pullRequest }) => pullRequest?.number === 17)).toMatchObject({ outcome: 'Failed', runId: 2 });
     expect(await stub.workflows(repository.id, 3)).toEqual([
-        { runId: 2, name: workflowJob.workflow_name, outcome: 'Failed' },
-        { runId: 3, name: workflowJob.workflow_name, outcome: 'Succeeded' },
-        { runId: 4, name: workflowJob.workflow_name, outcome: 'Running' },
-        { runId: 5, name: workflowJob.workflow_name, outcome: 'Succeeded' },
+        { runId: 2, name: workflowJob.workflow_name, state: 'failed' },
+        { runId: 3, name: workflowJob.workflow_name, state: 'succeeded' },
+        { runId: 4, name: workflowJob.workflow_name, state: 'running' },
+        { runId: 5, name: workflowJob.workflow_name, state: 'succeeded' },
     ]);
+});
+
+test('workflow tabs read running or starting from their jobs, and a starting job reaches the run graph', async () => {
+    const { stub, query, job, run, launch } = await installation('tabs');
+    await stub.install([repository.full_name]);
+    for (const id of [1, 2, 3]) await run(id, 'feat/tabs', { sha: 'c'.repeat(40) });
+    await job(1, { run: 1, runner: 1, queued: Date.now() - 60_000 });
+    await job(11, { run: 1, queued: Date.now() - 60_000 });
+    await job(2, { run: 2, queued: Date.now() - 50_000 });
+    await job(3, { run: 3, queued: Date.now() - 40_000 });
+    await launch('booting', { launched: Date.now() });
+    await query('UPDATE launches SET label = ?', runnerLabel(2, 'standard-3'));
+    expect((await stub.workflows(repository.id, 1)).map(({ runId, state }) => [runId, state])).toEqual([
+        [1, 'running'],
+        [2, 'starting'],
+        [3, 'queued'],
+    ]);
+    expect((await stub.runSource(repository.id, 2))!.starting).toEqual([2]);
 });

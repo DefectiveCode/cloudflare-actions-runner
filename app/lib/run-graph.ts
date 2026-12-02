@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Workflow } from './activity';
 import { requireOwner } from './auth';
 import type { Artifact, RunGraph } from './graph';
+import { runGraphKey, runSignalKey, runWorkflowsKey } from './live-refresh';
 import { fallbackRefetchMs } from './session';
 import { installation } from '../server/coordinator';
 import type { Env } from '../server/env';
@@ -70,8 +71,6 @@ export const getRunWorkflows = createServerFn({ method: 'GET' })
     .validator(runSchema)
     .handler(async ({ data }): Promise<Workflow[]> => await installation(env as unknown as Env).workflows(data.repoId, data.runId));
 
-export const runWorkflowsKey = ['run-workflows'];
-
 export const runWorkflowsQuery = (repoId: number, runId: number) =>
     queryOptions({
         queryKey: [...runWorkflowsKey, repoId, runId],
@@ -79,9 +78,6 @@ export const runWorkflowsQuery = (repoId: number, runId: number) =>
         refetchInterval: fallbackRefetchMs,
         placeholderData: keepPreviousData,
     });
-
-export const runGraphKey = ['run-graph'];
-export const runSignalKey = (repoId: number, runId: number) => ['run-signal', repoId, runId];
 
 export const runGraphQuery = (repoId: number, runId: number) =>
     queryOptions({

@@ -1,6 +1,16 @@
 import { afterEach, beforeAll, afterAll, expect, spyOn, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
-import { buildGraph, displayState, edgeState, nodeState, withStarting, type GraphJob, type NodeDefinition, type RunGraph } from '../app/lib/graph';
+import {
+    buildGraph,
+    displayState,
+    edgeState,
+    nodeState,
+    runState,
+    withStarting,
+    type GraphJob,
+    type NodeDefinition,
+    type RunGraph,
+} from '../app/lib/graph';
 import { connectGitHub } from '../app/server/github';
 import { readRunGraph } from '../app/server/run-graph';
 import type { TestCoordinator } from './fixture';
@@ -38,11 +48,11 @@ const midRun = (index: number) =>
         } as ApiJob;
     });
 
-type Served = { jobs?: ApiJob[]; status?: string; sha: string; content?: string; contents?: number };
+type Served = { jobs?: ApiJob[]; status?: string; sha: string; content?: string; contents?: number; starting?: number[] };
 
 let signalled = 0;
 
-async function github({ jobs = final.jobs, status = 'completed', sha, content = workflow, contents = 200 }: Served) {
+async function github({ starting = [], jobs = final.jobs, status = 'completed', sha, content = workflow, contents = 200 }: Served) {
     const fake = fakeGitHub();
     const calls: string[] = [];
     fetched = spyOn(globalThis, 'fetch').mockImplementation((async (input: string, init?: RequestInit) => {
@@ -81,7 +91,7 @@ async function github({ jobs = final.jobs, status = 'completed', sha, content = 
     }) as typeof fetch);
     const client = await connectGitHub({ appId: 7, privateKey: privateKey('pkcs8'), installationId: 99 }).octokit();
     const first = ++signalled * 1000;
-    const read = (since = first) => readRunGraph(client, { repository: repository.full_name, runId: 7, since, pullRequest: undefined });
+    const read = (since = first) => readRunGraph(client, { repository: repository.full_name, runId: 7, since, pullRequest: undefined, starting });
     return { read, calls };
 }
 
@@ -268,4 +278,28 @@ test('a matrix with a failed child keeps its incoming edge moving until every ch
         buildGraph([{ id: 'test', name: 'test', kind: 'matrix', needs: [] }], jobs(second, conclusion), false).nodes[0];
     expect([edgeState(node('in_progress')), nodeState(node('in_progress'))]).toEqual(['running', 'failed']);
     expect(edgeState(node('completed', 'success'))).toBe('failed');
+});
+
+test('a run with running or starting jobs reads that way even while GitHub calls it queued', async () => {
+    const queued = { status: 'queued', conclusion: null };
+    const running = { status: 'in_progress', conclusion: null };
+    const starting = { status: 'starting', conclusion: null };
+    expect(runState(queued, [queued, starting, running])).toEqual(running);
+    expect(runState(queued, [queued, starting])).toEqual(starting);
+    expect(runState(queued, [queued])).toEqual(queued);
+    expect(runState({ status: 'completed', conclusion: 'failure' }, [{ status: 'completed', conclusion: 'success' }])).toEqual({
+        status: 'completed',
+        conclusion: 'failure',
+    });
+
+    const waiting = midRun(3);
+    const [first] = waiting.filter(({ status }) => status === 'queued');
+    const { read } = await github({ sha: 'launching', jobs: waiting, status: 'queued', starting: [first.id] });
+    const graph = await read();
+    expect(
+        graph.nodes
+            .flatMap(({ jobs }) => jobs)
+            .filter(({ status }) => status === 'starting')
+            .map(({ id }) => id)
+    ).toEqual([first.id]);
 });

@@ -6,7 +6,8 @@ import { Label } from '~/components/ui/label';
 import { Separator } from '~/components/ui/separator';
 import { validatedForm } from '~/lib/form';
 import { limitFields, limitsSchema, type Limits } from '~/lib/limits';
-import { saveLimits, snapshotKey } from '~/lib/snapshot';
+import { snapshotKey } from '~/lib/live-refresh';
+import { saveLimits } from '~/lib/snapshot';
 
 export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSaved: () => void; children: ReactNode }): ReactNode {
     const queryClient = useQueryClient();

@@ -2,29 +2,20 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { WebSocket } from 'partysocket';
-import { runGraphKey, runSignalKey, runWorkflowsKey } from './run-graph';
-import { changedMessage, livePath, sessionEnded, signedOutMessage, type RunSignal } from './session';
-import { searchKey, snapshotKey } from './snapshot';
+import { onLiveMessage, onLiveOpen } from './live-refresh';
+import { livePath, sessionEnded, signedOutMessage } from './session';
 
 export function useLiveUpdates(): void {
     const queryClient = useQueryClient();
     const navigate = useNavigate();
     useEffect(() => {
         const socket = new WebSocket(`${location.origin.replace(/^http/, 'ws')}${livePath}`);
-        const refresh = () => Promise.all([snapshotKey, searchKey, runWorkflowsKey].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
-        const refreshRun = ({ repoId, runId, at }: RunSignal) => {
-            queryClient.setQueryData(runSignalKey(repoId, runId), at);
-            return queryClient.invalidateQueries({ queryKey: [...runGraphKey, repoId, runId] });
-        };
         const leave = () => {
             socket.close();
             void navigate({ to: '/sign-in' }).then(() => queryClient.clear());
         };
-        socket.addEventListener('open', () => Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: runGraphKey })]));
-        socket.addEventListener('message', ({ data }) => {
-            if (data === signedOutMessage) return leave();
-            return data === changedMessage ? refresh() : refreshRun(JSON.parse(data));
-        });
+        socket.addEventListener('open', () => onLiveOpen(queryClient));
+        socket.addEventListener('message', ({ data }) => (data === signedOutMessage ? leave() : onLiveMessage(queryClient, data)));
         socket.addEventListener('close', ({ code }) => code === sessionEnded && leave());
         return () => socket.close();
     }, [queryClient, navigate]);

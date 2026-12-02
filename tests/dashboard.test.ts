@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { createHash } from 'node:crypto';
 import { toJSON } from 'seroval';
 import { releaseLimits } from '../app/lib/limits';
+import { onLiveMessage, runGraphKey } from '../app/lib/live-refresh';
 import { changedMessage, livePath, sessionCookie, sessionEnded, signedOutMessage } from '../app/lib/session';
 import { fakeGitHub, replacementSecret, storedSecret } from './github-api';
 import { repository, webhookSecret, workflowJob } from './payloads';
@@ -232,6 +234,7 @@ test.concurrent(
         await staying.next();
         expect(await expiring.closed).toBe(sessionEnded);
         expect(expiring.messages).toEqual([signedOutMessage]);
+        await staying.signalled;
         await Bun.sleep(300);
         expect(staying.messages).toEqual([changedMessage]);
         expect(staying.signals).toHaveLength(1);
@@ -253,6 +256,37 @@ test.concurrent(
         const sql = await storage(fresh);
         expect(await sql.exec('SELECT job_id FROM jobs')).toEqual([]);
         expect(await sql.exec('SELECT id FROM deliveries')).toEqual([]);
+        page.socket.close();
+        await fresh.dispose();
+    },
+    60_000
+);
+
+test.concurrent(
+    'a burst of job events for one run refetches its graph once, and events for other runs never do',
+    async () => {
+        const { fresh, base, owner, token, session } = await twoSessions();
+        const page = await connect(fresh, base, session(token));
+        const client = new QueryClient();
+        let fetches = 0;
+        new QueryObserver(client, { queryKey: [...runGraphKey, repository.id, 77], queryFn: async () => ++fetches }).subscribe(() => {});
+        await Bun.sleep(5);
+        const events = async (first: number, runId: number) => {
+            for (let id = first; id < first + 6; id++) {
+                await owner.recordJob(`event-${id}`, repository, { ...workflowJob, id, run_id: runId, labels: ['ubuntu-latest'] } as never);
+                await Bun.sleep(60);
+            }
+            await Bun.sleep(1300);
+            const received = page.signals.splice(0);
+            await Promise.all(received.map((signal) => onLiveMessage(client, JSON.stringify(signal))));
+            return received.length;
+        };
+        fetches = 0;
+        expect(await events(100, 77)).toBe(1);
+        expect(fetches).toBe(1);
+        expect(await events(200, 78)).toBe(1);
+        expect(fetches).toBe(1);
+        client.clear();
         page.socket.close();
         await fresh.dispose();
     },

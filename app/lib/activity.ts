@@ -1,5 +1,6 @@
 import { countBy, groupBy, sortBy } from 'es-toolkit';
 import { z } from 'zod';
+import type { DisplayState } from './graph';
 import { claimedProblemReasons, instanceTypes, type InstanceType, type StopReason } from './cloudflare';
 import { elapsedMs } from './jobs';
 import type { Limits } from './limits';
@@ -73,7 +74,7 @@ export type Change = Readonly<{
     outcome: ChangeOutcome;
 }>;
 
-export type Workflow = Readonly<{ runId: number; name: string; outcome: ChangeOutcome | null }>;
+export type Workflow = Readonly<{ runId: number; name: string; state: DisplayState | null }>;
 
 export type Snapshot = Readonly<{
     snapshotAt: string;

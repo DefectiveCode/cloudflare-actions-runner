@@ -3,9 +3,15 @@ import { composePaginateRest } from '@octokit/plugin-paginate-rest';
 import { RequestError } from '@octokit/request-error';
 import { escapeRegExp } from 'es-toolkit';
 import type { PullRequest } from '../lib/activity';
-import { buildGraph, type GraphJob, type NodeDefinition, type NodeKind, type RunGraph } from '../lib/graph';
+import { buildGraph, withStarting, type GraphJob, type NodeDefinition, type NodeKind, type RunGraph } from '../lib/graph';
 
-export type RunSource = { repository: string; runId: number; since: number; pullRequest: PullRequest | undefined };
+export type RunSource = {
+    repository: string;
+    runId: number;
+    since: number;
+    pullRequest: PullRequest | undefined;
+    starting: number[];
+};
 
 type Definition = { id: string; name: string | { expression: string }; needs: string[]; kind: NodeKind };
 
@@ -85,7 +91,7 @@ const unavailable = async (client: Octokit, error: Error) => {
     return 'GitHub did not return the workflow file. Give the GitHub App read access to Contents to draw the job graph.';
 };
 
-export async function readRunGraph(client: Octokit, { repository, runId, since, pullRequest }: RunSource): Promise<RunGraph> {
+export async function readRunGraph(client: Octokit, { repository, runId, since, pullRequest, starting }: RunSource): Promise<RunGraph> {
     const [owner, repo] = repository.split('/');
     const { run, listed } = await sharedRun(client, owner, repo, runId, since);
     const jobs = listed.map((job): GraphJob => ({
@@ -139,7 +145,7 @@ export async function readRunGraph(client: Octokit, { repository, runId, since, 
         return { ...buildGraph(nodes, jobs, run.status === 'completed'), reason: null };
     };
 
-    return {
+    const graph = {
         repository,
         pullRequest,
         run: {
@@ -155,4 +161,5 @@ export async function readRunGraph(client: Octokit, { repository, runId, since, 
         },
         ...(await draw().catch(async (error: Error) => ({ nodes: [], unplaced: jobs, reason: await unavailable(client, error) }))),
     };
+    return withStarting(graph, new Set(starting));
 }

@@ -136,6 +136,13 @@ export const nodeState = (node: GraphNode): DisplayState => (node.jobs.some((job
 export const edgeState = (node: GraphNode): DisplayState =>
     ['running', 'starting', 'queued'].includes(displayState(node)) ? displayState(node) : nodeState(node);
 
+export function runState(run: { status: string; conclusion: string | null }, jobs: readonly { status: string; conclusion: string | null }[]) {
+    const states = new Set(jobs.map(displayState));
+    if (states.has('running')) return { status: 'in_progress', conclusion: null };
+    if (states.has('starting')) return { status: 'starting', conclusion: null };
+    return { status: run.status, conclusion: run.conclusion };
+}
+
 export function withStarting(graph: RunGraph, starting: ReadonlySet<number>): RunGraph {
     const mark = (job: GraphJob) => (job.status === 'queued' && starting.has(job.id) ? { ...job, status: 'starting' } : job);
     return {

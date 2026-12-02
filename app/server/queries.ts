@@ -100,6 +100,8 @@ type ChangeJob = {
     prNumber: number | null;
     title: string;
     sha: string;
+    jobId: number;
+    status: string;
     runId: number;
     attempt: number;
     workflow: string;
@@ -112,7 +114,7 @@ function changeJobs(sql: SqlStorage, where: string, ...values: SqlStorageValue[]
     return sql
         .exec(
             `SELECT jobs.repo_id AS repoId, repositories.full_name AS repository, COALESCE(${branch}, '') AS branch, runs.pr_number AS prNumber,
-                COALESCE(runs.title, '') AS title, COALESCE(${commit}, '') AS sha, jobs.run_id AS runId, jobs.attempt,
+                COALESCE(runs.title, '') AS title, COALESCE(${commit}, '') AS sha, jobs.job_id AS jobId, jobs.status, jobs.run_id AS runId, jobs.attempt,
                 COALESCE(jobs.workflow_name, '') AS workflow, COALESCE(jobs.completed_at, jobs.started_at, jobs.queued_at) AS activeAt,
                 CASE WHEN launches.name IS NULL THEN 0 ELSE COALESCE(jobs.completed_at - jobs.started_at, 0) END AS ranMs, ${outcome} AS outcome
             FROM ${jobSource}
@@ -162,7 +164,14 @@ function readChanges(sql: SqlStorage, from: number): Change[] {
     return sortBy(changes, [({ activeAt }) => -Date.parse(activeAt)]);
 }
 
-export function readWorkflows(sql: SqlStorage, repoId: number, runId: number): Workflow[] {
+const workflowState = (jobs: ChangeJob[], starting: ReadonlySet<number>) => {
+    if (jobs.some((job) => job.status === 'in_progress')) return 'running';
+    if (jobs.some((job) => job.status === 'queued' && starting.has(job.jobId))) return 'starting';
+    if (jobs.some((job) => job.status !== 'completed')) return 'queued';
+    return rollup(jobs) === 'Failed' ? 'failed' : 'succeeded';
+};
+
+export function readWorkflows(sql: SqlStorage, repoId: number, runId: number, starting: ReadonlySet<number>): Workflow[] {
     const commitRuns = sql
         .exec<{ runId: number; path: string }>(
             `WITH commits AS (
@@ -192,7 +201,7 @@ export function readWorkflows(sql: SqlStorage, repoId: number, runId: number): W
             .split('/')
             .at(-1)!
             .replace(/\.ya?ml$/, '');
-        return { runId: id, name: own?.[0].workflow || file || `Run ${id}`, outcome: own ? rollup(own) : null };
+        return { runId: id, name: own?.[0].workflow || file || `Run ${id}`, state: own ? workflowState(own, starting) : null };
     });
 }
 

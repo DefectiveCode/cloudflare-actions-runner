@@ -11,11 +11,11 @@ import { JobPanel } from '~/components/dashboard/job-panel';
 import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
-import { historyPeriod, queuedRows, type Snapshot } from '~/lib/activity';
-import { withStarting, type RunGraph } from '~/lib/graph';
+import type { Snapshot } from '~/lib/activity';
+import { displayState, runState, stateLabels, type RunGraph } from '~/lib/graph';
 import { pullRequestUrl } from '~/lib/jobs';
 import { runGraphQuery, runWorkflowsQuery } from '~/lib/run-graph';
-import { snapshotQuery } from '~/lib/snapshot';
+import { runRecordsQuery } from '~/lib/snapshot';
 
 const RunGraphCanvas = lazy(() => import('~/components/dashboard/run-graph'));
 
@@ -29,14 +29,15 @@ export const Route = createFileRoute('/_owner/runs/$repoId/$runId')({
     component: Run,
 });
 
-const tabStates = { Running: 'running', Failed: 'failed', Succeeded: 'succeeded' } as const;
+const jobsOf = ({ nodes, unplaced }: RunGraph) => [...nodes.flatMap(({ jobs }) => jobs), ...unplaced];
 
 function Run(): ReactNode {
     const { repoId, runId } = Route.useParams();
     const { data, error } = useQuery(runGraphQuery(repoId, runId));
-    const { data: snapshot } = useQuery(snapshotQuery(historyPeriod));
+    const { data: snapshot } = useQuery(runRecordsQuery());
     const { data: workflows } = useQuery(runWorkflowsQuery(repoId, runId));
     const navigate = Route.useNavigate();
+    const current = data && displayState(runState(data.run, jobsOf(data)));
     const view = data ? (
         <RunView key={data.run.id} graph={data} snapshot={snapshot} />
     ) : (
@@ -50,34 +51,35 @@ function Run(): ReactNode {
                 <Icon name="chevron-left" size={11} />
                 Dashboard
             </Link>
-            {workflows && workflows.length > 1 ? (
-                <Tabs
-                    value={`${runId}`}
-                    onValueChange={(value) => void navigate({ to: '/runs/$repoId/$runId', params: { repoId, runId: Number(value) }, search: {} })}
-                >
+            <Tabs
+                value={`${runId}`}
+                onValueChange={(value) => void navigate({ to: '/runs/$repoId/$runId', params: { repoId, runId: Number(value) }, search: {} })}
+            >
+                {workflows && workflows.length > 1 && (
                     <TabsList aria-label="Workflows on this commit" className="flex-wrap">
-                        {workflows.map((workflow) => (
-                            <TabsTrigger key={workflow.runId} value={`${workflow.runId}`}>
-                                {workflow.outcome && <StateGlyph state={tabStates[workflow.outcome]} />}
-                                {workflow.name}
-                                {workflow.outcome && <span className="sr-only">, {workflow.outcome}</span>}
-                            </TabsTrigger>
-                        ))}
+                        {workflows.map((workflow) => {
+                            const state = (workflow.runId === runId && current) || workflow.state;
+                            return (
+                                <TabsTrigger key={workflow.runId} value={`${workflow.runId}`}>
+                                    {state && <StateGlyph state={state} />}
+                                    {workflow.name}
+                                    {state && <span className="sr-only">, {stateLabels[state]}</span>}
+                                </TabsTrigger>
+                            );
+                        })}
                     </TabsList>
-                    <TabsContent value={`${runId}`} className="space-y-4 sm:space-y-5">
-                        {view}
-                    </TabsContent>
-                </Tabs>
-            ) : (
-                view
-            )}
+                )}
+                <TabsContent value={`${runId}`} className="space-y-4 sm:space-y-5">
+                    {view}
+                </TabsContent>
+            </Tabs>
         </Shell>
     );
 }
 
 function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | undefined }): ReactNode {
-    const starting = new Set(snapshot && queuedRows(snapshot).flatMap(({ job, state }) => (state === 'starting' ? [job.id] : [])));
-    const { repository, run, pullRequest, nodes, unplaced, reason } = withStarting(graph, starting);
+    const { repository, run, pullRequest, nodes, unplaced, reason } = graph;
+    const state = runState(run, jobsOf(graph));
     const { repoId } = Route.useParams();
     const search = Route.useSearch();
     const navigate = Route.useNavigate();
@@ -90,8 +92,8 @@ function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | un
                 <p className="eyebrow">Workflow run{run.attempt > 1 && ` / Attempt ${run.attempt}`}</p>
                 <h1 className="text-3xl font-semibold tracking-tight wrap-anywhere">{run.workflow}</h1>
                 <p className="flex items-center gap-2 text-sm">
-                    <GraphStatus status={run.status} conclusion={run.conclusion} />
-                    {stateLabel(run)}
+                    <GraphStatus {...state} />
+                    {stateLabel(state)}
                     <span className="text-muted-foreground wrap-anywhere">· {run.title}</span>
                 </p>
                 <p className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 text-xs">

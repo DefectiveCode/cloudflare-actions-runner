@@ -4,6 +4,7 @@ import { parse } from 'cookie-es';
 import { throttle } from 'es-toolkit';
 import { timingSafeEqual } from 'node:crypto';
 import { instanceNames, labelInstance, retryableReasons, runnerLabel, type InstanceType, type StopReason } from '../lib/cloudflare';
+import { queuedRows } from '../lib/activity';
 import { appInstallUrl } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { changedMessage, sessionCookie, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
@@ -24,6 +25,7 @@ const tickMs = 5 * 60 * 1000;
 const retryDelayMs = 30 * 1000;
 const backoffCapMs = 5 * 60 * 1000;
 const broadcastWindowMs = 100;
+const runSignalWindowMs = 1000;
 const githubStateMs = 60 * 60 * 1000;
 const unexpiredSession = 'expires_at > ?';
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
@@ -152,7 +154,7 @@ export class Coordinator extends DurableObject<Env> {
             for (const signal of this.signalled.values()) this.broadcast(JSON.stringify(signal));
             this.signalled.clear();
         },
-        broadcastWindowMs,
+        runSignalWindowMs,
         { edges: ['trailing'] }
     );
     protected callTimeoutMs = 30 * 1000;
@@ -340,11 +342,20 @@ export class Coordinator extends DurableObject<Env> {
                 runId
             )
             .toArray();
-        return { ...source, pullRequest: pull && { number: pull.number, title: pull.title ?? '' } };
+        return {
+            ...source,
+            pullRequest: pull && { number: pull.number, title: pull.title ?? '' },
+            starting: [...(await this.startingJobs())],
+        };
     }
 
     async workflows(repoId: number, runId: number) {
-        return readWorkflows(this.ctx.storage.sql, repoId, runId);
+        return readWorkflows(this.ctx.storage.sql, repoId, runId, await this.startingJobs());
+    }
+
+    protected async startingJobs() {
+        const queued = queuedRows(await this.snapshot(1));
+        return new Set(queued.flatMap(({ job, state }) => (state === 'starting' ? [job.id] : [])));
     }
 
     async search(query: string) {
@@ -495,6 +506,16 @@ export class Coordinator extends DurableObject<Env> {
         return this.ctx.storage.sql.exec(`SELECT 1 FROM sessions WHERE id = ? AND ${unexpiredSession}`, id, Date.now()).toArray().length > 0;
     }
 
+    protected signalQueuedRuns(labels: string[]) {
+        const runs = this.ctx.storage.sql
+            .exec<{ repo_id: number; run_id: number }>(
+                "SELECT DISTINCT repo_id, run_id FROM jobs WHERE status = 'queued' AND label IN (SELECT value FROM json_each(?))",
+                JSON.stringify(labels)
+            )
+            .toArray();
+        for (const { repo_id, run_id } of runs) this.signalRun(repo_id, run_id);
+    }
+
     protected signalRun(repoId: number, runId: number) {
         this.signalled.set(`${repoId}/${runId}`, { repoId, runId, at: Date.now() });
         this.signalRuns();
@@ -619,7 +640,10 @@ export class Coordinator extends DurableObject<Env> {
             this.launching.set(launch.name, started);
             return started;
         });
-        if (admitted.length) this.changed();
+        if (admitted.length) {
+            this.changed();
+            this.signalQueuedRuns(admitted.map(({ label }) => label));
+        }
         await this.arm();
         await settle(launches);
         if (admitted.length) this.changed();
