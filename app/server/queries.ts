@@ -61,7 +61,7 @@ function records(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
             `SELECT jobs.job_id AS id, jobs.repo_id AS repoId, jobs.run_id AS runId, jobs.attempt, jobs.name, repositories.full_name AS repository,
                 COALESCE(${branch}, '') AS branch, jobs.html_url AS htmlUrl, jobs.status, jobs.conclusion,
                 ${iso('jobs.queued_at')} AS createdAt, ${iso('jobs.started_at')} AS startedAt, ${iso('jobs.completed_at')} AS completedAt,
-                launches.name AS runnerName, jobs.runner_id AS runnerId, COALESCE(launches.profile, substr(jobs.label, instr(jobs.label, '/runner=') + 8)) AS profile, jobs.label,
+                launches.name AS runnerName, jobs.runner_id AS runnerId, COALESCE(launches.profile, replace(substr(jobs.label, instr(jobs.label, '/') + 1), 'runner=', '')) AS profile, jobs.label,
                 COALESCE(${commit}, '') AS headSha, COALESCE(jobs.workflow_name, '') AS workflowName,
                 COALESCE(runs.workflow_path, '') AS workflowPath, COALESCE(runs.event, '') AS event, COALESCE(runs.actor, '') AS actor,
                 COALESCE(runs.title, '') AS displayTitle, NULL AS runnerGroup, runs.pr_number AS prNumber, COALESCE(runs.title, '') AS prTitle

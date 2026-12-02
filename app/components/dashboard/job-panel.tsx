@@ -8,6 +8,7 @@ import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { claimedLaunches, conclusions, type PullRequest, type Snapshot } from '~/lib/activity';
+import { profileText } from '~/lib/cloudflare';
 import { progressOf, progressText } from '~/lib/estimate';
 import type { GraphJob, GraphNode } from '~/lib/graph';
 import { duration, secondsBetween } from '~/lib/jobs';
@@ -43,7 +44,7 @@ function JobPane({ job, repoId, snapshot, pullRequest }: Context & { job: GraphJ
                     <p className="text-muted-foreground text-xs wrap-anywhere tabular-nums">
                         {stateLabel(job)}
                         {elapsed(job, now)}
-                        {record ? ` · ${record.profile} · ${record.runnerName}` : job.runnerName && ` · ${job.runnerName}`}
+                        {record ? ` · ${profileText(record.profile)} · ${record.runnerName}` : job.runnerName && ` · ${job.runnerName}`}
                     </p>
                 </div>
                 {record && (

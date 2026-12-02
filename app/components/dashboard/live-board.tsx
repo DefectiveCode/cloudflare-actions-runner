@@ -10,6 +10,7 @@ import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
+import { profileText } from '~/lib/cloudflare';
 import { lifetimeWarning, progressOf, progressText } from '~/lib/estimate';
 import { branchUrl, duration, elapsedMs, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
@@ -87,7 +88,7 @@ function JobRow({ job, launch, state, estimate, now, lifetime, name = job.name }
                                 {state === 'running' && (
                                     <>
                                         <span className="sr-only">Running · </span>
-                                        <span className="font-mono">{job.profile}</span> · {duration(ran!)}
+                                        <span className="font-mono">{profileText(job.profile)}</span> · {duration(ran!)}
                                     </>
                                 )}
                                 {state === 'finished' && (

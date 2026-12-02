@@ -3,7 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { parse } from 'cookie-es';
 import { throttle } from 'es-toolkit';
 import { timingSafeEqual } from 'node:crypto';
-import { instanceNames, labelInstance, retryableReasons, runnerLabel, type InstanceType, type StopReason } from '../lib/cloudflare';
+import { parseLabel, retryableReasons, type Profile, type StopReason } from '../lib/cloudflare';
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
 import { appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
@@ -62,7 +62,7 @@ type RunPayload = EmitterWebhookEvent<'workflow_run'>['payload']['workflow_run']
 
 export type Repository = Pick<EmitterWebhookEvent<'workflow_job'>['payload']['repository'], 'id' | 'full_name'>;
 
-type Admitted = { name: string; label: string; repository: string; instance: InstanceType; lifetimeMs: number };
+type Admitted = { name: string; label: string; repository: string; instance: Profile; lifetimeMs: number };
 
 type LiveLaunch = { name: string; runner_id: number | null };
 
@@ -114,7 +114,7 @@ export type QueuedJobs = { repository: Repository; jobs: WorkflowJob[] };
 export const installation = (env: Env) => env.COORDINATOR.getByName('installation');
 
 export const hasRunnerLabel = ({ labels, run_id }: { labels: string[]; run_id: number }) =>
-    labels.length === 1 && instanceNames.some((instance) => labels[0] === runnerLabel(run_id, instance));
+    labels.length === 1 && parseLabel(labels[0])?.runId === String(run_id);
 
 async function settle(work: Promise<unknown>[]) {
     const failures = (await Promise.allSettled(work)).filter((result) => result.status === 'rejected');
@@ -936,7 +936,7 @@ export class Coordinator extends DurableObject<Env> {
         const lifetimeMs = lifetime * 60_000;
         for (const { repo_id, label, repository, wanted, failures } of labels) {
             const paused = failures > retries;
-            const instance = labelInstance(label);
+            const instance = parseLabel(label)!.profile;
             let count = Math.min(wanted, free, paused ? 1 : free);
             if (paused && count > 0) {
                 sql.exec('UPDATE labels SET next_launch_at = ? WHERE repo_id = ? AND label = ?', now + backoffCapMs, repo_id, label);

@@ -85,7 +85,7 @@ The installation is verified once a job succeeds, its container stops and GitHub
 
 ## Machine types
 
-The label is `cloudflare=<run_id>/runner=<instance>`, where `<instance>` is one of Cloudflare’s named [instance types](https://developers.cloudflare.com/containers/platform/limits/#instance-types). Use it as the job’s only label. Jobs with any other `runner=` value are ignored.
+The label is `cloudflare=<run_id>/runner=<instance>`, where `<instance>` is one of Cloudflare’s named [instance types](https://developers.cloudflare.com/containers/platform/limits/#instance-types). Use it as the job’s only label. Jobs with any other label are ignored.
 
 | Instance type | vCPU | Memory  | Disk  | Up to, per hour | Line                                                         |
 | ------------- | ---- | ------- | ----- | --------------- | ------------------------------------------------------------ |
@@ -97,6 +97,22 @@ The label is `cloudflare=<run_id>/runner=<instance>`, where `<instance>` is one 
 | `standard-4`  | 4    | 12 GiB  | 20 GB | $0.40           | `runs-on: cloudflare=${{ github.run_id }}/runner=standard-4` |
 
 The runner image must fit on the instance’s disk along with everything the job writes, so the smaller types suit only very light jobs.
+
+### Custom sizes
+
+Give all three of `cpu`, `ram` and `disk` instead of `runner=`:
+
+```yaml
+runs-on: cloudflare=${{ github.run_id }}/cpu=2/ram=8/disk=16
+```
+
+| Key    | Unit | Minimum        |
+| ------ | ---- | -------------- |
+| `cpu`  | vCPU | 0.0625 (1/16)  |
+| `ram`  | GiB  | 0.25 (256 MiB) |
+| `disk` | GB   | 2              |
+
+Decimals such as `cpu=0.5` work and the order does not matter. A label with a missing or unknown key, a value below the minimum, or `runner=` mixed in is ignored. Maximums are your account’s [Cloudflare limits](https://developers.cloudflare.com/containers/platform/limits/#account-limits): a size over them shows as “Failed to start”.
 
 ## What happens to a job
 

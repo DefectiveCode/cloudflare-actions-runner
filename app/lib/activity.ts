@@ -2,7 +2,7 @@ import { countBy, groupBy, sortBy } from 'es-toolkit';
 import { z } from 'zod';
 import type { Estimate } from './estimate';
 import type { DisplayState } from './graph';
-import { claimedProblemReasons, instanceTypes, type InstanceType, type StopReason } from './cloudflare';
+import { claimedProblemReasons, sizeOf, type Profile, type StopReason } from './cloudflare';
 import { elapsedMs } from './jobs';
 import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
@@ -34,7 +34,7 @@ export type Launch = Readonly<{
     jobId: number | null;
     repository: string;
     runnerName: string;
-    profile: InstanceType;
+    profile: Profile;
     launchedAt: string;
     claimedAt: string | null;
     stoppedAt: string | null;
@@ -220,8 +220,8 @@ export function boardPage(snapshot: Snapshot, now: string, { show, group, page }
 
 export const listPrices = { since: '2026-11-13', vcpuSecond: 0.00002, memoryGibSecond: 0.0000025, diskGbSecond: 0.00000007 };
 
-export function ratePerSecond(instance: InstanceType) {
-    const { vcpu, memoryGib, diskGb } = instanceTypes[instance];
+export function ratePerSecond(profile: Profile) {
+    const { vcpu, memoryGib, diskGb } = sizeOf(profile);
     return vcpu * listPrices.vcpuSecond + memoryGib * listPrices.memoryGibSecond + diskGb * listPrices.diskGbSecond;
 }
 
