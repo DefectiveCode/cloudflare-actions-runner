@@ -1,35 +1,48 @@
 import type { ReactNode } from 'react';
-import { upperFirst } from 'es-toolkit';
 import { AnimatePresence, motion } from 'motion/react';
 import { StatusDot } from '~/components/dashboard/status-dot';
 import { Icon } from '~/components/ui/icon';
-import { conclusions } from '~/lib/activity';
-import { outcome } from '~/lib/jobs';
+import { displayState, stateLabels, type DisplayState } from '~/lib/graph';
 
-type State = { status: string; conclusion: string | null };
+type Subject = { status: string; conclusion: string | null };
 
-export const stateLabel = (state: State) => upperFirst(outcome(state));
+export const stateLabel = (subject: Subject) => stateLabels[displayState(subject)];
 
-function glyph({ status, conclusion }: State): ReactNode {
-    if (status === 'in_progress') return <StatusDot className="bg-success" ping />;
-    if (conclusion === 'skipped' || status === 'not_run') return <Icon name="minus" size={12} className="text-muted-foreground" />;
-    if (!conclusion) return <StatusDot className={status === 'queued' ? 'bg-(--chart-warning)' : 'bg-muted-foreground/40'} />;
-    if (conclusions[conclusion] === 'Succeeded') return <Icon name="check" size={12} className="text-success" />;
-    return <Icon name="xmark" size={12} className={conclusions[conclusion] === 'Job failed' ? 'text-destructive' : 'text-muted-foreground'} />;
+const icons: Partial<Record<DisplayState, [string, string]>> = {
+    succeeded: ['check', 'text-success'],
+    failed: ['xmark', 'text-destructive'],
+    canceled: ['ban', 'text-muted-foreground'],
+    skipped: ['forward-step', 'text-muted-foreground'],
+    not_run: ['minus', 'text-muted-foreground'],
+};
+
+const dots: Partial<Record<DisplayState, string>> = {
+    queued: 'bg-muted-foreground/40',
+    starting: 'bg-(--chart-warning)',
+    running: 'bg-success',
+};
+
+export function StateGlyph({ state, still = false }: { state: DisplayState; still?: boolean }): ReactNode {
+    const icon = icons[state];
+    if (icon) return <Icon name={icon[0]} size={12} className={icon[1]} />;
+    const dot = dots[state];
+    if (dot) return <StatusDot className={dot} ping={!still && state !== 'queued'} />;
+    return <span aria-hidden="true" className="border-muted-foreground size-2.5 rounded-full border border-dashed" />;
 }
 
-export function GraphStatus(state: State): ReactNode {
+export function GraphStatus(subject: Subject): ReactNode {
+    const state = displayState(subject);
     return (
         <span className="relative flex size-3.5 shrink-0 items-center justify-center">
             <AnimatePresence initial={false} mode="popLayout">
                 <motion.span
-                    key={state.conclusion ?? state.status}
+                    key={state}
                     className="flex"
                     initial={{ opacity: 0, scale: 0.4 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.4 }}
                 >
-                    {glyph(state)}
+                    <StateGlyph state={state} />
                 </motion.span>
             </AnimatePresence>
         </span>

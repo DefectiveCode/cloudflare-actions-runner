@@ -9,8 +9,8 @@ import { GraphStatus, stateLabel } from '~/components/dashboard/graph-status';
 import { JobPanel } from '~/components/dashboard/job-panel';
 import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
-import { historyPeriod, type Snapshot } from '~/lib/activity';
-import type { RunGraph } from '~/lib/graph';
+import { historyPeriod, queuedRows, type Snapshot } from '~/lib/activity';
+import { withStarting, type RunGraph } from '~/lib/graph';
 import { pullRequestUrl } from '~/lib/jobs';
 import { runGraphQuery } from '~/lib/run-graph';
 import { snapshotQuery } from '~/lib/snapshot';
@@ -49,7 +49,8 @@ function Run(): ReactNode {
 }
 
 function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | undefined }): ReactNode {
-    const { repository, run, pullRequest, nodes, unplaced, reason } = graph;
+    const starting = new Set(snapshot && queuedRows(snapshot).flatMap(({ job, state }) => (state === 'starting' ? [job.id] : [])));
+    const { repository, run, pullRequest, nodes, unplaced, reason } = withStarting(graph, starting);
     const { repoId } = Route.useParams();
     const search = Route.useSearch();
     const navigate = Route.useNavigate();
@@ -69,7 +70,8 @@ function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | un
                 <p className="text-muted-foreground text-xs wrap-anywhere">
                     {repository} · {run.branch} · <span className="font-mono">{run.sha.slice(0, 7)}</span>
                 </p>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                    <Artifacts repoId={repoId} runId={run.id} attempt={run.attempt} completed={run.status === 'completed'} />
                     {pullRequest && (
                         <a
                             href={pullRequestUrl(repository, pullRequest.number)}
@@ -95,7 +97,12 @@ function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | un
             {reason && <p className="bg-warning-surface text-warning rounded-lg p-3 text-sm">{reason}</p>}
             {nodes.length > 0 && (
                 <Suspense fallback={<div className="bg-muted/40 h-[min(60dvh,32rem)] rounded-xl border" />}>
-                    <RunGraphCanvas nodes={nodes} selected={node?.id} onSelect={(id) => select(id === node?.id ? {} : { node: id })} />
+                    <RunGraphCanvas
+                        nodes={nodes}
+                        selected={node?.id}
+                        onSelect={(id) => select(id === node?.id ? {} : { node: id })}
+                        onLogs={(id) => select({ node: id })}
+                    />
                 </Suspense>
             )}
             {(search.node !== undefined || search.job !== undefined) && (
@@ -110,7 +117,6 @@ function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | un
                     onClose={() => select({})}
                 />
             )}
-            <Artifacts repoId={repoId} runId={run.id} attempt={run.attempt} completed={run.status === 'completed'} />
             {unplaced.length > 0 && (
                 <Card className="gap-2 py-4 shadow-none">
                     <CardContent className="px-4">

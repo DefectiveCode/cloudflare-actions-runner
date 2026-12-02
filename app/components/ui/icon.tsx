@@ -3,6 +3,10 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faGithub } from '@fortawesome/free-brands-svg-icons';
 import {
     faArrowUpRightFromSquare,
+    faBan,
+    faDownload,
+    faFileLines,
+    faForwardStep,
     faCheck,
     faChevronDown,
     faChevronLeft,
@@ -23,6 +27,10 @@ const iconMap: Record<string, typeof faXmark> = {
     sliders: faSliders,
     check: faCheck,
     minus: faMinus,
+    ban: faBan,
+    download: faDownload,
+    'file-lines': faFileLines,
+    'forward-step': faForwardStep,
     'chevron-down': faChevronDown,
     'chevron-left': faChevronLeft,
     'chevron-right': faChevronRight,

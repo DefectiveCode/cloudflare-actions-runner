@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, afterAll, expect, spyOn, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
-import { buildGraph, type GraphJob, type NodeDefinition, type RunGraph } from '../app/lib/graph';
+import { buildGraph, displayState, withStarting, type GraphJob, type NodeDefinition, type RunGraph } from '../app/lib/graph';
 import { connectGitHub } from '../app/server/github';
 import { readRunGraph } from '../app/server/run-graph';
 import type { TestCoordinator } from './fixture';
@@ -228,4 +228,32 @@ test('the installation token is minted once across clients', async () => {
         await (await connectGitHub(credentials).octokit()).request('GET /installation/repositories');
     }
     expect(fake.calls.filter(({ call }) => call.includes('access_tokens'))).toHaveLength(1);
+});
+
+test('every GitHub status reads as one display state, and our launching runners mark queued jobs as starting', async () => {
+    const read = (status: string, conclusion: string | null = null) => displayState({ status, conclusion });
+    expect(['queued', 'pending', 'requested', 'waiting', 'not_run', 'in_progress'].map((status) => read(status))).toEqual([
+        'queued',
+        'queued',
+        'queued',
+        'waiting',
+        'not_run',
+        'running',
+    ]);
+    expect(['success', 'neutral', 'failure', 'timed_out', 'cancelled', 'skipped'].map((conclusion) => read('completed', conclusion))).toEqual([
+        'succeeded',
+        'succeeded',
+        'failed',
+        'failed',
+        'canceled',
+        'skipped',
+    ]);
+
+    const { read: graph } = await github({ sha: 'starting', jobs: midRun(4), status: 'in_progress' });
+    const before = await graph();
+    const [first] = before.nodes[2].jobs.filter(({ status }) => status === 'queued');
+    const call = before.nodes[4].jobs[0];
+    const marked = withStarting(before, new Set([first.id, call.id, before.nodes[0].jobs[0].id]));
+    expect(marked.nodes.map(({ status }) => status)).toEqual(['completed', 'in_progress', 'in_progress', 'completed', 'starting', 'waiting']);
+    expect(marked.nodes[2].jobs.filter(({ status }) => status === 'starting').map(({ id }) => id)).toEqual([first.id]);
 });

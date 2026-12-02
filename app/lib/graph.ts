@@ -1,5 +1,5 @@
 import { maxBy } from 'es-toolkit';
-import type { PullRequest } from './activity';
+import { conclusions, type PullRequest } from './activity';
 
 export type NodeKind = 'job' | 'matrix' | 'reusable';
 
@@ -103,4 +103,45 @@ export function buildGraph(definitions: readonly NodeDefinition[], jobs: readonl
         return { id, name, needs, kind, ...aggregate(own, runCompleted), jobs: own };
     });
     return { nodes, unplaced: placed.get(null) ?? [] };
+}
+
+export const stateLabels = {
+    running: 'Running',
+    starting: 'Starting',
+    failed: 'Failed',
+    queued: 'Queued',
+    waiting: 'Waiting',
+    succeeded: 'Succeeded',
+    canceled: 'Canceled',
+    skipped: 'Skipped',
+    not_run: 'Not run',
+};
+
+export type DisplayState = keyof typeof stateLabels;
+
+export const displayStates = Object.keys(stateLabels) as DisplayState[];
+
+export function displayState({ status, conclusion }: { status: string; conclusion: string | null }): DisplayState {
+    if (status === 'completed') {
+        if (conclusion === 'skipped') return 'skipped';
+        const result = conclusions[conclusion!];
+        return result === 'Succeeded' ? 'succeeded' : result === 'Job failed' ? 'failed' : 'canceled';
+    }
+    if (status === 'in_progress') return 'running';
+    return status === 'starting' || status === 'waiting' || status === 'not_run' ? status : 'queued';
+}
+
+export const nodeState = (node: GraphNode): DisplayState => (node.jobs.some((job) => displayState(job) === 'failed') ? 'failed' : displayState(node));
+
+export function withStarting(graph: RunGraph, starting: ReadonlySet<number>): RunGraph {
+    const mark = (job: GraphJob) => (job.status === 'queued' && starting.has(job.id) ? { ...job, status: 'starting' } : job);
+    return {
+        ...graph,
+        unplaced: graph.unplaced.map(mark),
+        nodes: graph.nodes.map((node) => {
+            const jobs = node.jobs.map(mark);
+            const status = node.status === 'queued' && jobs.some((job) => job.status === 'starting') ? 'starting' : node.status;
+            return { ...node, jobs, status };
+        }),
+    };
 }

@@ -4,57 +4,99 @@ import { Handle, Position, ReactFlow, type Node, type NodeProps } from '@xyflow/
 import '@xyflow/react/dist/base.css';
 import { countBy } from 'es-toolkit';
 import { MotionConfig, useReducedMotion } from 'motion/react';
-import { GraphStatus, stateLabel } from '~/components/dashboard/graph-status';
-import type { GraphNode } from '~/lib/graph';
+import { GraphEdge, type FlowEdge } from '~/components/dashboard/graph-edge';
+import { GraphStatus, StateGlyph, stateLabel } from '~/components/dashboard/graph-status';
+import { Button } from '~/components/ui/button';
+import { Icon } from '~/components/ui/icon';
+import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
+import { displayState, displayStates, nodeState, stateLabels, type DisplayState, type GraphNode } from '~/lib/graph';
 import { duration, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
 
 const size = { width: 240, height: 76 };
 
-type JobNode = Node<{ node: GraphNode; now: string; selected: boolean }, 'job'>;
+type JobNode = Node<{ node: GraphNode; now: string; selected: boolean; onLogs: (id: string) => void }, 'job'>;
+
+const borders: Record<DisplayState, string> = {
+    running: 'border-success',
+    starting: 'border-(--chart-warning)',
+    failed: 'border-destructive bg-destructive/5',
+    queued: 'border-muted-foreground/40',
+    waiting: 'border-muted-foreground/60 border-dashed',
+    succeeded: 'border-success/40',
+    canceled: 'border-muted-foreground',
+    skipped: 'border-dashed opacity-60',
+    not_run: 'border-dashed opacity-60',
+};
 
 function summary({ kind, status, conclusion, startedAt, completedAt, jobs }: GraphNode, now: string) {
     if (kind !== 'job' && jobs.length) {
-        return Object.entries(countBy(jobs, (job) => stateLabel(job).toLowerCase()))
-            .map(([label, count]) => `${count} ${label}`)
+        const counts = countBy(jobs, displayState);
+        return displayStates
+            .filter((state) => counts[state])
+            .map((state) => `${counts[state]} ${stateLabels[state].toLowerCase()}`)
             .join(' · ');
     }
-    const end = completedAt ?? (status === 'in_progress' ? now : null);
-    const ran = startedAt && end;
-    return `${stateLabel({ status, conclusion })}${ran ? ` · ${duration(secondsBetween(startedAt, end))}` : ''}`;
+    const state = displayState({ status, conclusion });
+    if (state === 'queued') return 'Waiting for a runner';
+    if (state === 'waiting') return 'Waiting on needs';
+    const end = completedAt ?? (state === 'running' ? now : null);
+    return `${stateLabel({ status, conclusion })}${startedAt && end ? ` · ${duration(Math.max(0, secondsBetween(startedAt, end)))}` : ''}`;
 }
 
-function JobCard({ data: { node, now, selected } }: NodeProps<JobNode>): ReactNode {
+function JobCard({ data: { node, now, selected, onLogs } }: NodeProps<JobNode>): ReactNode {
     return (
         <>
             <Handle type="target" position={Position.Left} isConnectable={false} className="opacity-0" />
-            <button
-                type="button"
-                aria-pressed={selected}
+            <div
                 style={size}
                 className={cn(
-                    'bg-card text-card-foreground nopan flex cursor-pointer flex-col justify-center gap-1.5 rounded-xl border px-3 text-left shadow-xs transition-colors duration-500',
-                    selected && 'ring-ring ring-2',
-                    node.status === 'in_progress' && 'border-success',
-                    node.conclusion === 'failure' && 'border-destructive',
-                    (node.status === 'waiting' || node.status === 'not_run' || node.conclusion === 'skipped') && 'border-dashed'
+                    'bg-card text-card-foreground relative rounded-xl border shadow-xs transition-colors duration-500',
+                    borders[nodeState(node)],
+                    selected && 'ring-ring opacity-100 ring-2'
                 )}
             >
-                <span className="flex w-full items-center gap-2">
-                    <GraphStatus status={node.status} conclusion={node.conclusion} />
-                    <span className="truncate text-sm font-medium" title={node.name}>
-                        {node.name}
+                <button
+                    type="button"
+                    aria-pressed={selected}
+                    className="nopan absolute inset-0 flex cursor-pointer flex-col justify-center gap-1.5 rounded-xl px-3 text-left"
+                >
+                    <span className="flex w-full items-center gap-2 pe-6">
+                        <GraphStatus status={node.status} conclusion={node.conclusion} />
+                        <span className="truncate text-sm font-medium" title={node.name}>
+                            {node.name}
+                        </span>
                     </span>
-                </span>
-                <span className="text-muted-foreground w-full truncate text-xs tabular-nums">{summary(node, now)}</span>
-            </button>
+                    <span className="text-muted-foreground w-full truncate text-xs tabular-nums">{summary(node, now)}</span>
+                </button>
+                {node.jobs.length > 0 && (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                className="nopan absolute top-1.5 right-1.5"
+                                aria-label={`Logs for ${node.name}`}
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    onLogs(node.id);
+                                }}
+                            >
+                                <Icon name="file-lines" size={12} />
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>Logs</TooltipContent>
+                    </Tooltip>
+                )}
+            </div>
             <Handle type="source" position={Position.Right} isConnectable={false} className="opacity-0" />
         </>
     );
 }
 
 const nodeTypes = { job: JobCard };
+const edgeTypes = { flow: GraphEdge };
 
 function arrange(structure: string) {
     const nodes: [string, readonly string[]][] = JSON.parse(structure);
@@ -70,9 +112,14 @@ function arrange(structure: string) {
     );
 }
 
-type CanvasProps = { nodes: readonly GraphNode[]; selected: string | undefined; onSelect: (id: string) => void };
+type CanvasProps = {
+    nodes: readonly GraphNode[];
+    selected: string | undefined;
+    onSelect: (id: string) => void;
+    onLogs: (id: string) => void;
+};
 
-export default function RunGraphCanvas({ nodes, selected, onSelect }: CanvasProps): ReactNode {
+export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs }: CanvasProps): ReactNode {
     const [opened] = useState(() => new Date().toISOString());
     const now = useNow(opened);
     const reduced = useReducedMotion();
@@ -89,17 +136,19 @@ export default function RunGraphCanvas({ nodes, selected, onSelect }: CanvasProp
                         type: 'job',
                         position: positions.get(node.id)!,
                         ...size,
-                        data: { node, now, selected: node.id === selected },
+                        data: { node, now, selected: node.id === selected, onLogs },
                     }))}
                     edges={nodes.flatMap((node) =>
-                        node.needs.map((need) => ({
+                        node.needs.map((need): FlowEdge => ({
                             id: `${need}>${node.id}`,
+                            type: 'flow',
                             source: need,
                             target: node.id,
-                            animated: node.status === 'in_progress' && !reduced,
+                            data: { state: nodeState(node), still: Boolean(reduced) },
                         }))
                     )}
                     nodeTypes={nodeTypes}
+                    edgeTypes={edgeTypes}
                     onNodeClick={(_, node) => onSelect(node.id)}
                     fitView
                     fitViewOptions={{ padding: 0.1, maxZoom: 1 }}
@@ -116,6 +165,14 @@ export default function RunGraphCanvas({ nodes, selected, onSelect }: CanvasProp
                     preventScrolling={false}
                 />
             </div>
+            <ul aria-label="Legend" className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                {displayStates.map((state) => (
+                    <li key={state} className="flex items-center gap-1.5">
+                        <StateGlyph state={state} still />
+                        {stateLabels[state]}
+                    </li>
+                ))}
+            </ul>
         </MotionConfig>
     );
 }
