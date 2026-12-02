@@ -114,7 +114,7 @@ test('the label picks the machine type each launch records and starts, and an un
     expect((await stub.snapshot(7)).jobs.map((job) => [job.id, job.profile])).toEqual(types.map((type, index) => [index + 1, type]));
 });
 
-test('a completed job stops its container at once, and an unfinished step marks the runner lost whatever GitHub concludes', async () => {
+test('a completed job stops its container at once, and an unfinished step marks the runner lost only when GitHub concludes failure', async () => {
     const { stub, send, launches, container, until } = await installation('finished');
     await send(1);
     await send(2);
