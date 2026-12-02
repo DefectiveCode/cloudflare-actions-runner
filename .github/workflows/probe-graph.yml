@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   setup:
-    runs-on: cloudflare=${{ github.run_id }}/runner=standard-1
+    runs-on: cloudflare=${{ github.run_id }}/cpu=0.5/ram=4/disk=8
     steps:
       - run: sleep 60 && echo ok
 
