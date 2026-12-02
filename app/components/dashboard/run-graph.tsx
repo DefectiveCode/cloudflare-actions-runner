@@ -1,12 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { graphlib, layout } from '@dagrejs/dagre';
-import { Handle, Position, ReactFlow, type Node, type NodeProps } from '@xyflow/react';
+import { Background, BackgroundVariant, Handle, Position, ReactFlow, type Node, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import { countBy } from 'es-toolkit';
 import { MotionConfig, useReducedMotion } from 'motion/react';
 import { GraphEdge, type FlowEdge } from '~/components/dashboard/graph-edge';
 import { EstimateBar } from '~/components/dashboard/estimate-bar';
 import { GraphStatus, StateGlyph, stateLabel } from '~/components/dashboard/graph-status';
+import { graphBox } from '~/components/dashboard/skeletons';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
@@ -24,7 +25,7 @@ type JobNode = Node<{ node: GraphNode; now: string; selected: boolean; onLogs: (
 const tones: Record<DisplayState, string> = {
     running: '[--strong:var(--success)] [--tone:var(--success)]',
     starting: '[--strong:var(--chart-warning)] [--tone:var(--chart-warning)]',
-    failed: '[--strong:var(--destructive)] [--tone:var(--destructive)] bg-destructive/5',
+    failed: '[--strong:var(--destructive)] [--tone:var(--destructive)] bg-danger-surface',
     queued: '[--strong:var(--muted-foreground)] [--tone:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)]',
     waiting: '[--strong:var(--muted-foreground)] [--tone:color-mix(in_srgb,var(--muted-foreground)_60%,transparent)] border-dashed outline-dashed',
     succeeded: '[--strong:var(--success)] [--tone:color-mix(in_srgb,var(--success)_40%,transparent)]',
@@ -158,7 +159,7 @@ export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs, edge
     const positions = useMemo(() => arrange(structure), [structure]);
     return (
         <MotionConfig reducedMotion="user">
-            <div className="bg-muted/40 h-[min(60dvh,32rem)] rounded-xl border">
+            <div className={cn('bg-background', graphBox)}>
                 <ReactFlow
                     key={structure}
                     forceColorMode="light"
@@ -195,7 +196,9 @@ export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs, edge
                     zoomOnScroll={false}
                     zoomOnDoubleClick={false}
                     preventScrolling={false}
-                />
+                >
+                    <Background variant={BackgroundVariant.Dots} color="var(--border)" gap={20} size={1.5} />
+                </ReactFlow>
             </div>
             <ul aria-label="Legend" className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
                 {displayStates.map((state) => (

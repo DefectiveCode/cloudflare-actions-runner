@@ -22,7 +22,7 @@ function HealthPage(): ReactNode {
     const { data } = useSuspenseQuery(snapshotQuery());
     return (
         <Shell>
-            <h1 className="text-4xl font-semibold tracking-tight">Health</h1>
+            <h1 className="page-title">Health</h1>
             <HealthDetails health={data.health} installation={data.installation} snapshotAt={data.snapshotAt} />
         </Shell>
     );

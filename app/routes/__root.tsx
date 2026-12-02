@@ -14,7 +14,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
             { title: productName },
             { name: 'viewport', content: 'width=device-width, initial-scale=1' },
             { name: 'robots', content: 'noindex, nofollow' },
-            { name: 'theme-color', content: '#0d1117' },
+            { name: 'theme-color', content: '#ffffff' },
         ],
         links: [
             { rel: 'stylesheet', href: appCss },

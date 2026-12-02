@@ -57,16 +57,10 @@ export function JobSearch(): ReactNode {
     }
     return (
         <>
-            <Button
-                ref={trigger}
-                variant="outline"
-                aria-keyshortcuts="Meta+K Control+K"
-                className="min-h-10 border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white"
-                onClick={() => toggle(true)}
-            >
+            <Button ref={trigger} variant="outline" aria-keyshortcuts="Meta+K Control+K" className="min-h-10" onClick={() => toggle(true)}>
                 <Icon name="search" size={14} />
                 Search
-                <kbd aria-hidden="true" className="rounded border border-white/25 px-1.5 font-sans text-xs text-white/70">
+                <kbd aria-hidden="true" className="text-muted-foreground rounded border px-1.5 font-sans text-xs">
                     {apple ? '⌘K' : 'Ctrl K'}
                 </kbd>
             </Button>

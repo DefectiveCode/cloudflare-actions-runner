@@ -42,7 +42,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
         <>
             <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2 pb-1">
                 <div>
-                    <h1 className="text-4xl font-semibold tracking-tight">Set up your runners</h1>
+                    <h1 className="page-title">Set up your runners</h1>
                     <p className="text-muted-foreground mt-2 text-sm">Four steps. Progress is saved, so you can close this tab and come back.</p>
                 </div>
                 <Button asChild variant="outline" className="min-h-11">

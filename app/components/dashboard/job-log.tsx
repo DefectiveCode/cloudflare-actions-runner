@@ -67,7 +67,7 @@ export default function JobLog({ repoId, jobId, failed }: { repoId: number; jobI
             aria-live="off"
             aria-label="Job log"
             tabIndex={0}
-            className={cn('bg-night relative overflow-auto py-2 font-mono text-xs leading-5 text-white/90', logBox)}
+            className={cn('bg-night shadow-float relative overflow-auto py-2 font-mono text-xs leading-5 text-white/90', logBox)}
         >
             {content}
         </div>

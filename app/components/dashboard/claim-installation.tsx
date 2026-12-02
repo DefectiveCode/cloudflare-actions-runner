@@ -96,7 +96,7 @@ export function ClaimInstallation(): ReactNode {
     return (
         <Shell signedIn={false}>
             <div className="max-w-2xl pb-1">
-                <h1 className="text-4xl font-semibold tracking-tight">Claim this installation</h1>
+                <h1 className="page-title">Claim this installation</h1>
                 <p className="text-muted-foreground mt-2 text-sm">
                     This installation hasn't been claimed yet. To prove you own the Cloudflare account, paste the setup code your Worker wrote to its
                     logs.

@@ -10,7 +10,7 @@ export function LimitsDialog({ limits }: { limits: Limits }): ReactNode {
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-                <Button variant="outline" className="min-h-10 border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white">
+                <Button variant="outline" className="min-h-10">
                     <Icon name="sliders" size={14} />
                     Runner limits
                 </Button>

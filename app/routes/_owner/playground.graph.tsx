@@ -58,7 +58,7 @@ function Playground(): ReactNode {
         <Shell>
             <div>
                 <p className="eyebrow">Playground</p>
-                <h1 className="text-3xl font-semibold tracking-tight">Job graph animation</h1>
+                <h1 className="page-title">Job graph animation</h1>
                 <p className="text-muted-foreground mt-1 text-sm">
                     Mock data only. Nothing here calls GitHub or changes the run page. Flowing dash starts with the run page’s settings. Distances are
                     graph pixels at 100% zoom.

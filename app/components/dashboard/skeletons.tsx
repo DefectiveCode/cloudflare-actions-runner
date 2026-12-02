@@ -18,7 +18,7 @@ function Loading({ label, children }: { label: string; children: ReactNode }): R
 export function GraphSkeleton(): ReactNode {
     return (
         <div className="space-y-4 sm:space-y-5">
-            <div className={`bg-muted/40 flex items-center justify-center gap-14 overflow-hidden p-6 ${graphBox}`}>
+            <div className={`bg-background flex items-center justify-center gap-14 overflow-hidden p-6 ${graphBox}`}>
                 {times(3, (column) => (
                     <div key={column} className="flex flex-col gap-6">
                         {times(column === 1 ? 3 : 1, (row) => (
@@ -62,7 +62,7 @@ export function RunSkeleton({ selected }: { selected: boolean }): ReactNode {
         <Loading label="Loading the run">
             <div className="space-y-1.5">
                 <Skeleton className="h-4 w-28" />
-                <Skeleton className="h-9 w-64" />
+                <Skeleton className="h-[2.4rem] w-64" />
                 <Skeleton className="h-5 w-80 max-w-full" />
                 <Skeleton className="h-4 w-72 max-w-full" />
                 <Skeleton className="h-8 w-96 max-w-full" />

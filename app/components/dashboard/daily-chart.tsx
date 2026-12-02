@@ -8,10 +8,10 @@ import { buckets, money, type Records } from '~/lib/activity';
 import { clock, quantity, shortDate } from '~/lib/jobs';
 
 const config = {
-    succeeded: { label: 'Succeeded', color: 'var(--success)' },
-    failed: { label: 'Job failures', color: 'var(--brand-red)' },
-    problems: { label: 'Runner problems', color: 'var(--chart-warning)' },
-    cost: { label: 'Estimated cost', color: 'var(--wait)' },
+    succeeded: { label: 'Succeeded', color: 'var(--chart-succeeded)' },
+    failed: { label: 'Job failures', color: 'var(--chart-failed)' },
+    problems: { label: 'Runner problems', color: 'var(--chart-problems)' },
+    cost: { label: 'Estimated cost', color: 'var(--chart-cost)' },
 } satisfies ChartConfig;
 
 const measures = {
@@ -44,7 +44,7 @@ export function DailyChart({ records, snapshotAt, days }: { records: Records; sn
             <CardHeader className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 sm:px-5">
                 <div>
                     <p className="eyebrow">Activity · UTC</p>
-                    <CardTitle className="mt-2 text-xl">
+                    <CardTitle className="section-title mt-2">
                         <h2 id="chart-title">{title}</h2>
                     </CardTitle>
                 </div>
@@ -62,7 +62,7 @@ export function DailyChart({ records, snapshotAt, days }: { records: Records; sn
                 <div className="text-muted-foreground mb-2 flex flex-wrap gap-3 text-xs">
                     {measures[measure].map((key) => (
                         <span key={key} className="inline-flex items-center gap-1.5">
-                            <i className="size-2 rounded-sm" style={{ background: config[key].color }} />
+                            <i className="size-2 rounded-[2px]" style={{ background: config[key].color }} />
                             {config[key].label}
                         </span>
                     ))}
@@ -78,7 +78,7 @@ export function DailyChart({ records, snapshotAt, days }: { records: Records; sn
                                 onClick={select}
                                 margin={{ top: 4, right: 4, bottom: 0, left: 0 }}
                             >
-                                <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 4" />
+                                <CartesianGrid vertical={false} stroke="var(--border)" />
                                 <XAxis dataKey="label" axisLine={false} tickLine={false} minTickGap={12} />
                                 <YAxis
                                     width={measure === 'cost' ? 44 : 28}
@@ -94,10 +94,12 @@ export function DailyChart({ records, snapshotAt, days }: { records: Records; sn
                                         name={config[key].label}
                                         stackId={measure}
                                         fill={`var(--color-${key})`}
+                                        stroke="var(--card)"
+                                        strokeWidth={1}
                                         isAnimationActive={false}
                                     />
                                 ))}
-                                <ReferenceArea x1={point.label} x2={point.label} fill="var(--wait)" fillOpacity={0.12} />
+                                <ReferenceArea x1={point.label} x2={point.label} fill="var(--foreground)" fillOpacity={0.05} />
                             </BarChart>
                         </ChartContainer>
                     </ClientOnly>

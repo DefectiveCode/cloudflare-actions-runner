@@ -82,7 +82,7 @@ export function RunnerProblems({ records, jobs, snapshotAt }: { records: Records
         <Card role="region" aria-labelledby="problems-title" className="min-w-0 gap-3 py-4 sm:py-5">
             <CardHeader className="px-4 sm:px-5">
                 <p className="eyebrow">Ours, not your workflow</p>
-                <CardTitle className="text-xl">
+                <CardTitle className="section-title">
                     <h2 id="problems-title">Runner problems</h2>
                 </CardTitle>
                 <p className="text-muted-foreground flex items-center gap-1 text-xs">

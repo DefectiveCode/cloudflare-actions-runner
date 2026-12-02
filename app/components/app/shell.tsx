@@ -13,8 +13,6 @@ import { signOut } from '~/lib/auth';
 import { productName } from '~/lib/brand';
 import { limitsQuery } from '~/lib/snapshot';
 
-const dark = 'border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white';
-
 export function Brand(): ReactNode {
     return (
         <div className="flex min-w-0 items-center gap-2.5">
@@ -46,7 +44,7 @@ function AccountMenu(): ReactNode {
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon-lg" aria-label="Account menu" className={dark}>
+                <Button variant="outline" size="icon-lg" aria-label="Account menu">
                     <Icon name="circle-user" size={18} />
                 </Button>
             </DropdownMenuTrigger>
@@ -90,7 +88,7 @@ export function Shell({ signedIn = true, children }: { signedIn?: boolean; child
             <a href="#main" className="bg-card sr-only focus:not-sr-only focus:absolute focus:z-50 focus:rounded focus:p-3">
                 Skip to content
             </a>
-            <header className="bg-night text-white">
+            <header className="bg-card text-foreground border-t-brand-red border-t-[3px] border-b">
                 <div className="frame flex min-h-16 flex-wrap items-center justify-between gap-3 py-2">
                     {signedIn ? (
                         <Link to="/" aria-label={`${productName} dashboard`} className="inline-flex min-h-11 min-w-0 items-center rounded">
@@ -106,7 +104,7 @@ export function Shell({ signedIn = true, children }: { signedIn?: boolean; child
                     )}
                 </div>
             </header>
-            <main id="main" className="frame space-y-4 pt-6 pb-7 sm:space-y-5 sm:pt-8">
+            <main id="main" className="frame space-y-6 pt-6 pb-7 sm:space-y-10 sm:pt-8">
                 {resetOwnerEnabled && <ResetOwnerWarning />}
                 {children}
             </main>

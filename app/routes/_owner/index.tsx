@@ -79,7 +79,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
         <Shell>
             <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2 pb-1">
                 <div>
-                    <h1 className="text-4xl font-semibold tracking-tight">Runner overview</h1>
+                    <h1 className="page-title">Runner overview</h1>
                     <p className="text-muted-foreground mt-2 text-sm">Self-hosted runners for {installation.organization || 'your repositories'}.</p>
                 </div>
                 <time dateTime={snapshotAt} className="text-muted-foreground text-xs">
@@ -108,7 +108,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                 />
             )}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
-                <h2 className="text-2xl font-semibold tracking-tight">Activity</h2>
+                <h2 className="section-title">Activity</h2>
                 <Segmented
                     label="UTC date range"
                     value={period}

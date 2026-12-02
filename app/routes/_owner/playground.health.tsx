@@ -27,7 +27,7 @@ function Playground(): ReactNode {
         <Shell>
             <div>
                 <p className="eyebrow">Playground</p>
-                <h1 className="text-3xl font-semibold tracking-tight">Runner version out of date</h1>
+                <h1 className="page-title">Runner version out of date</h1>
                 <p className="text-muted-foreground mt-1 text-sm">Mock data only. Nothing checks for new releases yet.</p>
             </div>
             <h2 className="text-xl font-semibold">Dashboard strip</h2>

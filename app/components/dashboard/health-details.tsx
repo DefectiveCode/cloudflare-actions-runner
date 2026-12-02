@@ -18,7 +18,7 @@ export function HealthDetails({ health, installation, snapshotAt, update }: Heal
     return (
         <>
             <SectionCard title="Installation status">
-                <Badge variant="secondary" className={cn('rounded-full px-2.5 py-1', status.tone)}>
+                <Badge variant="secondary" className={cn('px-2.5 py-1', status.tone)}>
                     <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
                     {status.label}
                 </Badge>
@@ -54,7 +54,7 @@ export function HealthDetails({ health, installation, snapshotAt, update }: Heal
                 <p className="flex flex-wrap items-center gap-2 font-medium">
                     {runnerVersion}
                     {update && (
-                        <Badge variant="secondary" className="bg-warning-surface text-warning rounded-full px-2.5 py-1">
+                        <Badge variant="secondary" className="bg-warning-surface text-warning px-2.5 py-1">
                             Update available: {update.version}
                         </Badge>
                     )}

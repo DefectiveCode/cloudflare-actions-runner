@@ -36,7 +36,7 @@ function Deploy(): ReactNode {
     return (
         <Shell>
             <div className="pb-1">
-                <h1 className="text-4xl font-semibold tracking-tight">Before you deploy</h1>
+                <h1 className="page-title">Before you deploy</h1>
                 <p className="text-muted-foreground mt-2 text-sm">Run GitHub Actions jobs in your own Cloudflare account.</p>
             </div>
             <div className="grid gap-4 sm:gap-5 md:grid-cols-2">

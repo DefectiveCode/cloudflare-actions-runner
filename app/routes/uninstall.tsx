@@ -25,7 +25,7 @@ function Uninstall(): ReactNode {
             <Shell signedIn={false}>
                 <div className="max-w-2xl space-y-4">
                     <div className="pb-1">
-                        <h1 className="text-4xl font-semibold tracking-tight">Finish uninstalling</h1>
+                        <h1 className="page-title">Finish uninstalling</h1>
                         <p role="status" className="text-muted-foreground mt-2 text-sm">
                             This installation's data is erased and you are signed out. Keep this page open until you finish: it cannot be shown again.
                         </p>
@@ -39,7 +39,7 @@ function Uninstall(): ReactNode {
         <Shell>
             <div className="max-w-2xl space-y-4">
                 <div className="pb-1">
-                    <h1 className="text-4xl font-semibold tracking-tight">Uninstall</h1>
+                    <h1 className="page-title">Uninstall</h1>
                     <p className="text-muted-foreground mt-2 text-sm">This cannot be undone. Read the steps you finish by hand before you start.</p>
                 </div>
                 <SectionCard title="What uninstalling does">
@@ -49,7 +49,7 @@ function Uninstall(): ReactNode {
                         ))}
                     </ol>
                 </SectionCard>
-                <h2 className="pt-2 text-2xl font-semibold tracking-tight">Then finish by hand</h2>
+                <h2 className="section-title pt-2">Then finish by hand</h2>
                 <UninstallSteps app={app} />
                 <UninstallDialog onUninstalled={setUninstalled} />
             </div>

@@ -35,10 +35,12 @@ import {
 } from '~/lib/activity';
 import { clock, commitUrl, duration, pullRequestUrl, quantity, runtime, shortDate } from '~/lib/jobs';
 import { historyViews, type HistoryView } from '~/lib/search';
+import { cn } from '~/lib/utils';
 import type { Job } from '~/lib/proof';
 
 type Row = { job: Job; launch: Launch | undefined };
 
+const numeric = ['duration', 'cost', 'seconds'];
 const column = createColumnHelper<Row>();
 
 const oneOf: FilterFn<any> = (row, id, values: string[]) => values.includes(row.getValue(id));
@@ -121,7 +123,7 @@ function TableCard<T>({
             <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4 sm:p-5">
                 <div>
                     <p className="eyebrow">History</p>
-                    <h2 id="history-title" className="mt-2 text-xl leading-none font-semibold">
+                    <h2 id="history-title" className="section-title mt-2">
                         {title}
                     </h2>
                     {filter && <p className="text-muted-foreground mt-2 text-xs">Matches from all {historyPeriod} days, not just the range above.</p>}
@@ -144,7 +146,11 @@ function TableCard<T>({
                         {table.getHeaderGroups().map((group) => (
                             <TableRow key={group.id}>
                                 {group.headers.map((header) => (
-                                    <TableHead key={header.id} className="text-muted-foreground px-3 text-xs first:ps-5 last:pe-5">
+                                    <TableHead
+                                        key={header.id}
+                                        data-numeric={numeric.includes(header.column.id) || undefined}
+                                        className="text-muted-foreground px-3 text-xs font-semibold tracking-wide uppercase first:ps-5 last:pe-5 data-[numeric]:text-right"
+                                    >
                                         {flexRender(header.column.columnDef.header, header.getContext())}
                                     </TableHead>
                                 ))}
@@ -158,7 +164,10 @@ function TableCard<T>({
                                 className="has-[[data-primary]:focus-visible]:outline-ring relative transform-[translate(0)] [clip-path:inset(0)] has-[[data-primary]:focus-visible]:outline-2 has-[[data-primary]:focus-visible]:-outline-offset-2"
                             >
                                 {row.getVisibleCells().map((cell) => (
-                                    <TableCell key={cell.id} className="px-3 first:ps-3 last:pe-5">
+                                    <TableCell
+                                        key={cell.id}
+                                        className={cn('px-3 first:ps-3 last:pe-5', numeric.includes(cell.column.id) && 'text-right tabular-nums')}
+                                    >
                                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                                     </TableCell>
                                 ))}

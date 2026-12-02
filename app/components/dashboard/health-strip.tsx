@@ -13,16 +13,22 @@ export const statuses = {
     needs_setup: {
         label: 'Needs setup',
         tone: 'bg-warning-surface text-warning',
+        dot: 'text-warning',
+        attention: true,
         help: 'The GitHub App is not installed yet, so no jobs can reach this installation.',
     },
     connected: {
         label: 'Connected — run a test',
         tone: 'bg-secondary text-secondary-foreground',
+        dot: 'text-muted-foreground',
+        attention: false,
         help: 'The GitHub App is installed. No job has run on this installation yet.',
     },
     verified: {
         label: 'Verified',
         tone: 'bg-success-surface text-success',
+        dot: 'text-success',
+        attention: false,
         help: 'GitHub events are arriving and a runner has completed a job.',
     },
 };
@@ -40,23 +46,24 @@ export function HealthStrip({ health, installation, snapshotAt, update }: Health
         ['Runner version', installation.runnerVersion],
     ];
     return (
-        <Card role="region" aria-label="Installation health" className="flex-row flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3 sm:px-5">
-            <dl className="flex flex-wrap items-center gap-x-8 gap-y-2 text-sm">
-                <div className="flex items-center gap-1.5">
-                    <dt className="text-muted-foreground text-xs">Status</dt>
-                    <dd>
-                        <Badge asChild variant="secondary" className={cn('rounded-full px-2.5 py-1', status.tone)}>
-                            <Link to="/health">
-                                <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-                                {status.label}
-                            </Link>
-                        </Badge>
+        <Card role="region" aria-label="Installation health" className="flex-row flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-5">
+            <dl className="divide-border flex flex-wrap items-stretch gap-y-3 divide-x">
+                <div className="flex flex-col gap-0.5 pe-6">
+                    <dt className="text-muted-foreground text-[13px]">Status</dt>
+                    <dd className="text-sm font-medium">
+                        <Link
+                            to="/health"
+                            className={cn('inline-flex items-center gap-1.5 rounded', status.attention && 'bg-warning-surface text-warning px-1.5')}
+                        >
+                            <span aria-hidden="true" className={cn('size-1.5 rounded-full bg-current', status.dot)} />
+                            {status.label}
+                        </Link>
                     </dd>
                 </div>
                 {facts.map(([label, value]) => (
-                    <div key={label} className="flex items-center gap-1.5">
-                        <dt className="text-muted-foreground text-xs">{label}</dt>
-                        <dd className="font-medium">
+                    <div key={label} className="flex flex-col gap-0.5 px-6">
+                        <dt className="text-muted-foreground text-[13px]">{label}</dt>
+                        <dd className="text-sm font-medium">
                             <Link to="/health" className={opens} aria-label={`${label}: ${value}, open health`}>
                                 {value}
                             </Link>
@@ -65,7 +72,7 @@ export function HealthStrip({ health, installation, snapshotAt, update }: Health
                 ))}
             </dl>
             {update && (
-                <Badge asChild variant="secondary" className="bg-warning-surface text-warning rounded-full px-2.5 py-1">
+                <Badge asChild variant="secondary" className="bg-warning-surface text-warning px-2.5 py-1">
                     <Link to="/health">Update available: {update.version}</Link>
                 </Badge>
             )}

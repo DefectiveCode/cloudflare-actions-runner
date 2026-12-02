@@ -101,7 +101,7 @@ function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | un
         <>
             <header className="space-y-1.5">
                 <p className="eyebrow">Workflow run{run.attempt > 1 && ` / Attempt ${run.attempt}`}</p>
-                <h1 className="text-3xl font-semibold tracking-tight wrap-anywhere">{run.workflow}</h1>
+                <h1 className="page-title wrap-anywhere">{run.workflow}</h1>
                 <p className="flex items-center gap-2 text-sm">
                     <GraphStatus {...state} />
                     {stateLabel(state)}

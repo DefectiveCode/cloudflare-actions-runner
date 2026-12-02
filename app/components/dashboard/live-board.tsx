@@ -92,8 +92,8 @@ function JobRow({ job, launch, state, estimate, now, lifetime, name = job.name }
                                 )}
                                 {state === 'finished' && (
                                     <>
-                                        {result(job, launch)}
-                                        {ran !== null && ` · ${duration(ran)}`}
+                                        {succeeded ? result(job, launch) : <span className="sr-only">{result(job, launch)} </span>}
+                                        {ran !== null && `${succeeded ? ' · ' : ''}${duration(ran)}`}
                                     </>
                                 )}
                             </span>
@@ -143,9 +143,9 @@ function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode 
     const hidden = rows.slice(rowLimit);
     const failed = hidden.filter((item) => ['Job failed', 'Runner problem'].includes(result(item.job, item.launch))).length;
     return (
-        <Card className="hover:border-muted-foreground/50 has-[[data-primary]:focus-visible]:ring-ring relative h-full gap-2 overflow-hidden py-3 shadow-none transition-colors has-[[data-primary]:focus-visible]:ring-2">
+        <Card className="hover:bg-muted/60 has-[[data-primary]:focus-visible]:ring-ring relative h-full gap-2 overflow-hidden py-3 shadow-none transition-colors has-[[data-primary]:focus-visible]:ring-2">
             <div className="min-w-0 space-y-1 px-4 text-sm">
-                <h3 className="flex items-center gap-2 font-semibold">
+                <h3 className="flex items-center gap-2 text-[15px] font-semibold">
                     <Link
                         to="/runs/$repoId/$runId"
                         params={{ repoId: job.repoId, runId: job.runId }}
@@ -156,7 +156,7 @@ function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode 
                     </Link>
                     <External href={runUrl(job)} label={`View ${job.workflowName} run on GitHub`} />
                 </h3>
-                <p className="text-muted-foreground flex items-center gap-x-1.5 overflow-hidden text-xs whitespace-nowrap [&_a]:relative [&_a]:z-10">
+                <p className="text-muted-foreground flex items-center gap-x-1.5 overflow-hidden font-mono text-[13px] whitespace-nowrap [&_a]:relative [&_a]:z-10">
                     <RepositoryLink repository={job.repository} /> · <BranchLink repository={job.repository} branch={job.branch} /> ·{' '}
                     <CommitLink repository={job.repository} sha={job.headSha} />
                 </p>
@@ -230,7 +230,7 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
             <CardHeader className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 sm:px-5">
                 <div>
                     <p className="eyebrow">Right now</p>
-                    <CardTitle className="mt-2 text-xl">
+                    <CardTitle className="section-title mt-2">
                         <h2 id="live-title">Live board</h2>
                     </CardTitle>
                 </div>

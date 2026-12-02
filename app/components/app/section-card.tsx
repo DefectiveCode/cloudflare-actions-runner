@@ -5,7 +5,7 @@ export function SectionCard({ title, children }: { title: string; children: Reac
     return (
         <Card className="gap-4 py-5">
             <CardHeader className="px-4 sm:px-5">
-                <CardTitle className="text-xl">
+                <CardTitle className="section-title">
                     <h2>{title}</h2>
                 </CardTitle>
             </CardHeader>
