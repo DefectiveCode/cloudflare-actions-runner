@@ -1,10 +1,11 @@
-import { queryOptions } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import { getCookie, getRequestUrl } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
-import { defaultPeriod, historyPeriod, periodSchema, type Period, type Snapshot } from './activity';
+import { z } from 'zod';
+import { defaultPeriod, historyPeriod, periodSchema, type Board, type Period, type Snapshot } from './activity';
 import { requireOwner } from './auth';
-import { limitsKey, runRecordsKey, searchKey, snapshotKey } from './live-refresh';
+import { boardKey, limitsKey, runRecordsKey, searchKey, snapshotKey } from './live-refresh';
 import { appManifest, appSchema, registrationUrl } from './github-app';
 import { limitsSchema, type Limits } from './limits';
 import { searchSchema, type SearchResults } from './search';
@@ -23,6 +24,21 @@ export const search = createServerFn({ method: 'GET' })
     .middleware([requireOwner])
     .validator(searchSchema)
     .handler(async ({ data }): Promise<SearchResults> => await coordinator().search(data.query));
+
+const boardSchema = z.object({ page: z.number().int().positive() });
+
+export const getBoard = createServerFn({ method: 'GET' })
+    .middleware([requireOwner])
+    .validator(boardSchema)
+    .handler(async ({ data }): Promise<Board> => await coordinator().board(data.page));
+
+export const boardQuery = (page: number) =>
+    queryOptions({
+        queryKey: [...boardKey, page],
+        queryFn: () => getBoard({ data: { page } }),
+        refetchInterval: fallbackRefetchMs,
+        placeholderData: keepPreviousData,
+    });
 
 export const getLimits = createServerFn({ method: 'GET' })
     .middleware([requireOwner])

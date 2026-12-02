@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
-import { useSuspenseQuery } from '@tanstack/react-query';
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { Segmented } from '~/components/app/segmented';
 import { Shell } from '~/components/app/shell';
@@ -12,13 +12,16 @@ import { Summary } from '~/components/dashboard/summary';
 import { defaultPeriod, historyPeriod, periodLabel, periodRecords, periods, type Period, type Snapshot } from '~/lib/activity';
 import { utc } from '~/lib/jobs';
 import { filterChanges, filterLabel, filterRecords, filterSchema } from '~/lib/search';
-import { snapshotQuery } from '~/lib/snapshot';
+import { boardQuery, snapshotQuery } from '~/lib/snapshot';
 
 export const Route = createFileRoute('/_owner/')({
     validateSearch: filterSchema,
-    loaderDeps: ({ search }) => ({ days: filterLabel(search) ? historyPeriod : defaultPeriod }),
+    loaderDeps: ({ search }) => ({ days: filterLabel(search) ? historyPeriod : defaultPeriod, page: search.page ?? 1 }),
     loader: async ({ context, deps }) => {
-        await context.queryClient.ensureQueryData(snapshotQuery(deps.days));
+        await Promise.all([
+            context.queryClient.ensureQueryData(snapshotQuery(deps.days)),
+            context.queryClient.ensureQueryData(boardQuery(deps.page)),
+        ]);
     },
     component: Home,
 });
@@ -47,6 +50,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
     const navigate = Route.useNavigate();
     const label = filterLabel(filter);
     const records = useMemo(() => periodRecords(data, days), [data, days]);
+    const { data: board } = useQuery(boardQuery(filter.page ?? 1));
     const history = useMemo(() => (label ? filterRecords(data, filter) : records), [data, filter, label, records]);
     return (
         <Shell>
@@ -60,7 +64,14 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                 </time>
             </div>
             <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
-            <LiveBoard snapshot={data} />
+            {board && (
+                <LiveBoard
+                    board={board}
+                    snapshotAt={snapshotAt}
+                    limits={data.limits}
+                    onPage={(page) => navigate({ search: (current) => ({ ...current, page }), replace: true, resetScroll: false })}
+                />
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
                 <h2 className="text-2xl font-semibold tracking-tight">Activity</h2>
                 <Segmented
@@ -83,7 +94,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                 runs={runs}
                 snapshotAt={snapshotAt}
                 filter={label}
-                onClearFilter={() => navigate({ search: ({ view }) => ({ view }), resetScroll: false })}
+                onClearFilter={() => navigate({ search: ({ repo, branch, pr, ...kept }) => kept, resetScroll: false })}
             />
         </Shell>
     );

@@ -14,6 +14,7 @@ export const filterSchema = z.object({
     branch: z.string().optional(),
     pr: z.number().optional(),
     view: z.enum(['pulls', 'jobs']).optional(),
+    page: z.number().int().positive().optional(),
 });
 
 export type Filter = z.infer<typeof filterSchema>;

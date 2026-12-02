@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
 import {
     boardRuns,
+    type Board,
     buckets,
     claimedLaunches,
     conclusions,
@@ -433,4 +434,11 @@ test('workflow tabs read running or starting from their jobs, and a starting job
         [3, 'queued'],
     ]);
     expect((await stub.runSource(repository.id, 2))!.starting).toEqual([2]);
+});
+
+test('the coordinator serves one page of the board at a time', async () => {
+    const { stub, job } = await installation('board-pages');
+    for (let id = 1; id <= 14; id++) await job(id, { queued: Date.now() - id * 1000 });
+    const second = (await stub.board(2)) as unknown as Board;
+    expect([second.total, second.pages, second.page, second.cards.length, second.pending]).toEqual([14, 2, 2, 2, 14]);
 });

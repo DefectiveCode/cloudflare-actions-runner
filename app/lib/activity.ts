@@ -156,6 +156,43 @@ export function idleRunners(snapshot: Snapshot, rows: readonly BoardRow[]) {
     }).length;
 }
 
+export const boardPageSize = 12;
+
+export type BoardCard = Readonly<{ key: string; rows: readonly BoardRow[]; pullRequest: PullRequest | undefined }>;
+
+export type Board = Readonly<{
+    cards: readonly BoardCard[];
+    page: number;
+    pages: number;
+    total: number;
+    running: number;
+    pending: number;
+    idle: number;
+}>;
+
+const rowOrder = (row: BoardRow) => (row.state === 'running' ? 0 : row.state === 'finished' ? 2 : 1);
+
+export function boardPage(snapshot: Snapshot, now: string, page: number): Board {
+    const runs = boardRuns(snapshot, now);
+    const rows = runs.flat();
+    const pages = Math.max(1, Math.ceil(runs.length / boardPageSize));
+    const current = Math.min(page, pages);
+    const running = rows.filter((row) => row.state === 'running').length;
+    return {
+        cards: runs.slice((current - 1) * boardPageSize, current * boardPageSize).map((run) => ({
+            key: runKey(run[0].job),
+            rows: sortBy(run, [rowOrder]),
+            pullRequest: snapshot.runs[runKey(run[0].job)].pullRequest,
+        })),
+        page: current,
+        pages,
+        total: runs.length,
+        running,
+        pending: rows.filter((row) => row.state !== 'running' && row.state !== 'finished').length,
+        idle: idleRunners(snapshot, rows),
+    };
+}
+
 export const listPrices = { since: '2026-11-13', vcpuSecond: 0.00002, memoryGibSecond: 0.0000025, diskGbSecond: 0.00000007 };
 
 export function ratePerSecond(instance: InstanceType) {

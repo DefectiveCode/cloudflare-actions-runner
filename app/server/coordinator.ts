@@ -4,7 +4,7 @@ import { parse } from 'cookie-es';
 import { throttle } from 'es-toolkit';
 import { timingSafeEqual } from 'node:crypto';
 import { instanceNames, labelInstance, retryableReasons, runnerLabel, type InstanceType, type StopReason } from '../lib/cloudflare';
-import { queuedRows } from '../lib/activity';
+import { boardPage, queuedRows } from '../lib/activity';
 import { appInstallUrl } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { changedMessage, sessionCookie, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
@@ -356,6 +356,10 @@ export class Coordinator extends DurableObject<Env> {
     protected async startingJobs() {
         const queued = queuedRows(await this.snapshot(1));
         return new Set(queued.flatMap(({ job, state }) => (state === 'starting' ? [job.id] : [])));
+    }
+
+    async board(page: number) {
+        return boardPage(await this.snapshot(1), new Date().toISOString(), page);
     }
 
     async search(query: string) {

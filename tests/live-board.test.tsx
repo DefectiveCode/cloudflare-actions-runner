@@ -2,7 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from '@tanstack/react-router';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { TooltipProvider } from '../app/components/ui/tooltip';
-import { finishedLingerMs, type Snapshot } from '../app/lib/activity';
+import { boardPage, boardPageSize, finishedLingerMs, type Snapshot } from '../app/lib/activity';
 
 const completedAt = Date.parse('2026-12-02T20:24:43Z');
 const iso = (time: number) => new Date(time).toISOString();
@@ -63,7 +63,12 @@ const render = (at: number) => {
     return renderToStaticMarkup(
         <RouterContextProvider router={router}>
             <TooltipProvider>
-                <LiveBoard snapshot={snapshot} />
+                <LiveBoard
+                    board={boardPage(snapshot, iso(completedAt), 1)}
+                    snapshotAt={snapshot.snapshotAt}
+                    limits={snapshot.limits}
+                    onPage={() => {}}
+                />
             </TooltipProvider>
         </RouterContextProvider>
     );
@@ -96,4 +101,24 @@ test('the card has one primary link covering it, each job row is its own link to
     expect(markup).toContain('href="/runs/5/1?job=1"');
     expect(markup).not.toContain('aria-haspopup="dialog"');
     expect(markup).not.toMatch(/<(a|button)\b(?:(?!<\/\1>).)*<(a|button)\b/);
+});
+
+test('the board is paged by run, each page keeps whole runs, and the counts cover every page', () => {
+    const queued = Array.from({ length: 30 }, (_, index) =>
+        job(100 + index, `queued-${index}`, { runId: 100 + Math.floor(index / 2), status: 'queued', startedAt: null, runnerId: null })
+    );
+    const many = {
+        ...snapshot,
+        jobs: queued,
+        launches: [],
+        liveRunners: [],
+        runs: Object.fromEntries(queued.map((entry) => [`owner/repository/${entry.runId}/1`, {}])),
+    } as unknown as Snapshot;
+    const first = boardPage(many, iso(completedAt), 1);
+    const second = boardPage(many, iso(completedAt), 2);
+    expect([first.total, first.pages, first.cards.length, second.cards.length]).toEqual([15, 2, boardPageSize, 3]);
+    expect([first.pending, second.pending, first.running]).toEqual([30, 30, 0]);
+    expect(new Set([...first.cards, ...second.cards].map(({ key }) => key)).size).toBe(15);
+    expect(first.cards.every(({ rows }) => rows.length === 2)).toBe(true);
+    expect(boardPage(many, iso(completedAt), 9).page).toBe(2);
 });

@@ -4,6 +4,7 @@ import { changedMessage, type RunSignal } from './session';
 export const snapshotKey = ['snapshot'];
 export const searchKey = ['search'];
 export const limitsKey = ['limits'];
+export const boardKey = ['board'];
 export const runRecordsKey = ['run-records'];
 export const runGraphKey = ['run-graph'];
 export const runWorkflowsKey = ['run-workflows'];
@@ -30,6 +31,7 @@ function refreshRun(client: QueryClient, { repoId, runId, at }: RunSignal) {
 }
 
 export const onLiveMessage = (client: QueryClient, data: string) =>
-    data === changedMessage ? refreshKeys(client, [snapshotKey, searchKey]) : refreshRun(client, JSON.parse(data));
+    data === changedMessage ? refreshKeys(client, [snapshotKey, searchKey, boardKey]) : refreshRun(client, JSON.parse(data));
 
-export const onLiveOpen = (client: QueryClient) => refreshKeys(client, [snapshotKey, searchKey, runRecordsKey, runGraphKey, runWorkflowsKey]);
+export const onLiveOpen = (client: QueryClient) =>
+    refreshKeys(client, [snapshotKey, searchKey, boardKey, runRecordsKey, runGraphKey, runWorkflowsKey]);
