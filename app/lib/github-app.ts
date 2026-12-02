@@ -31,6 +31,7 @@ export const appPermissions = [
         reason: 'Registers a one-time runner for the repository that has a waiting job.',
     },
     { permission: 'actions', access: 'read', name: 'Actions', reason: 'Sees whether each job is queued, running or finished.' },
+    { permission: 'contents', access: 'read', name: 'Contents', reason: 'Reads the workflow file to draw how a run\u2019s jobs connect.' },
     { permission: 'metadata', access: 'read', name: 'Metadata', reason: 'Lists the repositories the app is installed on. GitHub requires it.' },
 ] as const;
 

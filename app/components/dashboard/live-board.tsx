@@ -1,7 +1,9 @@
 import { useRef, useState, type ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { JobDialog } from '~/components/dashboard/job-dialog';
 import { Help } from '~/components/dashboard/job-field';
+import { StatusDot } from '~/components/dashboard/status-dot';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
@@ -65,12 +67,7 @@ function JobRow({ job, launch, state, now, lifetime, onOpen }: JobRowProps): Rea
                     {state === 'finished' ? (
                         <Icon name={succeeded ? 'check' : 'xmark'} size={12} className={succeeded ? 'text-success' : 'text-destructive'} />
                     ) : (
-                        <span aria-hidden="true" className="relative mx-px flex size-2.5 shrink-0">
-                            {(state === 'running' || state === 'starting') && (
-                                <span className={cn('absolute inset-0 rounded-full motion-safe:animate-ping', dots[state])} />
-                            )}
-                            <span className={cn('relative size-full rounded-full', dots[state])} />
-                        </span>
+                        <StatusDot className={dots[state]} ping={state === 'running' || state === 'starting'} />
                     )}
                     <span className="min-w-0 flex-1 wrap-anywhere">{job.name}</span>
                     <span className="text-muted-foreground text-right text-xs font-normal tabular-nums">
@@ -102,6 +99,20 @@ function JobRow({ job, launch, state, now, lifetime, onOpen }: JobRowProps): Rea
     );
 }
 
+function External({ href, label }: { href: string; label: string }): ReactNode {
+    return (
+        <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={label}
+            className="text-muted-foreground hover:text-foreground shrink-0 p-1"
+        >
+            <Icon name="arrow-up-right-from-square" size={11} />
+        </a>
+    );
+}
+
 type RunCardProps = Omit<JobRowProps, keyof BoardRow> & { rows: BoardRow[]; pullRequest: PullRequest | undefined };
 
 function RunCard({ rows, pullRequest, ...row }: RunCardProps): ReactNode {
@@ -113,31 +124,32 @@ function RunCard({ rows, pullRequest, ...row }: RunCardProps): ReactNode {
     return (
         <Card className="gap-2 py-3 shadow-none">
             <div className="min-w-0 space-y-1 px-4 text-sm">
-                <h3 className="font-semibold">
-                    <a
-                        href={runUrl(job)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 wrap-anywhere underline-offset-4 hover:underline"
+                <h3 className="flex items-center gap-2 font-semibold">
+                    <Link
+                        to="/runs/$repoId/$runId"
+                        params={{ repoId: job.repoId, runId: job.runId }}
+                        className="min-w-0 wrap-anywhere underline-offset-4 hover:underline"
                     >
                         {job.workflowName}
-                        <Icon name="arrow-up-right-from-square" size={11} />
-                    </a>
+                    </Link>
+                    <External href={runUrl(job)} label={`View ${job.workflowName} run on GitHub`} />
                 </h3>
                 <p className="text-muted-foreground text-xs wrap-anywhere">
                     {job.repository} · {job.branch} · <span className="font-mono">{job.headSha.slice(0, 7)}</span>
                 </p>
                 {pullRequest && (
-                    <p className="text-xs">
-                        <a
-                            href={pullRequestUrl(job.repository, pullRequest.number)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 wrap-anywhere underline underline-offset-4"
+                    <p className="flex items-center gap-2 text-xs">
+                        <Link
+                            to="/runs/$repoId/$runId"
+                            params={{ repoId: job.repoId, runId: job.runId }}
+                            className="min-w-0 wrap-anywhere underline underline-offset-4"
                         >
                             #{pullRequest.number} {pullRequest.title}
-                            <Icon name="arrow-up-right-from-square" size={11} />
-                        </a>
+                        </Link>
+                        <External
+                            href={pullRequestUrl(job.repository, pullRequest.number)}
+                            label={`View pull request #${pullRequest.number} on GitHub`}
+                        />
                     </p>
                 )}
             </div>

@@ -46,7 +46,7 @@ const periodLaunches =
 function records(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
     const rows = sql
         .exec(
-            `SELECT jobs.job_id AS id, jobs.run_id AS runId, jobs.attempt, jobs.name, repositories.full_name AS repository,
+            `SELECT jobs.job_id AS id, jobs.repo_id AS repoId, jobs.run_id AS runId, jobs.attempt, jobs.name, repositories.full_name AS repository,
                 COALESCE(${branch}, '') AS branch, jobs.html_url AS htmlUrl, jobs.status, jobs.conclusion,
                 ${iso('jobs.queued_at')} AS createdAt, ${iso('jobs.started_at')} AS startedAt, ${iso('jobs.completed_at')} AS completedAt,
                 launches.name AS runnerName, jobs.runner_id AS runnerId, COALESCE(launches.profile, substr(jobs.label, instr(jobs.label, '/runner=') + 8)) AS profile, jobs.label,

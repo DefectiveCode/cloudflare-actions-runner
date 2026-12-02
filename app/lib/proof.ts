@@ -10,6 +10,7 @@ type Step = Readonly<{
 
 export type Job = Readonly<{
     id: number;
+    repoId: number;
     runId: number;
     attempt: number;
     name: string;

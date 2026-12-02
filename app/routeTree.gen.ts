@@ -15,6 +15,7 @@ import { Route as UninstallRouteImport } from './routes/uninstall'
 import { Route as OwnerIndexRouteImport } from './routes/_owner/index'
 import { Route as OwnerDeployRouteImport } from './routes/_owner/deploy'
 import { Route as OwnerSetupRouteImport } from './routes/_owner/setup'
+import { Route as OwnerRunsRepoIdRunIdRouteImport } from './routes/_owner/runs.$repoId.$runId'
 
 const OwnerRoute = OwnerRouteImport.update({
   id: '/_owner',
@@ -45,6 +46,11 @@ const OwnerSetupRoute = OwnerSetupRouteImport.update({
   path: '/setup',
   getParentRoute: () => OwnerRoute,
 } as any)
+const OwnerRunsRepoIdRunIdRoute = OwnerRunsRepoIdRunIdRouteImport.update({
+  id: '/runs/$repoId/$runId',
+  path: '/runs/$repoId/$runId',
+  getParentRoute: () => OwnerRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof OwnerIndexRoute
@@ -52,6 +58,7 @@ export interface FileRoutesByFullPath {
   '/uninstall': typeof UninstallRoute
   '/deploy': typeof OwnerDeployRoute
   '/setup': typeof OwnerSetupRoute
+  '/runs/$repoId/$runId': typeof OwnerRunsRepoIdRunIdRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
@@ -59,6 +66,7 @@ export interface FileRoutesByTo {
   '/deploy': typeof OwnerDeployRoute
   '/setup': typeof OwnerSetupRoute
   '/': typeof OwnerIndexRoute
+  '/runs/$repoId/$runId': typeof OwnerRunsRepoIdRunIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -68,12 +76,25 @@ export interface FileRoutesById {
   '/_owner/deploy': typeof OwnerDeployRoute
   '/_owner/setup': typeof OwnerSetupRoute
   '/_owner/': typeof OwnerIndexRoute
+  '/_owner/runs/$repoId/$runId': typeof OwnerRunsRepoIdRunIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/sign-in' | '/uninstall' | '/deploy' | '/setup'
+  fullPaths:
+    | '/'
+    | '/sign-in'
+    | '/uninstall'
+    | '/deploy'
+    | '/setup'
+    | '/runs/$repoId/$runId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/sign-in' | '/uninstall' | '/deploy' | '/setup' | '/'
+  to:
+    | '/sign-in'
+    | '/uninstall'
+    | '/deploy'
+    | '/setup'
+    | '/'
+    | '/runs/$repoId/$runId'
   id:
     | '__root__'
     | '/_owner'
@@ -82,6 +103,7 @@ export interface FileRouteTypes {
     | '/_owner/deploy'
     | '/_owner/setup'
     | '/_owner/'
+    | '/_owner/runs/$repoId/$runId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -134,6 +156,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OwnerSetupRouteImport
       parentRoute: typeof OwnerRoute
     }
+    '/_owner/runs/$repoId/$runId': {
+      id: '/_owner/runs/$repoId/$runId'
+      path: '/runs/$repoId/$runId'
+      fullPath: '/runs/$repoId/$runId'
+      preLoaderRoute: typeof OwnerRunsRepoIdRunIdRouteImport
+      parentRoute: typeof OwnerRoute
+    }
   }
 }
 
@@ -141,12 +170,14 @@ interface OwnerRouteChildren {
   OwnerDeployRoute: typeof OwnerDeployRoute
   OwnerSetupRoute: typeof OwnerSetupRoute
   OwnerIndexRoute: typeof OwnerIndexRoute
+  OwnerRunsRepoIdRunIdRoute: typeof OwnerRunsRepoIdRunIdRoute
 }
 
 const OwnerRouteChildren: OwnerRouteChildren = {
   OwnerDeployRoute: OwnerDeployRoute,
   OwnerSetupRoute: OwnerSetupRoute,
   OwnerIndexRoute: OwnerIndexRoute,
+  OwnerRunsRepoIdRunIdRoute: OwnerRunsRepoIdRunIdRoute,
 }
 
 const OwnerRouteWithChildren = OwnerRoute._addFileChildren(OwnerRouteChildren)

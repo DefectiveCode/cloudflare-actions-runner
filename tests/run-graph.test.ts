@@ -1,0 +1,201 @@
+import { afterEach, beforeAll, afterAll, expect, spyOn, test } from 'bun:test';
+import type { Miniflare } from 'miniflare';
+import { buildGraph, type GraphJob, type NodeDefinition, type RunGraph } from '../app/lib/graph';
+import { connectGitHub } from '../app/server/github';
+import { readRunGraph } from '../app/server/run-graph';
+import type { TestCoordinator } from './fixture';
+import { fakeGitHub, privateKey } from './github-api';
+import { installationId, repository, workflowRun } from './payloads';
+import { bundle, coordinator, start } from './runtime';
+import final from './fixtures/job-graph-jobs.json';
+import snapshots from './fixtures/job-graph-snapshots.json';
+
+const workflow = await Bun.file(`${import.meta.dirname}/fixtures/job-graph-workflow.yml`).text();
+
+let runtime: Miniflare;
+let fetched: ReturnType<typeof spyOn> | undefined;
+
+beforeAll(async () => {
+    runtime = start(await bundle('tests/fixture.ts'), { durableObjects: { COORDINATOR: { className: 'TestCoordinator', useSQLite: true } } });
+    await runtime.ready;
+});
+afterAll(() => runtime.dispose());
+afterEach(() => fetched?.mockRestore());
+
+type ApiJob = (typeof final.jobs)[number];
+
+const midRun = (index: number) =>
+    snapshots[index].rows.map((row): ApiJob => {
+        const [id, name, status, conclusion, startedAt] = row.split('|');
+        const job = final.jobs.find((candidate) => candidate.id === Number(id))!;
+        return {
+            ...job,
+            name,
+            status,
+            conclusion: conclusion === 'null' ? null : conclusion,
+            started_at: startedAt,
+            completed_at: status === 'completed' ? job.completed_at : null,
+        } as ApiJob;
+    });
+
+type Served = { jobs?: ApiJob[]; status?: string; sha: string; content?: string; contents?: number };
+
+async function github({ jobs = final.jobs, status = 'completed', sha, content = workflow, contents = 200 }: Served) {
+    const fake = fakeGitHub();
+    const calls: string[] = [];
+    fetched = spyOn(globalThis, 'fetch').mockImplementation((async (input: string, init?: RequestInit) => {
+        const url = new URL(input);
+        calls.push(url.pathname);
+        const respond = async () => {
+            if (url.pathname.endsWith('/actions/runs/7')) {
+                return Response.json({
+                    id: 7,
+                    run_attempt: 1,
+                    run_number: 3,
+                    name: 'Probe Graph',
+                    display_title: 'Probe job graph workflows',
+                    status,
+                    conclusion: status === 'completed' ? 'success' : null,
+                    event: 'push',
+                    path: '.github/workflows/probe-graph.yml@refs/heads/probe/job-graph',
+                    head_branch: 'probe/job-graph',
+                    head_sha: sha,
+                    html_url: 'https://github.com/run',
+                });
+            }
+            if (url.pathname.endsWith('/actions/runs/7/jobs')) {
+                const page = Number(url.searchParams.get('page') ?? 1);
+                const next = page * 4 < jobs.length ? { link: `<${url.origin}${url.pathname}?page=${page + 1}>; rel="next"` } : undefined;
+                return Response.json({ total_count: jobs.length, jobs: jobs.slice((page - 1) * 4, page * 4) }, { headers: next });
+            }
+            if (url.pathname.includes('/contents/')) {
+                return contents === 200
+                    ? new Response(content, { headers: { 'content-type': 'application/vnd.github.raw+json; charset=utf-8' } })
+                    : Response.json({ message: 'Resource not accessible by integration' }, { status: contents });
+            }
+            return fake.handle(new Request(input, init));
+        };
+        return Object.defineProperty(await respond(), 'url', { value: input });
+    }) as typeof fetch);
+    const client = await connectGitHub({ appId: 7, privateKey: privateKey('pkcs8'), installationId: 99 }).octokit();
+    const read = () => readRunGraph(client, { repository: repository.full_name, runId: 7, pullRequest: undefined });
+    return { read, calls };
+}
+
+const states = ({ nodes }: RunGraph) => nodes.map(({ id, status, conclusion, jobs }) => [id, conclusion ?? status, jobs.length]);
+
+test('the probe run places every job on the node that declares it, across pages', async () => {
+    const { read, calls } = await github({ sha: 'finished' });
+    const graph = await read();
+    expect(graph.reason).toBeNull();
+    expect(graph.unplaced).toEqual([]);
+    expect(graph.nodes.map(({ id, name, kind, needs }) => [id, name, kind, needs])).toEqual([
+        ['setup', 'setup', 'job', []],
+        ['build', 'Build probe/job-graph', 'job', ['setup']],
+        ['test', 'test', 'matrix', ['setup']],
+        ['skipped', 'skipped', 'job', ['setup']],
+        ['call', 'call', 'reusable', ['setup']],
+        ['deploy', 'deploy', 'job', ['build', 'test', 'call']],
+    ]);
+    expect(states(graph)).toEqual([
+        ['setup', 'success', 1],
+        ['build', 'success', 1],
+        ['test', 'success', 4],
+        ['skipped', 'skipped', 1],
+        ['call', 'success', 2],
+        ['deploy', 'success', 1],
+    ]);
+    await read();
+    expect(calls.filter((path) => path.includes('/contents/'))).toHaveLength(1);
+});
+
+test('mid-run, jobs GitHub has not listed wait and queued jobs report no start time', async () => {
+    const { read } = await github({ sha: 'mid', jobs: midRun(4), status: 'in_progress' });
+    const graph = await read();
+    expect(states(graph)).toEqual([
+        ['setup', 'success', 1],
+        ['build', 'in_progress', 1],
+        ['test', 'in_progress', 4],
+        ['skipped', 'skipped', 1],
+        ['call', 'queued', 1],
+        ['deploy', 'waiting', 0],
+    ]);
+    expect(graph.nodes[4].startedAt).toBeNull();
+});
+
+test('a node that never got a job reads as not run once the run completes', async () => {
+    const { read } = await github({ sha: 'cancelled', jobs: midRun(0) });
+    expect(states(await read()).slice(1)).toEqual(['build', 'test', 'skipped', 'call', 'deploy'].map((id) => [id, 'not_run', 0]));
+});
+
+test('a refused workflow file degrades to a flat job list and is retried', async () => {
+    const logged = spyOn(console, 'error').mockImplementation(() => {});
+    const { read, calls } = await github({ sha: 'refused', contents: 403 });
+    const graph = await read();
+    expect(graph.nodes).toEqual([]);
+    expect(graph.unplaced.map(({ name }) => name)).toEqual(final.jobs.map(({ name }) => name));
+    expect(graph.reason).toContain('read access to Contents');
+    await read();
+    expect(calls.filter((path) => path.includes('/contents/'))).toHaveLength(2);
+    logged.mockRestore();
+});
+
+test('a workflow file that does not parse degrades to a flat job list', async () => {
+    const logged = spyOn(console, 'error').mockImplementation(() => {});
+    const { read } = await github({ sha: 'broken', content: 'jobs: [' });
+    const graph = await read();
+    expect(graph.nodes).toEqual([]);
+    expect(graph.unplaced).toHaveLength(10);
+    expect(graph.reason).toBe('The workflow file could not be drawn as a job graph.');
+    logged.mockRestore();
+});
+
+test('names that depend on matrix values still match their jobs', async () => {
+    const content = `on: push
+jobs:
+  unit:
+    name: Unit \${{ matrix.php }} on \${{ github.ref_name }}
+    strategy:
+      matrix:
+        php: [8]
+    runs-on: x
+    steps:
+      - run: ok
+`;
+    const jobs = ['Unit 8.3 on probe/job-graph', 'Unit 8.4 on probe/job-graph', 'Lint'].map((name, id) => ({ ...final.jobs[0], id, name }));
+    const { read } = await github({ sha: 'named', content, jobs });
+    const graph = await read();
+    expect(graph.nodes[0]).toMatchObject({ name: 'Unit … on probe/job-graph', kind: 'matrix', conclusion: 'success' });
+    expect(graph.nodes[0].jobs.map(({ id }) => id)).toEqual([0, 1]);
+    expect(graph.unplaced.map(({ name }) => name)).toEqual(['Lint']);
+});
+
+test('exact names win over prefixes, and each prefix belongs to its own kind of node', () => {
+    const define = (id: string, kind: NodeDefinition['kind'], name = id): NodeDefinition => ({ id, name, kind, needs: [] });
+    const definitions = [define('build', 'matrix'), define('linux', 'job', 'build (linux)'), define('call', 'reusable'), define('lint', 'job')];
+    const jobs = ['build (linux)', 'build (mac)', 'call (a) / test', 'call / test', 'lint (x)', 'lint / x'].map(
+        (name, id) => ({ id, name, status: 'completed', conclusion: id === 1 ? 'failure' : 'success' }) as GraphJob
+    );
+    const { nodes, unplaced } = buildGraph(definitions, jobs, true);
+    expect(nodes.map((node) => node.jobs.map(({ name }) => name))).toEqual([
+        ['build (mac)'],
+        ['build (linux)'],
+        ['call (a) / test', 'call / test'],
+        [],
+    ]);
+    expect(nodes[0].conclusion).toBe('failure');
+    expect(unplaced.map(({ name }) => name)).toEqual(['lint (x)', 'lint / x']);
+});
+
+test('the repository and pull request come from our own records', async () => {
+    const stub = (await coordinator(runtime, 'graph')) as unknown as TestCoordinator;
+    await stub.recordRun('run', repository, { ...workflowRun, id: 7, display_title: 'Tidy up' } as never);
+    expect(await stub.runSource(repository.id, 7)).toBeNull();
+    await stub.install([repository.full_name]);
+    expect(await stub.runSource(repository.id + 1, 7)).toBeNull();
+    expect(await stub.runSource(repository.id, 7)).toMatchObject({
+        repository: repository.full_name,
+        pullRequest: { number: workflowRun.pull_requests[0].number, title: 'Tidy up' },
+        credentials: { installationId },
+    });
+});

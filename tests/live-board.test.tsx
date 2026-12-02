@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from '@tanstack/react-router';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { TooltipProvider } from '../app/components/ui/tooltip';
 import { finishedLingerMs, type Snapshot } from '../app/lib/activity';
@@ -13,6 +14,7 @@ const { LiveBoard } = await import('../app/components/dashboard/live-board');
 
 const job = (id: number, name: string, changes: object) => ({
     id,
+    repoId: 5,
     runId: id,
     attempt: 1,
     name,
@@ -54,12 +56,16 @@ const snapshot = {
     stalled: [],
 } as unknown as Snapshot;
 
+const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
+
 const render = (at: number) => {
     now = iso(at);
     return renderToStaticMarkup(
-        <TooltipProvider>
-            <LiveBoard snapshot={snapshot} />
-        </TooltipProvider>
+        <RouterContextProvider router={router}>
+            <TooltipProvider>
+                <LiveBoard snapshot={snapshot} />
+            </TooltipProvider>
+        </RouterContextProvider>
     );
 };
 
@@ -74,4 +80,10 @@ test('running dots keep a solid success dot and add a motion-safe ping', () => {
     const markup = render(completedAt);
     expect(markup).toMatch(/class="[^"]*motion-safe:animate-ping[^"]*bg-success[^"]*"|class="[^"]*bg-success[^"]*motion-safe:animate-ping[^"]*"/);
     expect(markup).toContain('class="relative size-full rounded-full bg-success"');
+});
+
+test('a run card links to its job graph and keeps the GitHub run as an external link', () => {
+    const markup = render(completedAt);
+    expect(markup).toContain('href="/runs/5/2"');
+    expect(markup).toContain('href="https://github.com/owner/repository/actions/runs/2/attempts/1"');
 });

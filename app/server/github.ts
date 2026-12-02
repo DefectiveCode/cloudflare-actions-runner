@@ -124,6 +124,7 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
 
     return {
         connected: true,
+        octokit,
         repositories,
         async jitConfig({ owner, repo, name, labels }: JitRequest) {
             const { data } = await (
@@ -143,5 +144,5 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
         },
         uninstall: () => deletion(app.octokit.request('DELETE /app/installations/{installation_id}', { installation_id: installationId })),
         queuedJobs,
-    } satisfies GitHubClient & { repositories: () => Promise<Repository[]> };
+    } satisfies GitHubClient & { octokit: typeof octokit; repositories: () => Promise<Repository[]> };
 }
