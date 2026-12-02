@@ -184,8 +184,8 @@ export function LiveBoard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                         <p className="text-muted-foreground flex items-center gap-1 text-xs">
                             {quantity(idle, 'idle runner')} holding a slot
                             <Help field="idle runners">
-                                Runners counted against the concurrent limit with no job on this board: booting with no queued job to take, waiting
-                                for GitHub to give them one, or stopping.
+                                Runners counted against the concurrent limit with no job on this board: booting or waiting with no queued job to take,
+                                or stopping.
                             </Help>
                         </p>
                     )}

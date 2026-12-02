@@ -236,7 +236,7 @@ test('the oldest queued jobs of a label read as starting, one per unassigned liv
     await query('UPDATE launches SET label = ?', runnerLabel(1, 'standard-3'));
 
     const first = await snapshot(7);
-    expect(idleRunners(first, boardRuns(first, first.snapshotAt).flat())).toBe(1);
+    expect(idleRunners(first, boardRuns(first, first.snapshotAt).flat())).toBe(0);
     expect(queued(first)).toEqual([
         [5, 'waiting'],
         [1, 'starting'],
@@ -347,10 +347,11 @@ test('the board keeps live and just-finished jobs, grouped by run with running r
     await run(1, 'feat/board', { pr: 142 });
     await launch('booting', { launched: now });
     await launch('draining', { runner: 9, launched: now });
+    await launch('spare', { runner: 10, launched: now });
     await query("UPDATE launches SET stop_requested_at = ? WHERE name IN ('runner-1', 'draining')", now);
 
     const data = await snapshot(1);
-    expect(idleRunners(data, boardRuns(data, data.snapshotAt).flat())).toBe(2);
+    expect(idleRunners(data, boardRuns(data, data.snapshotAt).flat())).toBe(3);
     const board = (time: string) => boardRuns(data, time).map((rows) => rows.map(({ job: row, state }) => `${row.id} ${state}`).join(', '));
     const active = ['1 running, 2 waiting', '8 waiting', '3 waiting'];
     expect(board(data.snapshotAt)).toEqual([...active, '4 finished, 5 finished']);

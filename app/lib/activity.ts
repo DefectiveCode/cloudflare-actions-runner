@@ -128,7 +128,7 @@ export function idleRunners(snapshot: Snapshot, rows: readonly BoardRow[]) {
     return snapshot.liveRunners.filter(({ launchId, label, state }) => {
         if (state === 'running' || busy.has(launchId)) return false;
         const own = labelKey(repositories.get(launchId)!, label);
-        if (state !== 'starting' || !matched[own]) return true;
+        if (state === 'stopping' || !matched[own]) return true;
         matched[own]--;
         return false;
     }).length;
