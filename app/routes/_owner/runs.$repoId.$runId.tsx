@@ -2,7 +2,6 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { BranchLink, CommitLink, RepositoryLink } from '~/components/app/github-link';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { z } from 'zod';
 import { Shell } from '~/components/app/shell';
 import { Artifacts } from '~/components/dashboard/artifacts';
 import { GraphJobs } from '~/components/dashboard/graph-jobs';
@@ -16,6 +15,7 @@ import type { Snapshot } from '~/lib/activity';
 import { displayState, runState, stateLabels, type RunGraph } from '~/lib/graph';
 import { pullRequestUrl } from '~/lib/jobs';
 import { runGraphQuery, runWorkflowsQuery } from '~/lib/run-graph';
+import { runSearchSchema } from '~/lib/search';
 import { runRecordsQuery } from '~/lib/snapshot';
 
 const RunGraphCanvas = lazy(() => import('~/components/dashboard/run-graph'));
@@ -26,7 +26,7 @@ export const Route = createFileRoute('/_owner/runs/$repoId/$runId')({
         parse: ({ repoId, runId }) => ({ repoId: Number(repoId), runId: Number(runId) }),
         stringify: ({ repoId, runId }) => ({ repoId: `${repoId}`, runId: `${runId}` }),
     },
-    validateSearch: z.object({ node: z.coerce.string().optional(), job: z.coerce.number().optional() }),
+    validateSearch: runSearchSchema,
     component: Run,
     pendingComponent: () => (
         <Shell>

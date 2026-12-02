@@ -9,16 +9,20 @@ export const historyViews = [
 
 export type HistoryView = (typeof historyViews)[number][0];
 
+const optional = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
+
 export const filterSchema = z.object({
-    repo: z.string().optional(),
-    branch: z.string().optional(),
-    pr: z.number().optional(),
-    view: z.enum(['pulls', 'jobs']).optional(),
-    outcome: z.array(z.string()).optional(),
-    page: z.number().int().positive().optional(),
-    show: z.enum(['running', 'pending']).optional(),
-    group: z.enum(['job']).optional(),
+    repo: optional(z.string()),
+    branch: optional(z.string()),
+    pr: optional(z.number()),
+    view: optional(z.enum(['pulls', 'jobs'])),
+    outcome: optional(z.array(z.string())),
+    page: optional(z.number().int().positive()),
+    show: optional(z.enum(['running', 'pending'])),
+    group: optional(z.enum(['job'])),
 });
+
+export const runSearchSchema = z.object({ node: optional(z.coerce.string()), job: optional(z.coerce.number()) });
 
 export type Filter = z.infer<typeof filterSchema>;
 

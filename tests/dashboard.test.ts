@@ -109,6 +109,22 @@ test('signed-out pages and server functions are sent to sign-in', async () => {
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(200);
 });
 
+test('unknown or malformed search params fall back to defaults instead of the error page', async () => {
+    for (const path of [
+        '/?view=job',
+        '/?page=abc&show=nope&group=pr&outcome=Failed&pr=x&repo=5&branch=true&other=1',
+        '/runs/1/2?job=abc',
+        '/runs/1/2?node=%7B%22a%22%3A1%7D&job=%5B1%2C2%5D',
+        '/health?view=job',
+        '/builder?size=huge',
+        '/setup?step=9',
+    ]) {
+        const response = await fetch(new URL(path, origin), { headers: { Cookie: cookie } });
+        const body = await response.text();
+        expect([path, response.status, body.includes('Something went wrong')]).toEqual([path, 200, false]);
+    }
+});
+
 test('the owner saves any limits at or above the minimums', async () => {
     const stored = async () => (await coordinator(runtime)).settings();
     expect(await stored()).toEqual(releaseLimits);
