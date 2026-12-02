@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { getTableConfig } from 'drizzle-orm/sqlite-core';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import type { Miniflare } from 'miniflare';
-import { bundle, coordinator, password, start, storage } from './runtime';
+import * as schema from '../app/server/schema';
+import { bundle, coordinator, start, storage } from './runtime';
 
 type Sql = { exec(sql: string): Promise<Record<string, unknown>[]> };
 
@@ -23,7 +26,7 @@ function deploy(script: string, bindings: Record<string, unknown> = {}) {
 
 beforeAll(async () => {
     directory = await mkdtemp(`${tmpdir()}/migrations-`);
-    legacy = await bundle('tests/legacy/fixture.ts');
+    legacy = await bundle('tests/legacy/bootstrap.ts');
     current = await bundle('tests/fixture.ts');
 });
 
@@ -67,10 +70,12 @@ const applied = (sql: Sql) => sql.exec('SELECT name FROM __drizzle_migrations OR
 
 test('the baseline migration adopts a database from the previous bootstrap without changing its rows or schema', async () => {
     const before = deploy(legacy);
-    const previous = await coordinator(before, 'upgrade');
-    const { code } = await previous.issueSetupCode();
-    const { token } = (await previous.claim(code!, password, 'owner')) as { token: string };
+    await ((await coordinator(before, 'upgrade')) as unknown as { booted(): Promise<void> }).booted();
     const seeded = (await storage(before, 'Coordinator', 'upgrade')) as Sql;
+    const token = 'signed-in-before-the-upgrade';
+    await seeded.exec(
+        `INSERT INTO sessions (id, created_at, expires_at) VALUES (X'${createHash('sha256').update(token).digest('hex')}', 1, ${Date.now() + 60_000})`
+    );
     await seeded.exec("INSERT INTO repositories (repo_id, full_name) VALUES (7, 'acme/widgets')");
     await seeded.exec("INSERT INTO deliveries (id, received_at) VALUES ('d-1', 1)");
     await seeded.exec("INSERT INTO labels (repo_id, label, failures) VALUES (7, 'small', 2)");
@@ -98,6 +103,45 @@ test('the baseline migration adopts a database from the previous bootstrap witho
     expect(await applied(fresh)).toHaveLength(1);
     expect(await applied(upgraded)).toEqual(await applied(fresh));
     await after.dispose();
+});
+
+test('every column of a migrated database keeps the nullability and primary key the schema declares', async () => {
+    const runtime = deploy(current);
+    await (await coordinator(runtime, 'columns')).issueSetupCode();
+    const sql = (await storage(runtime, 'Coordinator', 'columns')) as Sql;
+    const nullableKeys = [
+        'app.id',
+        'github_states.hash',
+        'owner.id',
+        'repositories.repo_id',
+        'reset_versions.version',
+        'sessions.id',
+        'setup_code.hash',
+    ];
+    const declared = Object.values(schema).flatMap((table) => {
+        const { name, columns, primaryKeys } = getTableConfig(table);
+        const composite = primaryKeys.flatMap((key) => key.columns.map((column) => column.name));
+        return columns.map((column) => ({
+            column: `${name}.${column.name}`,
+            notNull: column.notNull && !nullableKeys.includes(`${name}.${column.name}`),
+            primary: column.primary || composite.includes(column.name),
+        }));
+    });
+    const tables = (await sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND ${userTables}`)) as { name: string }[];
+    const migrated = await Promise.all(
+        tables.map(async ({ name }) => {
+            const columns = (await sql.exec(`SELECT name, "notnull", pk FROM pragma_table_info('${name}')`)) as {
+                name: string;
+                notnull: number;
+                pk: number;
+            }[];
+            return columns.map((column) => ({ column: `${name}.${column.name}`, notNull: column.notnull === 1, primary: column.pk > 0 }));
+        })
+    );
+    const byColumn = (a: { column: string }, b: { column: string }) => a.column.localeCompare(b.column);
+
+    expect(migrated.flat().sort(byColumn)).toEqual(declared.sort(byColumn));
+    await runtime.dispose();
 });
 
 test('uninstall and RESET_OWNER work on a migrated database', async () => {
