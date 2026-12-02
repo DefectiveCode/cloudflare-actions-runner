@@ -25,6 +25,14 @@ const accountDashboard = 'https://dash.cloudflare.com/?to=/:account';
 
 export const workersDashboardUrl = `${accountDashboard}/workers-and-pages`;
 
+export const containersDashboardUrl = `${accountDashboard}/workers/containers`;
+
+export const durableObjectsDashboardUrl = `${accountDashboard}/workers/durable-objects`;
+
+const workerUrl = (worker: string) => `${accountDashboard}/workers/services/view/${worker}/production`;
+
+export const workerSettingsUrl = (worker: string) => `${workerUrl(worker)}/settings`;
+
 export function workerLogsUrl(worker: string): string {
-    return `${accountDashboard}/workers/services/view/${worker}/production/observability/logs`;
+    return `${workerUrl(worker)}/observability/logs`;
 }

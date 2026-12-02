@@ -13,7 +13,6 @@ import { Route as OwnerRouteImport } from './routes/_owner'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as UninstallRouteImport } from './routes/uninstall'
 import { Route as OwnerIndexRouteImport } from './routes/_owner/index'
-import { Route as OwnerDeployRouteImport } from './routes/_owner/deploy'
 import { Route as OwnerHealthRouteImport } from './routes/_owner/health'
 import { Route as OwnerSetupRouteImport } from './routes/_owner/setup'
 import { Route as OwnerPlaygroundGraphRouteImport } from './routes/_owner/playground.graph'
@@ -37,11 +36,6 @@ const UninstallRoute = UninstallRouteImport.update({
 const OwnerIndexRoute = OwnerIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => OwnerRoute,
-} as any)
-const OwnerDeployRoute = OwnerDeployRouteImport.update({
-  id: '/deploy',
-  path: '/deploy',
   getParentRoute: () => OwnerRoute,
 } as any)
 const OwnerHealthRoute = OwnerHealthRouteImport.update({
@@ -74,7 +68,6 @@ export interface FileRoutesByFullPath {
   '/': typeof OwnerIndexRoute
   '/sign-in': typeof SignInRoute
   '/uninstall': typeof UninstallRoute
-  '/deploy': typeof OwnerDeployRoute
   '/health': typeof OwnerHealthRoute
   '/setup': typeof OwnerSetupRoute
   '/playground/graph': typeof OwnerPlaygroundGraphRoute
@@ -84,7 +77,6 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/uninstall': typeof UninstallRoute
-  '/deploy': typeof OwnerDeployRoute
   '/health': typeof OwnerHealthRoute
   '/setup': typeof OwnerSetupRoute
   '/': typeof OwnerIndexRoute
@@ -97,7 +89,6 @@ export interface FileRoutesById {
   '/_owner': typeof OwnerRouteWithChildren
   '/sign-in': typeof SignInRoute
   '/uninstall': typeof UninstallRoute
-  '/_owner/deploy': typeof OwnerDeployRoute
   '/_owner/health': typeof OwnerHealthRoute
   '/_owner/setup': typeof OwnerSetupRoute
   '/_owner/': typeof OwnerIndexRoute
@@ -111,7 +102,6 @@ export interface FileRouteTypes {
     | '/'
     | '/sign-in'
     | '/uninstall'
-    | '/deploy'
     | '/health'
     | '/setup'
     | '/playground/graph'
@@ -121,7 +111,6 @@ export interface FileRouteTypes {
   to:
     | '/sign-in'
     | '/uninstall'
-    | '/deploy'
     | '/health'
     | '/setup'
     | '/'
@@ -133,7 +122,6 @@ export interface FileRouteTypes {
     | '/_owner'
     | '/sign-in'
     | '/uninstall'
-    | '/_owner/deploy'
     | '/_owner/health'
     | '/_owner/setup'
     | '/_owner/'
@@ -178,13 +166,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OwnerIndexRouteImport
       parentRoute: typeof OwnerRoute
     }
-    '/_owner/deploy': {
-      id: '/_owner/deploy'
-      path: '/deploy'
-      fullPath: '/deploy'
-      preLoaderRoute: typeof OwnerDeployRouteImport
-      parentRoute: typeof OwnerRoute
-    }
     '/_owner/health': {
       id: '/_owner/health'
       path: '/health'
@@ -224,7 +205,6 @@ declare module '@tanstack/react-router' {
 }
 
 interface OwnerRouteChildren {
-  OwnerDeployRoute: typeof OwnerDeployRoute
   OwnerHealthRoute: typeof OwnerHealthRoute
   OwnerSetupRoute: typeof OwnerSetupRoute
   OwnerIndexRoute: typeof OwnerIndexRoute
@@ -234,7 +214,6 @@ interface OwnerRouteChildren {
 }
 
 const OwnerRouteChildren: OwnerRouteChildren = {
-  OwnerDeployRoute: OwnerDeployRoute,
   OwnerHealthRoute: OwnerHealthRoute,
   OwnerSetupRoute: OwnerSetupRoute,
   OwnerIndexRoute: OwnerIndexRoute,

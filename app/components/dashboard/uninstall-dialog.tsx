@@ -42,7 +42,7 @@ export function UninstallDialog({ onUninstalled }: { onUninstalled: (result: Uni
         >
             <AlertDialogTrigger asChild>
                 <Button variant="destructive" className="min-h-11 w-full sm:w-auto">
-                    Uninstall…
+                    Uninstall
                 </Button>
             </AlertDialogTrigger>
             <AlertDialogContent

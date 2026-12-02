@@ -237,17 +237,6 @@ export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () =>
     return (
         <>
             <p className="text-sm">These cap what can run, and for how long, on your Cloudflare bill. You can change them later.</p>
-            <div className="bg-muted rounded-lg px-3 py-3">
-                <p className="flex flex-wrap items-center gap-x-1.5 text-sm font-semibold">
-                    Up to {hourly(largest)} per runner-hour
-                    <Help field="worst-case cost">{costHelp}</Help>
-                </p>
-                <p className="text-muted-foreground mt-1 text-xs">
-                    Upper bound at Cloudflare list price on {largest}, the largest machine type; smaller types cost less. The maximum lifetime limits
-                    how long one runner can accrue it.
-                    <Help field="list price">The published price before any included allowance or discount.</Help>
-                </p>
-            </div>
             <LimitsForm key={Object.values(limits).join('-')} limits={limits} onSaved={onSaved}>
                 <Button type="submit" variant="brand" className="min-h-11">
                     Save and continue

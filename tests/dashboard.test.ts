@@ -85,7 +85,7 @@ test('a requested setup code is logged and leaves earlier codes usable', async (
 });
 
 test('signed-out pages and server functions are sent to sign-in', async () => {
-    for (const path of ['/', '/setup', '/deploy']) {
+    for (const path of ['/', '/setup', '/health']) {
         const response = await fetch(new URL(path, origin), { redirect: 'manual', headers: { Cookie: `${sessionCookie}=forged` } });
         expect([path, response.status, response.headers.get('Location')]).toEqual([path, 307, '/sign-in']);
     }
