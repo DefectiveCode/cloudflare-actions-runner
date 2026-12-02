@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 
-export class Coordinator extends DurableObject {
+export class Coordinator extends DurableObject<unknown> {
     constructor(ctx: DurableObjectState, env: unknown) {
         super(ctx, env);
         ctx.storage.sql.exec(`
