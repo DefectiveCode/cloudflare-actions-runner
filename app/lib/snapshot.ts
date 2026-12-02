@@ -3,7 +3,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { getCookie, getRequestUrl } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
 import { z } from 'zod';
-import { defaultPeriod, historyPeriod, periodSchema, type Board, type Period, type Snapshot } from './activity';
+import { defaultPeriod, historyPeriod, periodSchema, type Board, type BoardQuery, type Period, type Snapshot } from './activity';
 import { requireOwner } from './auth';
 import { boardKey, limitsKey, runRecordsKey, searchKey, snapshotKey } from './live-refresh';
 import { appManifest, appSchema, registrationUrl } from './github-app';
@@ -25,17 +25,21 @@ export const search = createServerFn({ method: 'GET' })
     .validator(searchSchema)
     .handler(async ({ data }): Promise<SearchResults> => await coordinator().search(data.query));
 
-const boardSchema = z.object({ page: z.number().int().positive() });
+const boardSchema = z.object({
+    show: z.enum(['all', 'running', 'pending']),
+    group: z.enum(['pr', 'job']),
+    page: z.number().int().positive(),
+});
 
 export const getBoard = createServerFn({ method: 'GET' })
     .middleware([requireOwner])
     .validator(boardSchema)
-    .handler(async ({ data }): Promise<Board> => await coordinator().board(data.page));
+    .handler(async ({ data }): Promise<Board> => await coordinator().board(data));
 
-export const boardQuery = (page: number) =>
+export const boardQuery = (query: BoardQuery) =>
     queryOptions({
-        queryKey: [...boardKey, page],
-        queryFn: () => getBoard({ data: { page } }),
+        queryKey: [...boardKey, query],
+        queryFn: () => getBoard({ data: query }),
         refetchInterval: fallbackRefetchMs,
         placeholderData: keepPreviousData,
     });

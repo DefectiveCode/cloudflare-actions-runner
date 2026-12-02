@@ -172,23 +172,46 @@ export type Board = Readonly<{
 
 const rowOrder = (row: BoardRow) => (row.state === 'running' ? 0 : row.state === 'finished' ? 2 : 1);
 
-export function boardPage(snapshot: Snapshot, now: string, page: number): Board {
-    const runs = boardRuns(snapshot, now);
-    const rows = runs.flat();
-    const pages = Math.max(1, Math.ceil(runs.length / boardPageSize));
+export const boardShows = [
+    ['all', 'All'],
+    ['running', 'Running'],
+    ['pending', 'Pending'],
+] as const;
+
+export const boardGroups = [
+    ['pr', 'By PR'],
+    ['job', 'By job'],
+] as const;
+
+export type BoardQuery = Readonly<{ show: (typeof boardShows)[number][0]; group: (typeof boardGroups)[number][0]; page: number }>;
+
+export const defaultBoardQuery: BoardQuery = { show: 'all', group: 'pr', page: 1 };
+
+const isPending = (row: BoardRow) => row.state !== 'running' && row.state !== 'finished';
+
+export function boardPage(snapshot: Snapshot, now: string, { show, group, page }: BoardQuery): Board {
+    const rows = boardRuns(snapshot, now).flat();
+    const shown = rows.filter((row) => show === 'all' || (show === 'running' ? row.state === 'running' : isPending(row)));
+    const pullRequest = ({ job }: BoardRow) => snapshot.runs[runKey(job)].pullRequest;
+    const key = (row: BoardRow) => {
+        if (group === 'job') return `job:${row.job.id}`;
+        const pull = pullRequest(row);
+        return pull ? `${row.job.repository}#${pull.number}` : `${row.job.repository}:${row.job.branch}`;
+    };
+    const cards = sortBy(Object.values(groupBy(shown, key)), [(own) => Math.min(...own.map(rowOrder))]);
+    const pages = Math.max(1, Math.ceil(cards.length / boardPageSize));
     const current = Math.min(page, pages);
-    const running = rows.filter((row) => row.state === 'running').length;
     return {
-        cards: runs.slice((current - 1) * boardPageSize, current * boardPageSize).map((run) => ({
-            key: runKey(run[0].job),
-            rows: sortBy(run, [rowOrder]),
-            pullRequest: snapshot.runs[runKey(run[0].job)].pullRequest,
+        cards: cards.slice((current - 1) * boardPageSize, current * boardPageSize).map((own) => ({
+            key: key(own[0]),
+            rows: sortBy(own, [rowOrder]),
+            pullRequest: pullRequest(own[0]),
         })),
         page: current,
         pages,
-        total: runs.length,
-        running,
-        pending: rows.filter((row) => row.state !== 'running' && row.state !== 'finished').length,
+        total: cards.length,
+        running: rows.filter((row) => row.state === 'running').length,
+        pending: rows.filter(isPending).length,
         idle: idleRunners(snapshot, rows),
     };
 }

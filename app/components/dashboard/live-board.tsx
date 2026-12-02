@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Segmented } from '~/components/app/segmented';
 import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
 import { Link } from '@tanstack/react-router';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
@@ -12,7 +13,18 @@ import { Progress } from '~/components/ui/progress';
 import { duration, elapsedMs, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
-import { finishedLingerMs, result, type Board, type BoardRow, type PullRequest, type QueueState, type Snapshot } from '~/lib/activity';
+import {
+    boardGroups,
+    boardShows,
+    finishedLingerMs,
+    result,
+    type Board,
+    type BoardQuery,
+    type BoardRow,
+    type PullRequest,
+    type QueueState,
+    type Snapshot,
+} from '~/lib/activity';
 
 const queueCopy: Record<QueueState, { label: string; help: string | null }> = {
     starting: { label: 'Runner starting', help: null },
@@ -41,7 +53,7 @@ const presence = { layout: 'position', initial: { opacity: 0, y: 8 }, animate: {
 
 type JobRowProps = BoardRow & { now: string; lifetime: number };
 
-function JobRow({ job, launch, state, now, lifetime }: JobRowProps): ReactNode {
+function JobRow({ job, launch, state, now, lifetime, name = job.name }: JobRowProps & { name?: string }): ReactNode {
     const succeeded = result(job, launch) === 'Succeeded';
     const ran = runtime(job, now);
     const queue = state === 'running' || state === 'finished' ? null : queueCopy[state];
@@ -60,8 +72,8 @@ function JobRow({ job, launch, state, now, lifetime }: JobRowProps): ReactNode {
                         ) : (
                             <StatusDot className={dots[state]} ping={state === 'running' || state === 'starting'} />
                         )}
-                        <span className="min-w-0 flex-1 truncate" title={job.name}>
-                            {job.name}
+                        <span className="min-w-0 flex-1 truncate" title={name}>
+                            {name}
                         </span>
                         <span className="text-muted-foreground max-w-[55%] truncate text-right text-xs font-normal tabular-nums">
                             {queue && `${queue.label} · ${duration(secondsBetween(job.createdAt, now))}`}
@@ -107,14 +119,20 @@ function External({ href, label }: { href: string; label: string }): ReactNode {
     );
 }
 
-type RunCardProps = Omit<JobRowProps, keyof BoardRow> & { rows: readonly BoardRow[]; pullRequest: PullRequest | undefined };
+type RunCardProps = Omit<JobRowProps, keyof BoardRow> & {
+    rows: readonly BoardRow[];
+    pullRequest: PullRequest | undefined;
+    group: BoardQuery['group'];
+};
 
-function RunCard({ rows, pullRequest, ...row }: RunCardProps): ReactNode {
+function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode {
     const { job } = rows[0];
+    const title = group === 'job' ? job.workflowName : pullRequest?.title || job.branch;
+    const workflows = new Set(rows.map((item) => item.job.workflowName)).size;
     const hidden = rows.slice(rowLimit);
     const failed = hidden.filter((item) => ['Job failed', 'Runner problem'].includes(result(item.job, item.launch))).length;
     return (
-        <Card className="hover:border-muted-foreground/50 has-[[data-primary]:focus-visible]:ring-ring relative h-88 gap-2 overflow-hidden py-3 shadow-none transition-colors has-[[data-primary]:focus-visible]:ring-2">
+        <Card className="hover:border-muted-foreground/50 has-[[data-primary]:focus-visible]:ring-ring relative h-full gap-2 overflow-hidden py-3 shadow-none transition-colors has-[[data-primary]:focus-visible]:ring-2">
             <div className="min-w-0 space-y-1 px-4 text-sm">
                 <h3 className="flex items-center gap-2 font-semibold">
                     <Link
@@ -123,7 +141,7 @@ function RunCard({ rows, pullRequest, ...row }: RunCardProps): ReactNode {
                         data-primary
                         className="min-w-0 truncate outline-none after:absolute after:inset-0 after:rounded-xl"
                     >
-                        {job.workflowName}
+                        {title}
                     </Link>
                     <External href={runUrl(job)} label={`View ${job.workflowName} run on GitHub`} />
                 </h3>
@@ -134,7 +152,7 @@ function RunCard({ rows, pullRequest, ...row }: RunCardProps): ReactNode {
                 {pullRequest && (
                     <p className="flex items-center gap-x-2 overflow-hidden text-xs [&_a]:relative [&_a]:z-10">
                         <PullRequestLink repository={job.repository} number={pullRequest.number} />
-                        <span className="min-w-0 truncate">{pullRequest.title}</span>
+                        {group === 'job' && <span className="min-w-0 truncate">{pullRequest.title}</span>}
                     </p>
                 )}
             </div>
@@ -142,7 +160,7 @@ function RunCard({ rows, pullRequest, ...row }: RunCardProps): ReactNode {
                 <AnimatePresence initial={false}>
                     {rows.slice(0, rowLimit).map((item) => (
                         <motion.li key={item.job.id} {...presence}>
-                            <JobRow {...item} {...row} />
+                            <JobRow {...item} {...row} name={workflows > 1 ? `${item.job.workflowName} / ${item.job.name}` : undefined} />
                         </motion.li>
                     ))}
                 </AnimatePresence>
@@ -177,9 +195,18 @@ function useScroller(content: unknown) {
     return { element, edges, measure, scroll };
 }
 
-type LiveBoardProps = { board: Board; snapshotAt: string; limits: Snapshot['limits']; onPage: (page: number) => void };
+type LiveBoardProps = {
+    board: Board;
+    query: BoardQuery;
+    snapshotAt: string;
+    limits: Snapshot['limits'];
+    onQuery: (query: BoardQuery) => void;
+};
 
-export function LiveBoard({ board, snapshotAt, limits, onPage }: LiveBoardProps): ReactNode {
+const empty = { all: 'No running or pending jobs.', running: 'No running jobs.', pending: 'No pending jobs.' };
+
+export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoardProps): ReactNode {
+    const onPage = (page: number) => onQuery({ ...query, page });
     const now = useNow(snapshotAt);
     const cards = board.cards.flatMap((card) => {
         const rows = card.rows.filter(({ job, state }) => state !== 'finished' || elapsedMs(job.completedAt!, now) < finishedLingerMs);
@@ -209,6 +236,13 @@ export function LiveBoard({ board, snapshotAt, limits, onPage }: LiveBoardProps)
                     <Badge variant="outline" className="text-muted-foreground font-mono">
                         {running} running · {pending} pending · limit {limits.concurrent}
                     </Badge>
+                    <Segmented label="Show jobs" value={query.show} options={boardShows} onChange={(show) => onQuery({ ...query, show, page: 1 })} />
+                    <Segmented
+                        label="Group cards"
+                        value={query.group}
+                        options={boardGroups}
+                        onChange={(group) => onQuery({ ...query, group, page: 1 })}
+                    />
                     <div className="flex gap-1">
                         <Button variant="outline" size="icon" aria-label="Scroll board left" disabled={edges.start} onClick={() => scroll(-1)}>
                             <Icon name="chevron-left" size={12} />
@@ -220,19 +254,23 @@ export function LiveBoard({ board, snapshotAt, limits, onPage }: LiveBoardProps)
                 </div>
             </CardHeader>
             <CardContent className="px-4 sm:px-5">
-                {cards.length === 0 && <p className="text-muted-foreground py-6 text-sm">No running or pending jobs.</p>}
+                {cards.length === 0 && <p className="text-muted-foreground py-6 text-sm">{empty[query.show]}</p>}
                 <MotionConfig reducedMotion="user">
                     <ul
                         ref={element}
                         tabIndex={0}
-                        aria-label="Runs on the board"
+                        aria-label="Cards on the board"
                         onScroll={measure}
                         className="relative -m-1 flex snap-x snap-mandatory scroll-px-1 gap-3 overflow-x-auto p-1 motion-safe:scroll-smooth"
                     >
                         <AnimatePresence initial={false} mode="popLayout">
                             {cards.map(({ key, rows, pullRequest }) => (
-                                <motion.li key={key} {...presence} className="w-[min(22rem,85vw)] shrink-0 snap-start">
-                                    <RunCard rows={rows} pullRequest={pullRequest} now={now} lifetime={limits.lifetime} />
+                                <motion.li
+                                    key={key}
+                                    {...presence}
+                                    className={cn('w-[min(22rem,85vw)] shrink-0 snap-start', query.group === 'job' ? 'h-48' : 'h-88')}
+                                >
+                                    <RunCard rows={rows} pullRequest={pullRequest} group={query.group} now={now} lifetime={limits.lifetime} />
                                 </motion.li>
                             ))}
                         </AnimatePresence>
@@ -241,7 +279,7 @@ export function LiveBoard({ board, snapshotAt, limits, onPage }: LiveBoardProps)
                 {pages > 1 && (
                     <nav aria-label="Live board pages" className="mt-3 flex flex-wrap items-center justify-between gap-3">
                         <p role="status" className="text-muted-foreground text-xs tabular-nums">
-                            {quantity(total, 'run')} · page {page} of {pages}
+                            {quantity(total, 'card')} · page {page} of {pages}
                         </p>
                         <div className="flex gap-2">
                             <Button variant="outline" className="min-h-10" disabled={page <= 1} onClick={() => onPage(page - 1)}>
