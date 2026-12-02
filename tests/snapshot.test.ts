@@ -329,7 +329,7 @@ test('search finds a pull request number, branch, commit prefix and literal wild
 test('the board keeps live and just-finished jobs, grouped by run with running runs first', async () => {
     const { job, run, launch, snapshot } = await installation('board');
     const now = Date.now();
-    const yesterday = at(0) - 3_600_000;
+    const yesterday = at(0, -1);
     await job(1, { run: 1, runner: 1, queued: now - 60_000 });
     await launch('runner-1', { runner: 1, launched: now - 55_000, claimed: true });
     await job(2, { run: 1, queued: now - 59_000 });
