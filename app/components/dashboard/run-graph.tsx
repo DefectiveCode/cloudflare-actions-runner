@@ -141,6 +141,7 @@ export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs, edge
             <div className="bg-muted/40 h-[min(60dvh,32rem)] rounded-xl border">
                 <ReactFlow
                     key={structure}
+                    forceColorMode="light"
                     nodes={nodes.map((node): JobNode => ({
                         id: node.id,
                         type: 'job',

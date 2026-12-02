@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { Position } from '@xyflow/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { GraphEdge } from '../app/components/dashboard/graph-edge';
+import { TooltipProvider } from '../app/components/ui/tooltip';
 import { edgeDefaults, edgeFade, edgeRhythm, edgeVariants, runEdgeStyle, type EdgeStyle } from '../app/lib/edge-style';
 import { displayStates, nodeState, type DisplayState } from '../app/lib/graph';
 import { everyState, initialRun, mockNodes, setStates, timeline } from '../app/lib/graph-playground';
@@ -80,4 +81,15 @@ test('particles fade over the same distance on long and short edges, and never p
     expect(edgeFade(0, 240)[1][0]).toBeCloseTo(0.1, 6);
     expect(edgeFade(0, 96)[1][0]).toBeCloseTo(0.25, 6);
     expect(edgeFade(0, 30)[1][0]).toBe(0.45);
+});
+
+test('the graph canvas stays light whatever the system colour scheme is', async () => {
+    globalThis.matchMedia ??= () => ({ matches: false }) as MediaQueryList;
+    const { default: RunGraphCanvas } = await import('../app/components/dashboard/run-graph');
+    const markup = renderToStaticMarkup(
+        <TooltipProvider>
+            <RunGraphCanvas nodes={mockNodes(initialRun())} selected={undefined} onSelect={() => {}} onLogs={() => {}} />
+        </TooltipProvider>
+    );
+    expect(markup).toMatch(/class="react-flow light[ "]|class="[^"]*\breact-flow\b[^"]*\blight\b/);
 });
