@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
 import {
+    boardRuns,
     buckets,
     claimedLaunches,
     conclusions,
     cost,
+    finishedLingerMs,
     isProblem,
     periodRecords,
     queuedRows,
@@ -322,4 +324,36 @@ test('search finds a pull request number, branch, commit prefix and literal wild
     const all = await search('');
     expect(all.jobs).toHaveLength(8);
     expect(all.branches.find(({ branch }) => branch === 'chore/1000-coverage')).toMatchObject({ count: 11 });
+});
+
+test('the board keeps live and just-finished jobs, grouped by run with running runs first', async () => {
+    const { job, run, launch, snapshot } = await installation('board');
+    const now = Date.now();
+    const yesterday = at(0) - 3_600_000;
+    await job(1, { run: 1, runner: 1, queued: now - 60_000 });
+    await launch('runner-1', { runner: 1, launched: now - 55_000, claimed: true });
+    await job(2, { run: 1, queued: now - 59_000 });
+    await job(3, { run: 2, queued: now - 20_000 });
+    await job(4, { run: 3, runner: 4, queued: yesterday, completed: now - 5_000, conclusion: 'failure' });
+    await launch('runner-4', { runner: 4, launched: yesterday, claimed: true, stopped: now - 2_000, reason: 'completed' });
+    await job(5, { run: 3, queued: yesterday, completed: now - 5_000, conclusion: 'cancelled' });
+    await job(6, { run: 4, queued: yesterday, completed: now - 40_000, conclusion: 'cancelled' });
+    await job(7, { run: 5, runner: 7, queued: now - 120_000 });
+    await launch('runner-7', { runner: 7, launched: now - 110_000, claimed: true, stopped: now - 90_000, reason: 'lost' });
+    await job(8, { run: 6, queued: now - 10_000 });
+    await run(1, 'feat/board', { pr: 142 });
+
+    const data = await snapshot(1);
+    const board = (time: string) => boardRuns(data, time).map((rows) => rows.map(({ job: row, state }) => `${row.id} ${state}`).join(', '));
+    const active = ['1 running, 2 waiting', '8 waiting', '3 waiting'];
+    expect(board(data.snapshotAt)).toEqual([...active, '4 finished, 5 finished']);
+    expect(board(iso(Date.parse(data.snapshotAt) + finishedLingerMs))).toEqual(active);
+    expect(data.jobs.map(({ id }) => id)).not.toContain(6);
+    expect(data.launches.find(({ id }) => id === 'runner-4')).toMatchObject({ jobId: 4 });
+    expect(
+        result(
+            data.jobs.find(({ id }) => id === 2)!,
+            undefined
+        )
+    ).toBe('Queued');
 });

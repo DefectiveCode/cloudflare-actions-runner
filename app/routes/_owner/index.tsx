@@ -8,7 +8,7 @@ import { HealthStrip } from '~/components/dashboard/health-strip';
 import { History } from '~/components/dashboard/history';
 import { JobSearch } from '~/components/dashboard/job-search';
 import { LimitsDialog } from '~/components/dashboard/limits-dialog';
-import { LiveRunners } from '~/components/dashboard/live-runners';
+import { LiveBoard } from '~/components/dashboard/live-board';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { Summary } from '~/components/dashboard/summary';
 import { defaultPeriod, historyPeriod, periodLabel, periodRecords, periods, type Period, type Snapshot } from '~/lib/activity';
@@ -63,7 +63,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                 </time>
             </div>
             <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
-            <LiveRunners snapshot={data} />
+            <LiveBoard snapshot={data} />
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
                 <h2 className="text-2xl font-semibold tracking-tight">Activity</h2>
                 <Segmented

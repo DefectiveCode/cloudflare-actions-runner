@@ -12,6 +12,8 @@ export const duration = (seconds: number) => (seconds < 60 ? `${seconds}s` : `${
 export const quantity = (count: number, noun: string, plural = `${noun}s`) => `${count} ${count === 1 ? noun : plural}`;
 export const ago = (value: string, now: string) => `${Math.floor(secondsBetween(value, now) / 60)} min ago`;
 
+export const runUrl = ({ repository, runId, attempt }: Pick<Job, 'repository' | 'runId' | 'attempt'>) =>
+    `https://github.com/${repository}/actions/runs/${runId}/attempts/${attempt}`;
 export const pullRequestUrl = (repository: string, number: number) => `https://github.com/${repository}/pull/${number}`;
 
 export const shortRefs = (value: string) => value.replace(/(@[0-9a-f]{7})[0-9a-f]{33}\b/g, '$1');

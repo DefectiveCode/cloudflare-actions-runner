@@ -9,6 +9,7 @@ const tones: Record<Result, string> = {
     'Runner problem': 'bg-warning-surface text-warning',
     Canceled: '',
     Running: 'bg-success-surface text-success',
+    Queued: '',
 };
 
 export function JobBadge({ result }: { result: Result }): ReactNode {
