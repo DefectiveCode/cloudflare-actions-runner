@@ -5,6 +5,8 @@ export type NodeKind = 'job' | 'matrix' | 'reusable';
 
 export type NodeDefinition = Readonly<{ id: string; name: string; pattern?: string; needs: readonly string[]; kind: NodeKind }>;
 
+export type Artifact = Readonly<{ id: number; name: string; bytes: number; expired: boolean; expiresAt: string | null }>;
+
 export type GraphStep = Readonly<{
     number: number;
     name: string;
@@ -37,6 +39,9 @@ export type GraphNode = Readonly<{
     completedAt: string | null;
     jobs: readonly GraphJob[];
 }>;
+
+export const artifactPattern = /^\/artifacts\/(\d+)\/(\d+)$/;
+export const artifactPath = (repoId: number, artifactId: number) => `/artifacts/${repoId}/${artifactId}`;
 
 export type RunGraph = Readonly<{
     repository: string;

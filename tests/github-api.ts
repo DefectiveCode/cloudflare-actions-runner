@@ -22,7 +22,7 @@ export function fakeGitHub() {
     const state: { deleted: boolean; uninstalled?: boolean; failing?: string; beforeRepositories?: () => Promise<unknown> } = { deleted: false };
 
     async function handle(request: Request) {
-        const { pathname, search, searchParams } = new URL(request.url);
+        const { hostname, pathname, search, searchParams } = new URL(request.url);
         const text = await request.text();
         const call = `${request.method} ${pathname}${search}`;
         calls.push(text ? { call, body: JSON.parse(text) } : { call });
@@ -58,6 +58,16 @@ export function fakeGitHub() {
         }
         if (pathname.endsWith('/actions/runs')) {
             return Response.json({ total_count: 1, workflow_runs: [{ id: runs[searchParams.get('status')!] }] });
+        }
+        const actions = `/repos/${repository.full_name}/actions`;
+        const signed = (location: string) => new Response(null, { status: 302, headers: { location } });
+        if (hostname === 'logs.example') return new Response('2026-12-02T20:46:13.0000000Z hello from the log');
+        if (pathname === `${actions}/jobs/11/logs`) return signed('https://logs.example/signed');
+        if (pathname === `${actions}/artifacts/11/zip`) return signed('https://artifacts.example/signed');
+        if (pathname === `${actions}/artifacts/12/zip`) return Response.json({ message: 'Artifact has expired' }, { status: 410 });
+        if (pathname === `${actions}/runs/7/artifacts`) {
+            const artifact = { id: 11, name: 'build-output', size_in_bytes: 1500, expired: false, expires_at: '2027-03-02T00:00:00Z' };
+            return Response.json({ total_count: 1, artifacts: [artifact] });
         }
         const run = Number(pathname.match(/\/runs\/(\d+)\/jobs$/)?.[1]);
         if (run) {

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { z } from 'zod';
 import { Shell } from '~/components/app/shell';
+import { Artifacts } from '~/components/dashboard/artifacts';
 import { GraphJobs } from '~/components/dashboard/graph-jobs';
 import { GraphStatus, stateLabel } from '~/components/dashboard/graph-status';
 import { JobPanel } from '~/components/dashboard/job-panel';
@@ -109,6 +110,7 @@ function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | un
                     onClose={() => select({})}
                 />
             )}
+            <Artifacts repoId={repoId} runId={run.id} attempt={run.attempt} completed={run.status === 'completed'} />
             {unplaced.length > 0 && (
                 <Card className="gap-2 py-4 shadow-none">
                     <CardContent className="px-4">

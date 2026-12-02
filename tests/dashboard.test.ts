@@ -416,6 +416,27 @@ test('an app GitHub no longer knows can be created again', async () => {
     await fresh.dispose();
 }, 60_000);
 
+test('artifacts and job logs are only reached through repositories in our own records', async () => {
+    const { fresh, base, register, visit, installed, send, server } = await githubSetup();
+    const download = (repo: number, artifact: number, headers?: Record<string, string>) => visit(`/artifacts/${repo}/${artifact}`, headers);
+    expect((await download(repository.id, 11, {})).slice(0, 2)).toEqual([303, '/sign-in']);
+    expect((await download(repository.id, 11))[0]).toBe(404);
+
+    expect((await visit(installed(await register())))[0]).toBe(303);
+    expect(await send('workflow_job', { action: 'queued', installation: { id: 99 }, repository, workflow_job: workflowJob })).toBe(204);
+    expect((await download(repository.id, 11)).slice(0, 2)).toEqual([302, 'https://artifacts.example/signed']);
+    expect((await download(repository.id + 1, 11))[0]).toBe(404);
+    expect((await download(repository.id, 12))[0]).toBe(404);
+    expect((await download(repository.id, 13))[0]).toBe(404);
+
+    const listed = await server('getRunArtifacts', 'GET', { repoId: repository.id, runId: 7 });
+    expect(listed).toContain('build-output');
+    expect(await server('getJobLog', 'GET', { repoId: repository.id, jobId: 11 })).toContain('hello from the log');
+    expect(await (await call('getJobLog', 'GET', {}, { repoId: repository.id, jobId: 11 }, base)).text()).toContain('/sign-in');
+    expect(await server('getJobLog', 'GET', { repoId: repository.id + 1, jobId: 11 })).toContain('is not connected');
+    await fresh.dispose();
+}, 60_000);
+
 test('static assets are served by the Worker, behind the Access check', async () => {
     expect(JSON.parse(await Bun.file('dist/server/wrangler.json').text()).assets).toEqual({
         binding: 'ASSETS',

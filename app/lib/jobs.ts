@@ -9,6 +9,11 @@ export const started = (job: Job): job is Job & { startedAt: string; runnerId: n
 export const runtime = (job: Job, snapshotAt: string) => (started(job) ? secondsBetween(job.startedAt, job.completedAt ?? snapshotAt) : null);
 export const wait = (job: Job, snapshotAt: string) => secondsBetween(job.createdAt, (started(job) ? job.startedAt : job.completedAt) ?? snapshotAt);
 export const duration = (seconds: number) => (seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`);
+const sizeUnits = ['byte', 'kilobyte', 'megabyte', 'gigabyte'];
+export const fileSize = (bytes: number) => {
+    const power = Math.min(sizeUnits.length - 1, Math.floor(Math.log10(Math.max(bytes, 1)) / 3));
+    return new Intl.NumberFormat('en', { style: 'unit', unit: sizeUnits[power], maximumFractionDigits: 1 }).format(bytes / 1000 ** power);
+};
 export const quantity = (count: number, noun: string, plural = `${noun}s`) => `${count} ${count === 1 ? noun : plural}`;
 export const ago = (value: string, now: string) => `${Math.floor(secondsBetween(value, now) / 60)} min ago`;
 

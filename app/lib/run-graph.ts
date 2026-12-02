@@ -1,13 +1,13 @@
-import { queryOptions } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import { requireOwner } from './auth';
-import type { RunGraph } from './graph';
+import type { Artifact, RunGraph } from './graph';
 import { fallbackRefetchMs } from './session';
 import { installation } from '../server/coordinator';
 import type { Env } from '../server/env';
-import { readJobLog } from '../server/actions';
+import { listArtifacts, readJobLog } from '../server/actions';
 import { connectGitHub } from '../server/github';
 import { readRunGraph } from '../server/run-graph';
 
@@ -45,6 +45,23 @@ export const jobLogQuery = (repoId: number, jobId: number) =>
         staleTime: Number.POSITIVE_INFINITY,
         retry: 3,
         retryDelay: 2_000,
+    });
+
+export const getRunArtifacts = createServerFn({ method: 'GET' })
+    .middleware([requireOwner])
+    .validator(runSchema)
+    .handler(async ({ data }): Promise<Artifact[]> => {
+        const source = await installation(env as unknown as Env).repositorySource(data.repoId);
+        if (!source) throw new Error('This run’s repository is not connected to the GitHub App.');
+        return listArtifacts(await connectGitHub(source.credentials).octokit(), source.repository, data.runId);
+    });
+
+export const runArtifactsQuery = (repoId: number, runId: number, attempt: number, completed: boolean) =>
+    queryOptions({
+        queryKey: ['run-artifacts', repoId, runId, attempt, completed],
+        queryFn: () => getRunArtifacts({ data: { repoId, runId } }),
+        refetchOnMount: 'always',
+        placeholderData: keepPreviousData,
     });
 
 export const runGraphKey = ['run-graph'];
