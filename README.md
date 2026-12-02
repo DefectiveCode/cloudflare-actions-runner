@@ -7,13 +7,13 @@
 
 # Cloudflare Actions Runner
 
-Cloudflare Actions Runner runs a one-job proof on a Linux x64 Cloudflare Container using GitHub’s official runner image.
+Cloudflare Actions Runner runs GitHub Actions jobs on Linux x64 Cloudflare Containers using GitHub’s official runner image.
 
-Read the [project guide](docs/en.md) to run the proof and verify shutdown.
+Read the [project guide](docs/en.md) to connect GitHub and run a job.
 
 ## Development
 
-Use Bun 1.4.5 to install dependencies and check the fixture locally:
+Use Bun 1.4.5 to install dependencies and run the checks locally:
 
 ```sh
 bun install --frozen-lockfile
@@ -27,11 +27,11 @@ Run `bun --bun run format` to apply formatting.
 
 ## Worker and dashboard
 
-One TanStack Start Worker in `app/` serves the dashboard and the runner proof. `app/server.ts` handles the GitHub webhook and `/status` before Start. Signed `workflow_run` deliveries and `workflow_job` deliveries labelled `cloudflare=<run_id>/runner=2cpu-linux-x64` are stored once per delivery ID (IDs are kept for at least seven days); The dashboard requires an owner sign-in, shows the recorded jobs, runners, history and search, and updates open tabs over a WebSocket; runner limits are saved in the installation.
+One TanStack Start Worker in `app/` serves the dashboard and the runners. `app/server.ts` handles the GitHub webhook and the GitHub App redirects before Start. Signed `workflow_run` deliveries and `workflow_job` deliveries labelled `cloudflare=<run_id>/runner=2cpu-linux-x64` are stored once per delivery ID (IDs are kept for at least seven days); The dashboard requires an owner sign-in, shows the recorded jobs, runners, history and search, and updates open tabs over a WebSocket; runner limits are saved in the installation.
 
 The coordinator keeps jobs, runs and launches indefinitely. They share one SQLite-backed Durable Object, which is [limited to 10 GB](https://developers.cloudflare.com/durable-objects/platform/limits/); once full, writes fail and nothing prunes old rows.
 
-Queued jobs are admitted up to the concurrent limit, one `RunnerContainer` per launch. Launching needs a GitHub App, which cannot be connected yet, so nothing is launched until it is. Once connected, one coordinator alarm stops runners that are unclaimed or past their lifetime, backs off a label whose launches fail, pauses it to one probe launch once the retry limit is passed and runs a five-minute backfill. The concurrent maximum of 8 is the `RunnerContainer` `max_instances` in `wrangler.jsonc`.
+Queued jobs are admitted up to the concurrent limit, one `RunnerContainer` per launch. Nothing is launched until the GitHub App is created and installed. Once connected, one coordinator alarm stops runners that are unclaimed or past their lifetime, backs off a label whose launches fail, pauses it to one probe launch once the retry limit is passed and runs a five-minute backfill. The concurrent maximum of 8 is the `RunnerContainer` `max_instances` in `wrangler.jsonc`.
 
 ```sh
 bun run dev

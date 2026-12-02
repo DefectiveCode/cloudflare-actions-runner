@@ -1,12 +1,15 @@
 import { queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
+import { getCookie, getRequestUrl } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
 import { defaultPeriod, periodSchema, type Period, type Snapshot } from './activity';
 import { requireOwner } from './auth';
+import { appManifest, appSchema, registrationUrl } from './github-app';
 import { limitsSchema } from './limits';
 import { searchSchema, type SearchResults } from './search';
+import { sessionCookie } from './session';
 import { installation } from '../server/coordinator';
-import type { Env } from '../server/runner';
+import type { Env } from '../server/env';
 
 const coordinator = () => installation(env as unknown as Env);
 
@@ -24,6 +27,25 @@ export const saveLimits = createServerFn({ method: 'POST' })
     .middleware([requireOwner])
     .validator(limitsSchema)
     .handler(({ data }) => coordinator().saveSettings(data));
+
+export const startManifest = createServerFn({ method: 'POST' })
+    .middleware([requireOwner])
+    .validator(appSchema)
+    .handler(async ({ data }) => {
+        const state = await coordinator().createState(getCookie(sessionCookie)!, 'register');
+        return {
+            action: registrationUrl(data.organization, state),
+            manifest: JSON.stringify(appManifest(getRequestUrl().origin, data.name)),
+        };
+    });
+
+export const startInstallation = createServerFn({ method: 'POST' })
+    .middleware([requireOwner])
+    .handler(async (): Promise<string> => await coordinator().installationUrl(getCookie(sessionCookie)!));
+
+export const checkAppDeleted = createServerFn({ method: 'GET' })
+    .middleware([requireOwner])
+    .handler(async (): Promise<boolean> => await coordinator().appDeleted());
 
 export const snapshotKey = ['snapshot'];
 export const searchKey = ['search'];

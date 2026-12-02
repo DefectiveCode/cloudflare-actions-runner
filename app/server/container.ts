@@ -1,10 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
 import { installation } from './coordinator';
-import type { Env } from './runner';
+import type { Env } from './env';
 
 type Launch = { lifetimeMs: number };
 
-export abstract class RunnerObject extends DurableObject<Env> {
+export class RunnerContainer extends DurableObject<Env> {
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
         const container = ctx.container;
@@ -14,50 +14,22 @@ export abstract class RunnerObject extends DurableObject<Env> {
         ctx.waitUntil(this.observeExit(container));
     }
 
-    protected abstract exited(container: Container, outcome: 'exit-observed' | 'monitor-error'): Promise<void>;
-
-    protected async startOnce<T extends Launch>(jitConfig: string, launch: T, deadline?: number) {
+    async start(jitConfig: string, lifetimeMs: number, stopBy?: number) {
         const storage = this.ctx.storage;
         const claimed = await storage.transaction(async (txn) => {
             if (await txn.get('launch')) return false;
-            await txn.put('launch', launch);
-            if (deadline) await txn.setAlarm(deadline);
+            await txn.put('launch', { lifetimeMs } satisfies Launch);
+            if (stopBy) await txn.setAlarm(stopBy);
             return true;
         });
         if (!claimed) return;
         await storage.sync();
-        if (storage.kv.get('stopped') || (deadline && Date.now() >= deadline)) return;
+        if (storage.kv.get('stopped') || (stopBy && Date.now() >= stopBy)) return;
 
         const container = this.ctx.container!;
-        await this.boot(container, jitConfig);
-        this.ctx.waitUntil(this.observeExit(container));
-        await container.setInactivityTimeout(launch.lifetimeMs);
-    }
-
-    protected async boot(container: Container, jitConfig: string) {
         container.start({ env: { ACTIONS_RUNNER_INPUT_JITCONFIG: jitConfig }, enableInternet: true });
-    }
-
-    protected async observeExit(container: Container) {
-        const outcome = await container.monitor().then(
-            () => 'exit-observed' as const,
-            () => 'monitor-error' as const
-        );
-        await this.exited(container, outcome);
-    }
-
-    protected async persistAndDestroy(key: string, value: unknown) {
-        const storage = this.ctx.storage;
-        storage.kv.put(key, value);
-        await storage.sync();
-        const container = this.ctx.container!;
-        if (container.running) await container.destroy();
-    }
-}
-
-export class RunnerContainer extends RunnerObject {
-    async start(jitConfig: string, lifetimeMs: number, stopBy?: number) {
-        await this.startOnce(jitConfig, { lifetimeMs }, stopBy);
+        this.ctx.waitUntil(this.observeExit(container));
+        await container.setInactivityTimeout(lifetimeMs);
     }
 
     async alarm() {
@@ -69,10 +41,15 @@ export class RunnerContainer extends RunnerObject {
     }
 
     async stop() {
-        await this.persistAndDestroy('stopped', true);
+        const storage = this.ctx.storage;
+        storage.kv.put('stopped', true);
+        await storage.sync();
+        const container = this.ctx.container!;
+        if (container.running) await container.destroy();
     }
 
-    protected async exited(container: Container) {
-        if (!container.running) await installation(this.env).exited(this.ctx.id.name!);
+    protected async observeExit(container: Container) {
+        const exit = () => (container.running ? undefined : installation(this.env).exited(this.ctx.id.name!));
+        await container.monitor().then(exit, exit);
     }
 }

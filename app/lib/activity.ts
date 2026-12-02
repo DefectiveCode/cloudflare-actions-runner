@@ -44,7 +44,12 @@ export type RunnerState = 'starting' | 'waiting' | 'running' | 'stopping';
 
 export type Health = Readonly<{ status: 'needs_setup' | 'connected' | 'verified'; lastEventAt: string | null }>;
 
-export type Installation = Readonly<{ organization: string; repositories: readonly string[]; runnerVersion: string }>;
+export type Installation = Readonly<{
+    organization: string;
+    appSlug: string | null;
+    repositories: readonly string[];
+    runnerVersion: string;
+}>;
 
 export type PullRequest = Readonly<{ number: number; title: string }>;
 

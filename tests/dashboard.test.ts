@@ -4,8 +4,9 @@ import { createHash } from 'node:crypto';
 import { toJSON } from 'seroval';
 import { limitFields, releaseLimits } from '../app/lib/limits';
 import { changedMessage, livePath, sessionCookie, sessionEnded, signedOutMessage } from '../app/lib/session';
-import { repository, workflowJob } from './payloads';
-import { bundle, claim, coordinator, password, start, storage } from './runtime';
+import { fakeGitHub, replacementSecret, storedSecret } from './github-api';
+import { repository, webhookSecret, workflowJob } from './payloads';
+import { bundle, claim, coordinator, deliver, password, start, storage } from './runtime';
 
 const functions: Record<string, string> = {};
 let script: string;
@@ -19,7 +20,6 @@ function deploy(options: Record<string, unknown> = {}) {
         bindings: { CF_VERSION_METADATA: { id: 'first' } },
         durableObjects: {
             COORDINATOR: { className: 'Coordinator', useSQLite: true },
-            RUNNER_PROOF: { className: 'RunnerProof', useSQLite: true },
         },
     });
 }
@@ -232,3 +232,160 @@ test.concurrent(
     },
     60_000
 );
+
+async function githubSetup() {
+    const github = fakeGitHub();
+    const fresh = deploy({ outboundService: (request: Request) => github.handle(request) });
+    const base = await fresh.ready;
+    const { token } = await claim(fresh);
+    const owner = await coordinator(fresh);
+    const sql = await storage(fresh);
+    const signedIn = { Cookie: `${sessionCookie}=${token}` };
+    const app = { organization: 'DefectiveCode', name: 'runner-defectivecode' };
+    const server = async (name: string, method: 'GET' | 'POST' = 'POST', data?: unknown) => (await call(name, method, signedIn, data, base)).text();
+    const stateIn = (text: string) => text.match(/state=([0-9a-f]{64})/)![1];
+    const registerState = async () => {
+        const text = await server('startManifest', 'POST', app);
+        expect(text).toContain('https://github.com/organizations/DefectiveCode/settings/apps/new?state=');
+        expect(text).toContain(`${base.origin}/github/created`);
+        return stateIn(text);
+    };
+    const installState = async () => {
+        const text = await server('startInstallation');
+        expect(text).toContain('/installations/new?state=');
+        return stateIn(text);
+    };
+    const visit = async (path: string, headers: Record<string, string> = signedIn) => {
+        const response = await fetch(new URL(path, base), { redirect: 'manual', headers });
+        return [response.status, response.headers.get('Location'), await response.text()] as const;
+    };
+    const created = (state: string, code = 'good-code') => `/github/created?code=${code}&state=${state}`;
+    const installed = (state: string, id = 99) => `/github/installed?installation_id=${id}&setup_action=install&state=${state}`;
+    const snapshot = () => server('getSnapshot', 'GET', { days: 7 });
+    const send = async (event: string, payload: object, secret = storedSecret) =>
+        (await deliver(base, event, crypto.randomUUID(), payload, { secret })).status;
+    const ping = (secret: string) => send('ping', {}, secret);
+    const installationId = async () => (await sql.exec('SELECT installation_id FROM app'))[0]?.installation_id;
+    const register = async () => {
+        const [status, location] = await visit(created(await registerState()));
+        expect([status, location?.split('?')[0]]).toEqual([303, 'https://github.com/apps/runner-test/installations/new']);
+        return stateIn(location!);
+    };
+    return {
+        github,
+        fresh,
+        base,
+        owner,
+        sql,
+        signedIn,
+        app,
+        server,
+        registerState,
+        installState,
+        visit,
+        created,
+        installed,
+        snapshot,
+        send,
+        ping,
+        installationId,
+        register,
+    };
+}
+
+test('the app is registered once with a single-use state, and only its stored secret verifies webhooks', async () => {
+    const { github, fresh, base, owner, sql, app, registerState, visit, created, snapshot, ping, signedIn } = await githubSetup();
+    expect(await ping(webhookSecret)).toBe(401);
+    expect(await (await call('startManifest', 'POST', {}, app, base)).text()).toContain('/sign-in');
+    expect(await (await call('startManifest', 'POST', signedIn, { ...app, organization: 'a/../b' }, base)).text()).toContain('invalid_format');
+
+    const state = await registerState();
+    const second = await registerState();
+    expect((await visit(created(state), {})).slice(0, 2)).toEqual([303, '/sign-in']);
+    const { token: other } = (await owner.signIn(password, 'owner')) as { token: string };
+    expect((await visit(created(state), { Cookie: `${sessionCookie}=${other}` }))[0]).toBe(403);
+    expect((await visit(created('forged')))[0]).toBe(403);
+    const expired = await registerState();
+    await sql.exec('UPDATE github_states SET expires_at = 1 WHERE hash = ?', createHash('sha256').update(expired).digest());
+    expect((await visit(created(expired)))[0]).toBe(403);
+    expect(github.calls).toEqual([]);
+
+    expect((await visit(created(state)))[0]).toBe(303);
+    expect((await visit(created(state)))[0]).toBe(403);
+    expect(await ping(storedSecret)).toBe(204);
+    expect(await ping(webhookSecret)).toBe(401);
+
+    const [status, , message] = await visit(created(second, 'second-code'));
+    expect([status, message]).toEqual([409, expect.stringContaining('"runner-second"; delete it on GitHub')]);
+    expect(await sql.exec('SELECT slug FROM app')).toEqual([{ slug: 'runner-test' }]);
+    expect(await ping(replacementSecret)).toBe(401);
+    expect(await snapshot()).toContain('registered');
+    await fresh.dispose();
+}, 60_000);
+
+test('an installation is bound by its own state, and webhooks only act on the stored installation', async () => {
+    const { github, fresh, sql, registerState, installState, visit, installed, snapshot, send, installationId, register } = await githubSetup();
+    const unused = await registerState();
+    const state = await register();
+    const installation = (event: string, action: string, id = 99) => send(event, { action, installation: { id } });
+    const queued = (id: number, from: number) =>
+        send('workflow_job', { action: 'queued', installation: { id: from }, repository, workflow_job: { ...workflowJob, id } });
+
+    expect(await installation('installation', 'created')).toBe(204);
+    expect(await installation('installation_repositories', 'added')).toBe(204);
+    expect(await queued(1, 99)).toBe(204);
+    for (const refused of [installed(''), installed(unused), `/github/installed?installation_id=99`]) expect((await visit(refused))[0]).toBe(403);
+    expect((await visit(installed(await installState(), 1)))[0]).toBe(500);
+    expect(await installationId()).toBeNull();
+
+    expect((await visit(installed(state))).slice(0, 2)).toEqual([303, '/setup']);
+    expect(await installationId()).toBe(99);
+    expect((await visit(installed(state, 100)))[0]).toBe(403);
+    expect((await visit('/github/installed?installation_id=99&setup_action=update')).slice(0, 2)).toEqual([303, '/setup']);
+    const connected = await snapshot();
+    expect(connected).toContain(repository.full_name);
+    for (const secret of [storedSecret, 'PRIVATE KEY', 'installation-token']) expect(connected).not.toContain(secret);
+
+    github.installed.push({ id: 5, full_name: 'DefectiveCode/second' });
+    expect(await installation('installation_repositories', 'added', 100)).toBe(204);
+    expect(await snapshot()).not.toContain('DefectiveCode/second');
+    expect(await installation('installation_repositories', 'added')).toBe(204);
+    expect(await snapshot()).toContain('DefectiveCode/second');
+
+    expect(await queued(2, 100)).toBe(204);
+    expect(await queued(3, 99)).toBe(204);
+    expect(await sql.exec('SELECT job_id FROM jobs ORDER BY job_id')).toEqual([{ job_id: 3 }]);
+
+    expect(await installation('installation', 'deleted', 100)).toBe(204);
+    expect(await installationId()).toBe(99);
+    expect(await installation('installation', 'deleted')).toBe(204);
+    expect(await installationId()).toBeNull();
+    expect(await snapshot()).not.toContain('DefectiveCode/second');
+    expect(await installation('installation', 'created')).toBe(204);
+    expect(await installationId()).toBeNull();
+
+    const replaced = await installState();
+    github.state.beforeRepositories = () => sql.exec('UPDATE app SET app_id = 1000');
+    expect((await visit(installed(replaced)))[0]).toBe(403);
+    expect(await installationId()).toBeNull();
+    await fresh.dispose();
+}, 60_000);
+
+test('an app GitHub no longer knows can be created again', async () => {
+    const { github, fresh, sql, registerState, visit, created, ping, register, installationId } = await githubSetup();
+    expect(await (await coordinator(fresh)).appDeleted()).toBe(false);
+    expect(github.calls).toEqual([]);
+    await register();
+    const stored = await coordinator(fresh);
+    expect(await stored.appDeleted()).toBe(false);
+
+    github.state.deleted = true;
+    expect(await stored.appDeleted()).toBe(true);
+    const [status, location] = await visit(created(await registerState(), 'second-code'));
+    expect([status, location?.split('?')[0]]).toEqual([303, 'https://github.com/apps/runner-second/installations/new']);
+    expect(await sql.exec('SELECT app_id, slug FROM app')).toEqual([{ app_id: 8, slug: 'runner-second' }]);
+    expect(await installationId()).toBeNull();
+    expect(await ping(replacementSecret)).toBe(204);
+    expect(await ping(storedSecret)).toBe(401);
+    await fresh.dispose();
+}, 60_000);

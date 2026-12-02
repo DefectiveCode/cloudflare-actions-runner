@@ -5,7 +5,7 @@ import { env } from 'cloudflare:workers';
 import { claimSchema, signInSchema } from './claim';
 import { sessionCookie } from './session';
 import { installation, sessionSeconds, type SignedIn } from '../server/coordinator';
-import type { Env } from '../server/runner';
+import type { Env } from '../server/env';
 
 const cookieOptions = { path: '/', secure: true, httpOnly: true, sameSite: 'lax' } as const;
 

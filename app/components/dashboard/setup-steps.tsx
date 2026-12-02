@@ -1,13 +1,20 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { useServerFn } from '@tanstack/react-start';
 import { CopyButton } from '~/components/app/copy-button';
 import { Help } from '~/components/dashboard/job-field';
 import { LimitsForm } from '~/components/dashboard/limits-form';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
+import { Input } from '~/components/ui/input';
+import { Label } from '~/components/ui/label';
 import { costHelp, money, rate } from '~/lib/activity';
 import { runnerLabel } from '~/lib/cloudflare';
+import { validatedForm } from '~/lib/form';
+import { appEvents, appInstallUrl, appName, appNameLimit, appPermissions, appSchema } from '~/lib/github-app';
 import { quantity } from '~/lib/jobs';
+import { startInstallation, startManifest } from '~/lib/snapshot';
 import { cn } from '~/lib/utils';
 import type { Installation } from '~/lib/activity';
 import type { Limits } from '~/lib/limits';
@@ -15,11 +22,10 @@ import type { Onboarding } from '~/lib/onboarding';
 
 const line = `runs-on: ${runnerLabel('${{ github.run_id }}')}`;
 
-const permissions = [
-    ['Administration', 'Write', 'Registers a one-time runner for the repository that has a waiting job.'],
-    ['Actions', 'Read', 'Sees whether each job is queued, running or finished.'],
-    ['Workflow job events', 'Subscribed', 'GitHub notifies this installation when a job is queued, starts or completes.'],
-] as const;
+const grants = [
+    ...appPermissions.map(({ name, access, reason }) => ({ name, access, reason })),
+    ...appEvents.map(({ name, reason }) => ({ name, access: 'subscribed', reason })),
+];
 
 const stages = [
     ['queued', 'Waiting for job'],
@@ -47,9 +53,82 @@ export function External({ href, children }: { href: string; children: ReactNode
     );
 }
 
-const unavailable = 'Connecting GitHub is not available in this version yet.';
+function postManifest({ action, manifest }: { action: string; manifest: string }): void {
+    const form = Object.assign(document.createElement('form'), { method: 'post', action });
+    form.appendChild(Object.assign(document.createElement('input'), { type: 'hidden', name: 'manifest', value: manifest }));
+    document.body.appendChild(form);
+    form.submit();
+}
 
-export function GitHubStep({ done, onContinue }: { done: boolean; onContinue: () => void }): ReactNode {
+function CreateAppForm({ organization, label }: { organization: string; label: string }): ReactNode {
+    const [name, setName] = useState('');
+    const start = useServerFn(startManifest);
+    const mutation = useMutation({
+        mutationFn: (data: { organization: string; name: string }) => start({ data }),
+        onSuccess: postManifest,
+    });
+    useEffect(() => setName(appName(location.host)), []);
+
+    function create(event: FormEvent<HTMLFormElement>): void {
+        event.preventDefault();
+        const app = validatedForm(appSchema, event.currentTarget);
+        if (app) mutation.mutate(app);
+    }
+
+    return (
+        <form onSubmit={create} onInput={(event) => (event.target as HTMLInputElement).setCustomValidity('')} className="space-y-4">
+            <div className="space-y-1.5">
+                <Label htmlFor="app-organization">GitHub organization</Label>
+                <Input
+                    id="app-organization"
+                    name="organization"
+                    defaultValue={organization}
+                    required
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    className="h-11 font-mono"
+                />
+            </div>
+            <div className="space-y-1.5">
+                <Label htmlFor="app-name">App name</Label>
+                <Input
+                    id="app-name"
+                    name="name"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    required
+                    maxLength={appNameLimit}
+                    aria-describedby="app-name-hint"
+                    className="h-11 font-mono"
+                />
+                <p id="app-name-hint" className="text-muted-foreground text-xs">
+                    Must be unique across GitHub.
+                </p>
+            </div>
+            {mutation.error && (
+                <p role="alert" className="text-destructive text-sm">
+                    {mutation.error.message}
+                </p>
+            )}
+            <Button type="submit" variant="brand" disabled={mutation.isPending} className="min-h-11">
+                <Icon name="github" size={16} />
+                {label}
+            </Button>
+        </form>
+    );
+}
+
+export function GitHubStep({
+    organization,
+    done,
+    deleted,
+    onContinue,
+}: {
+    organization: string;
+    done: boolean;
+    deleted: boolean;
+    onContinue: () => void;
+}): ReactNode {
     return (
         <>
             <p className="text-sm">
@@ -59,11 +138,11 @@ export function GitHubStep({ done, onContinue }: { done: boolean; onContinue: ()
                 </Help>
             </p>
             <dl className="divide-y rounded-lg border">
-                {permissions.map(([name, access, reason]) => (
+                {grants.map(({ name, access, reason }) => (
                     <div key={name} className="space-y-1 px-3 py-3">
                         <dt className="flex flex-wrap items-center gap-x-2 text-sm font-semibold">
                             {name}
-                            <span className="text-muted-foreground text-xs font-normal">{access}</span>
+                            <span className="text-muted-foreground text-xs font-normal capitalize">{access}</span>
                             {name === 'Administration' && (
                                 <Help field="one-time runners">A runner that accepts a single job and is then removed from the repository.</Help>
                             )}
@@ -81,15 +160,34 @@ export function GitHubStep({ done, onContinue }: { done: boolean; onContinue: ()
                     </Button>
                 </>
             ) : (
-                <div className="space-y-2">
-                    <Button variant="brand" className="min-h-11" disabled>
-                        <Icon name="github" size={16} />
-                        Create GitHub App
-                    </Button>
-                    <p className="text-muted-foreground text-xs">{unavailable}</p>
-                </div>
+                <>
+                    {deleted && (
+                        <p role="alert" className="text-destructive text-sm">
+                            GitHub App was deleted. Create it again to keep running jobs.
+                        </p>
+                    )}
+                    <CreateAppForm organization={organization} label={deleted ? 'Create again' : 'Create GitHub App'} />
+                </>
             )}
         </>
+    );
+}
+
+function InstallButton(): ReactNode {
+    const start = useServerFn(startInstallation);
+    const mutation = useMutation({ mutationFn: () => start(), onSuccess: (url) => location.assign(url) });
+    return (
+        <div className="space-y-2">
+            {mutation.error && (
+                <p role="alert" className="text-destructive text-sm">
+                    {mutation.error.message}
+                </p>
+            )}
+            <Button variant="brand" className="min-h-11" disabled={mutation.isPending} onClick={() => mutation.mutate()}>
+                <Icon name="github" size={16} />
+                Install on GitHub
+            </Button>
+        </div>
     );
 }
 
@@ -116,22 +214,14 @@ export function RepositoriesStep({
                         ))}
                     </ul>
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <External href={`https://github.com/organizations/${installation.organization}/settings/installations`}>
-                            Change on GitHub
-                        </External>
+                        <External href={appInstallUrl(installation.appSlug!)}>Change on GitHub</External>
                         <Button className="min-h-11" onClick={onContinue}>
                             Continue
                         </Button>
                     </div>
                 </>
             ) : (
-                <div className="space-y-2">
-                    <Button variant="brand" className="min-h-11" disabled>
-                        <Icon name="github" size={16} />
-                        Install on GitHub
-                    </Button>
-                    <p className="text-muted-foreground text-xs">{unavailable}</p>
-                </div>
+                <InstallButton />
             )}
             <p className="text-muted-foreground border-t pt-4 text-xs">
                 Fork pull requests and contributor approval stay in GitHub, under each repository's Settings → Actions → General.
@@ -163,7 +253,7 @@ export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () =>
     );
 }
 
-export function TestStep({ firstJob }: { firstJob: Onboarding['firstJob'] }): ReactNode {
+export function TestStep({ firstJob, repositories }: { firstJob: Onboarding['firstJob']; repositories: readonly string[] }): ReactNode {
     const reached = stages.findIndex(([stage]) => stage === firstJob);
     const details = {
         none: 'No test job yet.',
@@ -183,6 +273,13 @@ export function TestStep({ firstJob }: { firstJob: Onboarding['firstJob'] }): Re
                 </pre>
                 <CopyButton value={line} variant="ghost" className="text-white hover:bg-white/15 hover:text-white" />
             </div>
+            <ul aria-label="Actions pages" className="flex flex-wrap gap-x-5">
+                {repositories.map((repository) => (
+                    <li key={repository}>
+                        <External href={`https://github.com/${repository}/actions`}>Open Actions for {repository}</External>
+                    </li>
+                ))}
+            </ul>
             <div role="status" className="space-y-3 rounded-lg border p-3">
                 <ol className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
                     {stages.map(([stage, label], index) => (

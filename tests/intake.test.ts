@@ -1,18 +1,19 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
 import type { TestCoordinator } from './fixture';
-import { repository, workflowJob, workflowRun } from './payloads';
-import { bundle, deliver as signedDelivery, start, storage, webhookSecret } from './runtime';
+import { installationId, repository, webhookSecret, workflowJob, workflowRun } from './payloads';
+import { bundle, deliver as signedDelivery, start, storage } from './runtime';
 
 let runtime: Miniflare;
 let origin: URL;
 
 beforeAll(async () => {
     runtime = start(await bundle('tests/fixture.ts'), {
-        bindings: { WEBHOOK_SECRET: webhookSecret },
         durableObjects: { COORDINATOR: { className: 'TestCoordinator', useSQLite: true } },
     });
     origin = await runtime.ready;
+    const installation = (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName('installation') as unknown as TestCoordinator;
+    await installation.install([repository.full_name]);
 });
 afterAll(() => runtime.dispose());
 
@@ -23,7 +24,7 @@ const jobRow = async (id: number) => (await jobs()).find((row) => row.job_id ===
 const journal = async () => (await query('SELECT id FROM deliveries ORDER BY id')).map((row) => row.id);
 
 async function deliver(event: string, delivery: string, payload: object, secret?: string) {
-    return (await signedDelivery(origin, event, delivery, { repository, ...payload }, { secret })).status;
+    return (await signedDelivery(origin, event, delivery, { repository, installation: { id: installationId }, ...payload }, { secret })).status;
 }
 
 const job = (id: number, changes: Partial<typeof workflowJob> = {}) => ({ ...workflowJob, id, ...changes });
@@ -95,6 +96,40 @@ test('signed job deliveries apply once and never move a job backwards', async ()
     await send('rerun-started', running, 6);
     await send('rerun-canceled', canceled, 6);
     expect(await jobRow(6)).toMatchObject({ status: 'completed', runner_id: 4 });
+});
+
+test('only a raw, well-formed signed delivery is accepted, and other requests fall through to the dashboard', async () => {
+    const payload = { action: 'queued', repository, installation: { id: installationId }, workflow_job: job(90) };
+    const status = async (options: Parameters<typeof signedDelivery>[4], delivery = 'raw') =>
+        (await signedDelivery(origin, 'workflow_job', delivery, payload, options)).status;
+    expect(await status({ signedBody: JSON.stringify(payload) })).toBe(401);
+    expect(await status({ signature: 'sha1=invalid' })).toBe(401);
+    expect(await status({ signature: '' })).toBe(401);
+    expect(await status({}, '')).toBe(400);
+    const invalid = new Uint8Array([0x22, 0xff, 0x22]);
+    expect(await status({ body: invalid, signedBody: invalid })).toBe(400);
+    expect(await jobRow(90)).toBeUndefined();
+    for (const [method, path] of [
+        ['GET', '/github/webhook'],
+        ['POST', '/github/created'],
+        ['GET', '/'],
+    ]) {
+        const response = await fetch(new URL(path, origin), { method });
+        expect([response.status, await response.text()]).toEqual([404, 'fallback']);
+    }
+});
+
+test('jobs and runs from another installation, or with none, are acknowledged and not recorded', async () => {
+    const before = await journal();
+    for (const [index, installation] of [{ id: installationId + 1 }, undefined].entries()) {
+        expect(await deliver('workflow_job', `foreign-job-${index}`, { action: 'queued', installation, workflow_job: job(91) })).toBe(204);
+        expect(
+            await deliver('workflow_run', `foreign-run-${index}`, { action: 'requested', installation, workflow_run: { ...workflowRun, id: 91 } })
+        ).toBe(204);
+    }
+    expect(await jobRow(91)).toBeUndefined();
+    expect((await runs()).filter((row) => row.run_id === 91)).toEqual([]);
+    expect(await journal()).toEqual(before);
 });
 
 test('runs keep their title and pull request number, and fork runs have none', async () => {
