@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "72d099a7-55ac-4c4c-9bb8-08ecad7e4cb6",
+  "id": "68b5f9cc-06d0-4d9d-83ee-3cde291399a0",
   "prevIds": [
     "00000000-0000-0000-0000-000000000000"
   ],
@@ -162,7 +162,7 @@
       "table": "deliveries",
       "name": "id",
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -452,7 +452,7 @@
       "table": "launches",
       "name": "name",
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -917,6 +917,15 @@
       "entityType": "indexes"
     },
     {
+      "table": "deliveries",
+      "name": "deliveries_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": true,
+      "entityType": "pks"
+    },
+    {
       "table": "jobs",
       "name": "jobs_pk",
       "columns": [
@@ -933,6 +942,15 @@
       "columns": [
         "repo_id",
         "label"
+      ],
+      "nameExplicit": true,
+      "entityType": "pks"
+    },
+    {
+      "table": "launches",
+      "name": "launches_pk",
+      "columns": [
+        "name"
       ],
       "nameExplicit": true,
       "entityType": "pks"
@@ -958,28 +976,10 @@
       "entityType": "pks"
     },
     {
-      "table": "deliveries",
-      "name": "deliveries_pk",
-      "columns": [
-        "id"
-      ],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
       "table": "github_states",
       "name": "github_states_pk",
       "columns": [
         "hash"
-      ],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "launches",
-      "name": "launches_pk",
-      "columns": [
-        "name"
       ],
       "nameExplicit": false,
       "entityType": "pks"

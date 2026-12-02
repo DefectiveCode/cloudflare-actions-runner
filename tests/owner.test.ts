@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import type { Miniflare } from 'miniflare';
 import type { SignedIn } from '../app/server/coordinator';
-import { bundle, claim, coordinator, password, start } from './runtime';
+import { bundle, claim, coordinator, password, persisted } from './runtime';
 
 const refused = { error: 'refused' } as const;
 const limited = { error: 'limited' } as const;
@@ -11,17 +11,9 @@ let script: string;
 let storage: string;
 let runtime: Miniflare;
 
-function deploy(bindings: Record<string, unknown> = {}) {
-    return start(script, {
-        bindings: { CF_VERSION_METADATA: { id: 'first' }, ...bindings },
-        durableObjects: { COORDINATOR: { className: 'Coordinator', useSQLite: true } },
-        resourcePersistencePath: storage,
-    });
-}
-
 async function redeploy(bindings: Record<string, unknown>) {
     await runtime.dispose();
-    runtime = deploy(bindings);
+    runtime = persisted(script, storage, bindings);
 }
 
 const reset = (id: string) => redeploy({ RESET_OWNER: 'true', CF_VERSION_METADATA: { id } });
@@ -31,7 +23,7 @@ const token = (result: SignedIn) => (result as { token: string }).token;
 beforeAll(async () => {
     script = await bundle('tests/fixture.ts');
     storage = await mkdtemp(`${tmpdir()}/coordinator-`);
-    runtime = deploy();
+    runtime = persisted(script, storage);
 });
 afterAll(async () => {
     await runtime.dispose();

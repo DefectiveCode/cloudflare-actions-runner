@@ -24,10 +24,10 @@ export const attempts = sqliteTable('attempts', {
 export const deliveries = sqliteTable(
     'deliveries',
     {
-        id: text().primaryKey().notNull(),
+        id: text().notNull(),
         receivedAt: integer('received_at').notNull(),
     },
-    (table) => [index('deliveries_received_at').on(table.receivedAt)]
+    (table) => [primaryKey({ columns: [table.id], name: 'deliveries_pk' }), index('deliveries_received_at').on(table.receivedAt)]
 );
 
 export const githubStates = sqliteTable('github_states', {
@@ -81,7 +81,7 @@ export const labels = sqliteTable(
 export const launches = sqliteTable(
     'launches',
     {
-        name: text().primaryKey().notNull(),
+        name: text().notNull(),
         repoId: integer('repo_id').notNull(),
         label: text().notNull(),
         runnerId: integer('runner_id'),
@@ -99,6 +99,7 @@ export const launches = sqliteTable(
         exitPending: integer('exit_pending'),
     },
     (table) => [
+        primaryKey({ columns: [table.name], name: 'launches_pk' }),
         unique().on(table.repoId, table.runnerId),
         index('launches_stopped_at').on(table.stoppedAt),
         index('launches_launched_at').on(table.launchedAt),

@@ -16,8 +16,9 @@ CREATE TABLE IF NOT EXISTS `attempts` (
 );
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `deliveries` (
-	`id` text PRIMARY KEY NOT NULL,
-	`received_at` integer NOT NULL
+	`id` text NOT NULL,
+	`received_at` integer NOT NULL,
+	CONSTRAINT `deliveries_pk` PRIMARY KEY(`id`)
 );
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `github_states` (
@@ -59,7 +60,7 @@ CREATE TABLE IF NOT EXISTS `labels` (
 );
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `launches` (
-	`name` text PRIMARY KEY NOT NULL,
+	`name` text NOT NULL,
 	`repo_id` integer NOT NULL,
 	`label` text NOT NULL,
 	`runner_id` integer,
@@ -75,6 +76,7 @@ CREATE TABLE IF NOT EXISTS `launches` (
 	`retry_at` integer,
 	`exited_at` integer,
 	`exit_pending` integer,
+	CONSTRAINT `launches_pk` PRIMARY KEY(`name`),
 	CONSTRAINT `launches_repo_id_runner_id_unique` UNIQUE(`repo_id`,`runner_id`)
 );
 --> statement-breakpoint
