@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { EstimateBar } from '~/components/dashboard/estimate-bar';
 import { GraphStatus, stateLabel } from '~/components/dashboard/graph-status';
 import { JobDialog } from '~/components/dashboard/job-dialog';
+import { LogSkeleton } from '~/components/dashboard/skeletons';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
@@ -90,7 +91,7 @@ function JobPane({ job, repoId, snapshot, pullRequest }: Context & { job: GraphJ
             {!finished && <p className="text-muted-foreground text-sm">The full log appears here when the job finishes.</p>}
             {job.conclusion === 'skipped' && <p className="text-muted-foreground text-sm">Skipped jobs have no log.</p>}
             {finished && job.conclusion !== 'skipped' && (
-                <Suspense fallback={<p className="text-muted-foreground text-sm">Loading the log…</p>}>
+                <Suspense fallback={<LogSkeleton />}>
                     <JobLog key={job.id} repoId={repoId} jobId={job.id} failed={failed(job)} />
                 </Suspense>
             )}

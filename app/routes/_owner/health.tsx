@@ -3,6 +3,7 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { Shell } from '~/components/app/shell';
 import { HealthDetails } from '~/components/dashboard/health-details';
+import { HealthSkeleton } from '~/components/dashboard/skeletons';
 import { snapshotQuery } from '~/lib/snapshot';
 
 export const Route = createFileRoute('/_owner/health')({
@@ -10,6 +11,11 @@ export const Route = createFileRoute('/_owner/health')({
         await context.queryClient.ensureQueryData(snapshotQuery());
     },
     component: HealthPage,
+    pendingComponent: () => (
+        <Shell>
+            <HealthSkeleton />
+        </Shell>
+    ),
 });
 
 function HealthPage(): ReactNode {

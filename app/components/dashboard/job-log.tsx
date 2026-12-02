@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Anser from 'anser';
+import { logBox, LogSkeleton } from '~/components/dashboard/skeletons';
 import { Button } from '~/components/ui/button';
 import { failingGroup, parseLog, type LogEntry, type LogLine } from '~/lib/log';
 import { jobLogQuery } from '~/lib/run-graph';
@@ -49,14 +50,13 @@ export default function JobLog({ repoId, jobId, failed }: { repoId: number; jobI
         if (target) box.current!.scrollTop = target.offsetTop - box.current!.clientHeight / 2;
     }, [content, failed]);
     if (content === null) {
+        if (isFetching || !error) return <LogSkeleton />;
         return (
             <div role="status" className="text-muted-foreground flex flex-wrap items-center gap-3 text-sm">
-                {isFetching ? 'Loading the log…' : error?.message}
-                {!isFetching && (
-                    <Button variant="outline" size="sm" onClick={() => void refetch()}>
-                        Try again
-                    </Button>
-                )}
+                {error.message}
+                <Button variant="outline" size="sm" onClick={() => void refetch()}>
+                    Try again
+                </Button>
             </div>
         );
     }
@@ -67,7 +67,7 @@ export default function JobLog({ repoId, jobId, failed }: { repoId: number; jobI
             aria-live="off"
             aria-label="Job log"
             tabIndex={0}
-            className="bg-night relative max-h-[70dvh] overflow-auto rounded-lg py-2 font-mono text-xs leading-5 text-white/90"
+            className={cn('bg-night relative overflow-auto py-2 font-mono text-xs leading-5 text-white/90', logBox)}
         >
             {content}
         </div>

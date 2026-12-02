@@ -8,6 +8,7 @@ import { HealthStrip } from '~/components/dashboard/health-strip';
 import { History } from '~/components/dashboard/history';
 import { LiveBoard } from '~/components/dashboard/live-board';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
+import { DashboardSkeleton } from '~/components/dashboard/skeletons';
 import { Summary } from '~/components/dashboard/summary';
 import {
     defaultBoardQuery,
@@ -34,6 +35,11 @@ export const Route = createFileRoute('/_owner/')({
         ]);
     },
     component: Home,
+    pendingComponent: () => (
+        <Shell>
+            <DashboardSkeleton />
+        </Shell>
+    ),
 });
 
 type PeriodOption = `${Period}`;

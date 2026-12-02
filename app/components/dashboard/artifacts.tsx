@@ -30,7 +30,9 @@ export function Artifacts({ repoId, runId, attempt, completed }: ArtifactsProps)
             <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm">
                     Artifacts
-                    {data && <Badge variant="secondary">{data.length}</Badge>}
+                    <Badge variant="secondary" className="min-w-7 tabular-nums">
+                        {data?.length ?? '–'}
+                    </Badge>
                     <Icon name="chevron-down" size={10} />
                 </Button>
             </DropdownMenuTrigger>

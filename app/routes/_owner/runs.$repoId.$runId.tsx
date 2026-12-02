@@ -8,6 +8,7 @@ import { Artifacts } from '~/components/dashboard/artifacts';
 import { GraphJobs } from '~/components/dashboard/graph-jobs';
 import { GraphStatus, StateGlyph, stateLabel } from '~/components/dashboard/graph-status';
 import { JobPanel } from '~/components/dashboard/job-panel';
+import { GraphSkeleton, RunSkeleton } from '~/components/dashboard/skeletons';
 import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
@@ -27,6 +28,11 @@ export const Route = createFileRoute('/_owner/runs/$repoId/$runId')({
     },
     validateSearch: z.object({ node: z.coerce.string().optional(), job: z.coerce.number().optional() }),
     component: Run,
+    pendingComponent: () => (
+        <Shell>
+            <RunSkeleton selected={false} />
+        </Shell>
+    ),
 });
 
 const jobsOf = ({ nodes, unplaced }: RunGraph) => [...nodes.flatMap(({ jobs }) => jobs), ...unplaced];
@@ -38,12 +44,15 @@ function Run(): ReactNode {
     const { data: workflows } = useQuery(runWorkflowsQuery(repoId, runId));
     const navigate = Route.useNavigate();
     const current = data && displayState(runState(data.run, jobsOf(data)));
+    const search = Route.useSearch();
     const view = data ? (
         <RunView key={data.run.id} graph={data} snapshot={snapshot} />
-    ) : (
+    ) : error ? (
         <p role="status" className="text-muted-foreground py-6 text-sm">
-            {error ? error.message : 'Loading the run…'}
+            {error.message}
         </p>
+    ) : (
+        <RunSkeleton selected={search.job !== undefined || search.node !== undefined} />
     );
     return (
         <Shell>
@@ -55,20 +64,22 @@ function Run(): ReactNode {
                 value={`${runId}`}
                 onValueChange={(value) => void navigate({ to: '/runs/$repoId/$runId', params: { repoId, runId: Number(value) }, search: {} })}
             >
-                {workflows && workflows.length > 1 && (
-                    <TabsList aria-label="Workflows on this commit" className="flex-wrap">
-                        {workflows.map((workflow) => {
-                            const state = (workflow.runId === runId && current) || workflow.state;
-                            return (
-                                <TabsTrigger key={workflow.runId} value={`${workflow.runId}`}>
-                                    {state && <StateGlyph state={state} />}
-                                    {workflow.name}
-                                    {state && <span className="sr-only">, {stateLabels[state]}</span>}
-                                </TabsTrigger>
-                            );
-                        })}
-                    </TabsList>
-                )}
+                <div className="min-h-10">
+                    {workflows && workflows.length > 1 && (
+                        <TabsList aria-label="Workflows on this commit" className="flex-wrap">
+                            {workflows.map((workflow) => {
+                                const state = (workflow.runId === runId && current) || workflow.state;
+                                return (
+                                    <TabsTrigger key={workflow.runId} value={`${workflow.runId}`}>
+                                        {state && <StateGlyph state={state} />}
+                                        {workflow.name}
+                                        {state && <span className="sr-only">, {stateLabels[state]}</span>}
+                                    </TabsTrigger>
+                                );
+                            })}
+                        </TabsList>
+                    )}
+                </div>
                 <TabsContent value={`${runId}`} className="space-y-4 sm:space-y-5">
                     {view}
                 </TabsContent>
@@ -126,7 +137,7 @@ function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | un
             </header>
             {reason && <p className="bg-warning-surface text-warning rounded-lg p-3 text-sm">{reason}</p>}
             {nodes.length > 0 && (
-                <Suspense fallback={<div className="bg-muted/40 h-[min(60dvh,32rem)] rounded-xl border" />}>
+                <Suspense fallback={<GraphSkeleton />}>
                     <RunGraphCanvas
                         nodes={nodes}
                         selected={node?.id}
