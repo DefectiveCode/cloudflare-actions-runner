@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { Position } from '@xyflow/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { GraphEdge } from '../app/components/dashboard/graph-edge';
-import { edgeDefaults, edgeVariants, type EdgeStyle } from '../app/lib/edge-style';
+import { edgeDefaults, edgeFade, edgeRhythm, edgeVariants, type EdgeStyle } from '../app/lib/edge-style';
 import { displayStates, nodeState, type DisplayState } from '../app/lib/graph';
 import { everyState, initialRun, mockNodes, setStates, timeline } from '../app/lib/graph-playground';
 
@@ -56,4 +56,25 @@ test('flowing variants stay mounted and fade out instead of being removed when a
         expect(render(edgeDefaults[variant])).toContain('opacity:1;visibility:visible');
         expect(render(edgeDefaults[variant], 'succeeded')).toContain('opacity:0;visibility:hidden');
     }
+});
+
+test('speed and spacing set the rhythm in pixels, so every edge moves at the same rate with the same gaps', () => {
+    for (const variant of ['stream', 'comet', 'dash'] as const) {
+        const style = { ...edgeDefaults[variant], speed: 80, spacing: 40 };
+        const { duration, length } = edgeRhythm(style);
+        expect([duration, style.spacing / (duration / 1000)]).toEqual([500, 80]);
+        expect(length).toBeLessThan(style.spacing);
+        const dashes = [...render(style).matchAll(/stroke-dasharray="([\d.]+) ([\d.]+)"/g)];
+        expect(dashes.length).toBeGreaterThan(0);
+        for (const [, dash, gap] of dashes) expect(Number(dash) + Number(gap)).toBeCloseTo(40, 6);
+        expect(render(style)).not.toContain('pathLength');
+    }
+    expect(edgeRhythm({ ...edgeDefaults.comet, spacing: 50, trail: 90 }).length).toBe(45);
+    expect(edgeRhythm({ ...edgeDefaults.stream, trail: 90 }).length).toBe(0);
+});
+
+test('particles fade over the same distance on long and short edges, and never past the middle of a tiny one', () => {
+    expect(edgeFade(0, 240)[1][0]).toBeCloseTo(0.1, 6);
+    expect(edgeFade(0, 96)[1][0]).toBeCloseTo(0.25, 6);
+    expect(edgeFade(0, 30)[1][0]).toBe(0.45);
 });

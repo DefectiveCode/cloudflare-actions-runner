@@ -1,5 +1,5 @@
 export const edgeVariants = [
-    ['dot', 'Current dot'],
+    ['dot', 'Current dot (live)'],
     ['stream', 'Stream'],
     ['comet', 'Comet'],
     ['dash', 'Flowing dash'],
@@ -17,23 +17,37 @@ export const edgeColors = {
 
 export type EdgeStyle = Readonly<{
     variant: EdgeVariant;
-    seconds: number;
-    count: number;
+    speed: number;
+    spacing: number;
     size: number;
     trail: number;
     color: keyof typeof edgeColors;
 }>;
 
 export const edgeDefaults: Record<EdgeVariant, EdgeStyle> = {
-    dot: { variant: 'dot', seconds: 0.9, count: 1, size: 8, trail: 0, color: 'state' },
-    stream: { variant: 'stream', seconds: 1.6, count: 8, size: 4, trail: 0, color: 'state' },
-    comet: { variant: 'comet', seconds: 1.4, count: 1, size: 4, trail: 35, color: 'state' },
-    dash: { variant: 'dash', seconds: 1.2, count: 3, size: 3, trail: 14, color: 'state' },
+    dot: { variant: 'dot', speed: 0, spacing: 0, size: 8, trail: 0, color: 'state' },
+    stream: { variant: 'stream', speed: 90, spacing: 18, size: 4, trail: 0, color: 'state' },
+    comet: { variant: 'comet', speed: 100, spacing: 140, size: 4, trail: 50, color: 'state' },
+    dash: { variant: 'dash', speed: 120, spacing: 48, size: 3, trail: 20, color: 'state' },
 };
 
 export const edgeControls = [
-    { key: 'seconds', label: 'Travel time (seconds)', min: 0.4, max: 4, step: 0.1, variants: ['dot', 'stream', 'comet', 'dash'] },
-    { key: 'count', label: 'Particles per edge', min: 1, max: 20, step: 1, variants: ['stream', 'comet', 'dash'] },
+    { key: 'speed', label: 'Speed (px/s)', min: 20, max: 300, step: 5, variants: ['stream', 'comet', 'dash'] },
+    { key: 'spacing', label: 'Spacing (px)', min: 8, max: 300, step: 2, variants: ['stream', 'comet', 'dash'] },
     { key: 'size', label: 'Size (px)', min: 1, max: 12, step: 0.5, variants: ['dot', 'stream', 'comet', 'dash'] },
-    { key: 'trail', label: 'Trail length (% of edge)', min: 2, max: 80, step: 1, variants: ['comet', 'dash'] },
+    { key: 'trail', label: 'Tail or segment length (px)', min: 2, max: 150, step: 2, variants: ['comet', 'dash'] },
 ] as const;
+
+export function edgeRhythm({ variant, speed, spacing, trail }: EdgeStyle) {
+    return { duration: (spacing / speed) * 1000, length: variant === 'stream' ? 0 : Math.min(trail, spacing * 0.9) };
+}
+
+export function edgeFade(sourceX: number, targetX: number, fadePx = 24) {
+    const edge = Math.min(0.45, fadePx / Math.abs(targetX - sourceX));
+    return [
+        [0, 0],
+        [edge, 1],
+        [1 - edge, 1],
+        [1, 0],
+    ];
+}

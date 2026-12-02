@@ -59,7 +59,9 @@ function Playground(): ReactNode {
             <div>
                 <p className="eyebrow">Playground</p>
                 <h1 className="text-3xl font-semibold tracking-tight">Job graph animation</h1>
-                <p className="text-muted-foreground mt-1 text-sm">Mock data only. Nothing here calls GitHub or changes the run page.</p>
+                <p className="text-muted-foreground mt-1 text-sm">
+                    Mock data only. Nothing here calls GitHub or changes the run page. Distances are graph pixels at 100% zoom.
+                </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -98,7 +100,8 @@ function Playground(): ReactNode {
                         {edgeControls.map(({ key, label, min, max, step: increment, variants }) => (
                             <div key={key}>
                                 <Label className="text-xs">
-                                    {label}: <span className="tabular-nums">{style[key]}</span>
+                                    {label}:{' '}
+                                    <span className="tabular-nums">{(variants as readonly string[]).includes(variant) ? style[key] : 'fixed'}</span>
                                 </Label>
                                 <Slider
                                     aria-label={label}
