@@ -6,8 +6,6 @@ import { Shell } from '~/components/app/shell';
 import { DailyChart } from '~/components/dashboard/daily-chart';
 import { HealthStrip } from '~/components/dashboard/health-strip';
 import { History } from '~/components/dashboard/history';
-import { JobSearch } from '~/components/dashboard/job-search';
-import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { LiveBoard } from '~/components/dashboard/live-board';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { Summary } from '~/components/dashboard/summary';
@@ -29,7 +27,13 @@ type PeriodOption = `${Period}`;
 
 function Home(): ReactNode {
     const [period, setPeriod] = useState<PeriodOption>(`${defaultPeriod}`);
-    const filtered = filterLabel(Route.useSearch()) !== null;
+    const label = filterLabel(Route.useSearch());
+    const filtered = label !== null;
+    const [shownLabel, setShownLabel] = useState<string | null>(null);
+    if (label !== shownLabel) {
+        setShownLabel(label);
+        if (label) setPeriod(`${historyPeriod}`);
+    }
     const days = useDeferredValue(Number(period) as Period);
     const { data } = useSuspenseQuery(snapshotQuery(useDeferredValue(filtered) ? historyPeriod : days));
     return <Dashboard data={data} days={days} period={period} onPeriodChange={setPeriod} />;
@@ -45,14 +49,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
     const records = useMemo(() => periodRecords(data, days), [data, days]);
     const history = useMemo(() => (label ? filterRecords(data, filter) : records), [data, filter, label, records]);
     return (
-        <Shell
-            actions={
-                <>
-                    <JobSearch onFilter={() => onPeriodChange(`${historyPeriod}`)} />
-                    <LimitsDialog limits={data.limits} />
-                </>
-            }
-        >
+        <Shell>
             <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2 pb-1">
                 <div>
                     <h1 className="text-4xl font-semibold tracking-tight">Runner overview</h1>

@@ -17,7 +17,7 @@ const isApple = () => /Mac|iPhone|iPad/.test(navigator.platform);
 const item = 'min-h-11 flex-col items-start gap-0.5 py-2';
 const detail = 'text-muted-foreground text-xs wrap-anywhere';
 
-export function JobSearch({ onFilter }: { onFilter: () => void }): ReactNode {
+export function JobSearch(): ReactNode {
     const navigate = useNavigate();
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
@@ -53,7 +53,6 @@ export function JobSearch({ onFilter }: { onFilter: () => void }): ReactNode {
     }
     function filterHistory(filter: Filter): void {
         setOpen(false);
-        onFilter();
         navigate({ to: '/', search: { ...filter, view: 'jobs' }, hash: 'history' });
     }
     return (
@@ -66,7 +65,7 @@ export function JobSearch({ onFilter }: { onFilter: () => void }): ReactNode {
                 onClick={() => toggle(true)}
             >
                 <Icon name="search" size={14} />
-                Search jobs
+                Search
                 <kbd aria-hidden="true" className="rounded border border-white/25 px-1.5 font-sans text-xs text-white/70">
                     {apple ? '⌘K' : 'Ctrl K'}
                 </kbd>
@@ -74,8 +73,8 @@ export function JobSearch({ onFilter }: { onFilter: () => void }): ReactNode {
             <CommandDialog
                 open={open}
                 onOpenChange={toggle}
-                title="Search jobs"
-                commandProps={{ shouldFilter: false, value: selected, onValueChange: setSelected, label: 'Search jobs' }}
+                title="Search"
+                commandProps={{ shouldFilter: false, value: selected, onValueChange: setSelected, label: 'Search' }}
                 contentProps={{
                     className: 'overflow-hidden p-0 gap-0 sm:max-w-2xl',
                     onCloseAutoFocus: focusTrigger,

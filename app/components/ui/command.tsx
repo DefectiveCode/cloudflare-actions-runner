@@ -28,7 +28,7 @@ function CommandDialog({
         <Dialog {...props}>
             <DialogContent showCloseButton={false} className="overflow-hidden p-0" {...contentProps}>
                 <DialogTitle className="sr-only">{title}</DialogTitle>
-                <DialogDescription className="sr-only">Search jobs by branch, pull request, repository, job name or commit.</DialogDescription>
+                <DialogDescription className="sr-only">Search by branch, pull request, repository, job name or commit.</DialogDescription>
                 <Command
                     className="[&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-input]]:h-12"
                     {...commandProps}

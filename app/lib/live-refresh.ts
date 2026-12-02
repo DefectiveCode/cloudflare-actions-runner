@@ -3,6 +3,7 @@ import { changedMessage, type RunSignal } from './session';
 
 export const snapshotKey = ['snapshot'];
 export const searchKey = ['search'];
+export const limitsKey = ['limits'];
 export const runRecordsKey = ['run-records'];
 export const runGraphKey = ['run-graph'];
 export const runWorkflowsKey = ['run-workflows'];

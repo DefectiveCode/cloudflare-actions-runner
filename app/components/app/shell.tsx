@@ -1,13 +1,16 @@
 import type { ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouteContext } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
+import { JobSearch } from '~/components/dashboard/job-search';
+import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { ResetOwnerWarning } from '~/components/dashboard/reset-owner-warning';
 import { Button } from '~/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Icon } from '~/components/ui/icon';
 import { Logo } from '~/components/ui/logo';
 import { signOut } from '~/lib/auth';
+import { limitsQuery } from '~/lib/snapshot';
 
 const dark = 'border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white';
 
@@ -68,7 +71,18 @@ function AccountMenu(): ReactNode {
     );
 }
 
-export function Shell({ actions, signedIn = true, children }: { actions?: ReactNode; signedIn?: boolean; children: ReactNode }): ReactNode {
+function Actions(): ReactNode {
+    const { data: limits } = useQuery(limitsQuery());
+    return (
+        <>
+            <JobSearch />
+            {limits && <LimitsDialog limits={limits} />}
+            <AccountMenu />
+        </>
+    );
+}
+
+export function Shell({ signedIn = true, children }: { signedIn?: boolean; children: ReactNode }): ReactNode {
     const resetOwnerEnabled = useRouteContext({ strict: false, select: (context) => context.resetOwnerEnabled });
     return (
         <>
@@ -77,11 +91,18 @@ export function Shell({ actions, signedIn = true, children }: { actions?: ReactN
             </a>
             <header className="bg-night text-white">
                 <div className="frame flex min-h-16 flex-wrap items-center justify-between gap-3 py-2">
-                    <Brand />
-                    <div className="ms-auto flex items-center gap-2">
-                        {actions}
-                        {signedIn && <AccountMenu />}
-                    </div>
+                    {signedIn ? (
+                        <Link to="/" aria-label="Cloudflare Actions Runner dashboard" className="inline-flex min-h-11 min-w-0 items-center rounded">
+                            <Brand />
+                        </Link>
+                    ) : (
+                        <Brand />
+                    )}
+                    {signedIn && (
+                        <div className="ms-auto flex items-center gap-2">
+                            <Actions />
+                        </div>
+                    )}
                 </div>
             </header>
             <main id="main" className="frame space-y-4 pt-6 pb-7 sm:space-y-5 sm:pt-8">
