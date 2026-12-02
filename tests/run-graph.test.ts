@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, afterAll, expect, spyOn, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
-import { buildGraph, displayState, withStarting, type GraphJob, type NodeDefinition, type RunGraph } from '../app/lib/graph';
+import { buildGraph, displayState, edgeState, nodeState, withStarting, type GraphJob, type NodeDefinition, type RunGraph } from '../app/lib/graph';
 import { connectGitHub } from '../app/server/github';
 import { readRunGraph } from '../app/server/run-graph';
 import type { TestCoordinator } from './fixture';
@@ -256,4 +256,16 @@ test('every GitHub status reads as one display state, and our launching runners 
     const marked = withStarting(before, new Set([first.id, call.id, before.nodes[0].jobs[0].id]));
     expect(marked.nodes.map(({ status }) => status)).toEqual(['completed', 'in_progress', 'in_progress', 'completed', 'starting', 'waiting']);
     expect(marked.nodes[2].jobs.filter(({ status }) => status === 'starting').map(({ id }) => id)).toEqual([first.id]);
+});
+
+test('a matrix with a failed child keeps its incoming edge moving until every child has finished', () => {
+    const jobs = (second: string, conclusion: string | null) =>
+        [
+            { id: 1, name: 'test (a)', status: 'completed', conclusion: 'failure' },
+            { id: 2, name: 'test (b)', status: second, conclusion },
+        ] as GraphJob[];
+    const node = (second: string, conclusion: string | null = null) =>
+        buildGraph([{ id: 'test', name: 'test', kind: 'matrix', needs: [] }], jobs(second, conclusion), false).nodes[0];
+    expect([edgeState(node('in_progress')), nodeState(node('in_progress'))]).toEqual(['running', 'failed']);
+    expect(edgeState(node('completed', 'success'))).toBe('failed');
 });

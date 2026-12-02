@@ -9,7 +9,7 @@ import { GraphStatus, StateGlyph, stateLabel } from '~/components/dashboard/grap
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
-import { displayState, displayStates, nodeState, stateLabels, type DisplayState, type GraphNode } from '~/lib/graph';
+import { displayState, displayStates, edgeState, nodeState, stateLabels, type DisplayState, type GraphNode } from '~/lib/graph';
 import { duration, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
@@ -144,7 +144,7 @@ export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs }: Ca
                             type: 'flow',
                             source: need,
                             target: node.id,
-                            data: { state: nodeState(node), still: Boolean(reduced) },
+                            data: { state: edgeState(node), still: Boolean(reduced) },
                         }))
                     )}
                     nodeTypes={nodeTypes}
