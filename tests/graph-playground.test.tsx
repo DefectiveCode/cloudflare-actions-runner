@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { Position } from '@xyflow/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { GraphEdge } from '../app/components/dashboard/graph-edge';
-import { edgeDefaults, edgeFade, edgeRhythm, edgeVariants, type EdgeStyle } from '../app/lib/edge-style';
+import { edgeDefaults, edgeFade, edgeRhythm, edgeVariants, runEdgeStyle, type EdgeStyle } from '../app/lib/edge-style';
 import { displayStates, nodeState, type DisplayState } from '../app/lib/graph';
 import { everyState, initialRun, mockNodes, setStates, timeline } from '../app/lib/graph-playground';
 
@@ -42,19 +42,22 @@ const render = (edge: EdgeStyle, state: DisplayState = 'running', still = false)
         </svg>
     );
 
-test('the run page keeps its current dot by default, and no variant moves under reduced motion', () => {
-    expect(render(edgeDefaults.dot)).toContain('<circle r="4" style="fill:var(--success)"><animateMotion dur="0.9s" repeatCount="indefinite"');
-    expect(render(edgeDefaults.dot, 'succeeded')).not.toContain('<circle');
-    for (const [variant] of edgeVariants) {
-        const markup = render(edgeDefaults[variant], 'running', true);
-        expect(markup).not.toMatch(/animateMotion|data-flow/);
-    }
+test('the run page uses the chosen flowing dash, and nothing is left of the old dot', () => {
+    expect(runEdgeStyle).toEqual({ variant: 'dash', speed: 75, spacing: 96, size: 2.5, trail: 20, color: 'state' });
+    expect(edgeDefaults.dash).toBe(runEdgeStyle);
+    const markup = render(runEdgeStyle);
+    expect(markup).toContain('data-flow="dash"');
+    expect(markup).toContain('stroke-dasharray="20 76"');
+    expect(markup).toContain('stroke-width="2.5"');
+    expect(markup).not.toMatch(/animateMotion|<circle/);
+    expect(edgeRhythm(runEdgeStyle).duration).toBe(1280);
 });
 
-test('flowing variants stay mounted and fade out instead of being removed when an edge goes quiet', () => {
-    for (const variant of ['stream', 'comet', 'dash'] as const) {
+test('edges stay mounted and fade out instead of being removed when they go quiet, and reduced motion draws none', () => {
+    for (const [variant] of edgeVariants) {
         expect(render(edgeDefaults[variant])).toContain('opacity:1;visibility:visible');
         expect(render(edgeDefaults[variant], 'succeeded')).toContain('opacity:0;visibility:hidden');
+        expect(render(edgeDefaults[variant], 'running', true)).not.toContain('data-flow');
     }
 });
 

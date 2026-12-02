@@ -81,12 +81,7 @@ export function GraphEdge({ id, data, ...ends }: EdgeProps<FlowEdge>): ReactNode
                     strokeDasharray: dashed.includes(state) ? '5 5' : undefined,
                 }}
             />
-            {!still && edge.variant === 'dot' && active && (
-                <circle r={edge.size / 2} style={{ fill: color }}>
-                    <animateMotion dur="0.9s" repeatCount="indefinite" path={path} />
-                </circle>
-            )}
-            {!still && edge.variant !== 'dot' && (
+            {!still && (
                 <g
                     data-flow={edge.variant}
                     style={{

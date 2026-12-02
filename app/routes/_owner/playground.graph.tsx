@@ -8,7 +8,7 @@ import { Card, CardContent } from '~/components/ui/card';
 import { Label } from '~/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Slider } from '~/components/ui/slider';
-import { edgeColors, edgeControls, edgeDefaults, edgeVariants, type EdgeStyle, type EdgeVariant } from '~/lib/edge-style';
+import { edgeColors, edgeControls, edgeDefaults, edgeVariants, runEdgeStyle, type EdgeStyle, type EdgeVariant } from '~/lib/edge-style';
 import { displayStates, nodeState, stateLabels, type DisplayState } from '~/lib/graph';
 import { everyNode, everyState, initialRun, mockDefinitions, mockNodes, setStates, timeline } from '~/lib/graph-playground';
 
@@ -31,7 +31,7 @@ function Playground(): ReactNode {
     const [playing, setPlaying] = useState(false);
     const [speed, setSpeed] = useState<(typeof speeds)[number][0]>('1');
     const [selected, setSelected] = useState<string>();
-    const [variant, setVariant] = useState<EdgeVariant>('stream');
+    const [variant, setVariant] = useState<EdgeVariant>(runEdgeStyle.variant);
     const [styles, setStyles] = useState(edgeDefaults);
     const style = styles[variant];
     const tune = (changes: Partial<EdgeStyle>) => setStyles((all) => ({ ...all, [variant]: { ...all[variant], ...changes } }));
@@ -60,7 +60,8 @@ function Playground(): ReactNode {
                 <p className="eyebrow">Playground</p>
                 <h1 className="text-3xl font-semibold tracking-tight">Job graph animation</h1>
                 <p className="text-muted-foreground mt-1 text-sm">
-                    Mock data only. Nothing here calls GitHub or changes the run page. Distances are graph pixels at 100% zoom.
+                    Mock data only. Nothing here calls GitHub or changes the run page. Flowing dash starts with the run page’s settings. Distances are
+                    graph pixels at 100% zoom.
                 </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -101,7 +102,9 @@ function Playground(): ReactNode {
                             <div key={key}>
                                 <Label className="text-xs">
                                     {label}:{' '}
-                                    <span className="tabular-nums">{(variants as readonly string[]).includes(variant) ? style[key] : 'fixed'}</span>
+                                    <span className="tabular-nums">
+                                        {(variants as readonly string[]).includes(variant) ? style[key] : 'not used'}
+                                    </span>
                                 </Label>
                                 <Slider
                                     aria-label={label}

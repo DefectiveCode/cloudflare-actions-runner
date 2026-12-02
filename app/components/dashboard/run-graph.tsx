@@ -9,7 +9,7 @@ import { GraphStatus, StateGlyph, stateLabel } from '~/components/dashboard/grap
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
-import { edgeDefaults, type EdgeStyle } from '~/lib/edge-style';
+import { runEdgeStyle, type EdgeStyle } from '~/lib/edge-style';
 import { displayState, displayStates, edgeState, nodeState, stateLabels, type DisplayState, type GraphNode } from '~/lib/graph';
 import { duration, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
@@ -129,7 +129,7 @@ type CanvasProps = {
     edge?: EdgeStyle;
 };
 
-export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs, edge = edgeDefaults.dot }: CanvasProps): ReactNode {
+export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs, edge = runEdgeStyle }: CanvasProps): ReactNode {
     const [opened] = useState(() => new Date().toISOString());
     const now = useNow(opened);
     const reduced = useReducedMotion();

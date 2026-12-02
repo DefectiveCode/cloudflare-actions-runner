@@ -1,5 +1,4 @@
 export const edgeVariants = [
-    ['dot', 'Current dot (live)'],
     ['stream', 'Stream'],
     ['comet', 'Comet'],
     ['dash', 'Flowing dash'],
@@ -24,17 +23,18 @@ export type EdgeStyle = Readonly<{
     color: keyof typeof edgeColors;
 }>;
 
+export const runEdgeStyle: EdgeStyle = { variant: 'dash', speed: 75, spacing: 96, size: 2.5, trail: 20, color: 'state' };
+
 export const edgeDefaults: Record<EdgeVariant, EdgeStyle> = {
-    dot: { variant: 'dot', speed: 0, spacing: 0, size: 8, trail: 0, color: 'state' },
     stream: { variant: 'stream', speed: 90, spacing: 18, size: 4, trail: 0, color: 'state' },
     comet: { variant: 'comet', speed: 100, spacing: 140, size: 4, trail: 50, color: 'state' },
-    dash: { variant: 'dash', speed: 120, spacing: 48, size: 3, trail: 20, color: 'state' },
+    dash: runEdgeStyle,
 };
 
 export const edgeControls = [
     { key: 'speed', label: 'Speed (px/s)', min: 20, max: 300, step: 5, variants: ['stream', 'comet', 'dash'] },
     { key: 'spacing', label: 'Spacing (px)', min: 8, max: 300, step: 2, variants: ['stream', 'comet', 'dash'] },
-    { key: 'size', label: 'Size (px)', min: 1, max: 12, step: 0.5, variants: ['dot', 'stream', 'comet', 'dash'] },
+    { key: 'size', label: 'Size (px)', min: 1, max: 12, step: 0.5, variants: ['stream', 'comet', 'dash'] },
     { key: 'trail', label: 'Tail or segment length (px)', min: 2, max: 150, step: 2, variants: ['comet', 'dash'] },
 ] as const;
 
