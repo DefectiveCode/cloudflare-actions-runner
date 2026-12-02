@@ -1,5 +1,6 @@
 import { Runner } from '../app/server/container';
 import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
+import { LaunchesRepository, type NewLaunch } from '../app/server/launches';
 import type { GitHubClient, JitRequest } from '../app/server/github';
 import { route } from '../app/server/route';
 import type { Env } from '../app/server/env';
@@ -22,6 +23,24 @@ export class TestCoordinator extends Coordinator {
     async tick() {
         await this.idle();
         await this.alarm();
+    }
+
+    async authBuilt() {
+        return this.authInstance !== undefined;
+    }
+
+    async admitInTransaction(launches: NewLaunch[], limit: number, fail: boolean) {
+        const repository = new LaunchesRepository(this.db);
+        const outcome = await Promise.resolve()
+            .then(() =>
+                this.ctx.storage.transactionSync(() => {
+                    const admitted = launches.map((launch) => repository.admit(launch, limit));
+                    if (fail) throw new Error('Rollback fixture');
+                    return admitted;
+                })
+            )
+            .catch((error: Error) => error.message);
+        return { outcome, names: repository.names() };
     }
 
     async limitCalls(ms: number) {
@@ -127,7 +146,9 @@ export class AdmissionCoordinator extends TestCoordinator {
 
     async stored() {
         const tables = this.ctx.storage.sql
-            .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '[_]cf*' AND name NOT GLOB 'sqlite*'")
+            .exec<{ name: string }>(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '[_]cf*' AND name NOT GLOB 'sqlite*' AND name <> '__drizzle_migrations'"
+            )
             .toArray();
         const rows = tables.reduce(
             (total, { name }) => total + this.ctx.storage.sql.exec<{ rows: number }>(`SELECT COUNT(*) AS rows FROM ${name}`).one().rows,

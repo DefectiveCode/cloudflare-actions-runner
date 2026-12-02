@@ -42,6 +42,7 @@ export async function route(request: Request, env: Env, fallback: (request: Requ
     const refusal = await accessRefusal(request, env);
     if (refusal) return refuse(refusal, 403);
     if ((pathname === manifestCallbackPath || pathname === installedPath) && request.method === 'GET') return github(request, env);
+    if (pathname.startsWith('/api/auth/')) return installation(env).fetch(request);
     if (pathname === livePath && request.headers.get('Upgrade') === 'websocket') return live(request, env);
     return fallback(request);
 }

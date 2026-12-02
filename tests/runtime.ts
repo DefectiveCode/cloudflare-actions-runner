@@ -10,7 +10,7 @@ const config = Bun.JSONC.parse(await Bun.file('wrangler.jsonc').text()) as { com
 export const password = 'correct horse battery';
 
 export async function bundle(entrypoint: string) {
-    const build = await Bun.build({ entrypoints: [entrypoint], target: 'node', external: ['cloudflare:*'] });
+    const build = await Bun.build({ entrypoints: [entrypoint], target: 'node', external: ['cloudflare:*'], loader: { '.sql': 'text' } });
     return build.outputs[0].text();
 }
 

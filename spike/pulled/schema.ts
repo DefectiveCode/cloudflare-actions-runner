@@ -1,0 +1,137 @@
+import { sqliteTable, index, primaryKey, check, integer, text, blob } from "drizzle-orm/sqlite-core"
+import { sql } from "drizzle-orm"
+
+export const app = sqliteTable("app", {
+	id: integer().primaryKey(),
+	appId: integer("app_id").notNull(),
+	slug: text().notNull(),
+	owner: text().notNull(),
+	clientId: text("client_id").notNull(),
+	privateKey: text("private_key").notNull(),
+	webhookSecret: text("webhook_secret").notNull(),
+	installationId: integer("installation_id"),
+},
+(table) => [check("app_check_1", sql`id = 1`),
+]);
+
+export const attempts = sqliteTable("attempts", {
+	key: text().notNull(),
+	at: integer().notNull(),
+});
+
+export const deliveries = sqliteTable("deliveries", {
+	id: text().primaryKey(),
+	receivedAt: integer("received_at").notNull(),
+},
+(table) => [index("deliveries_received_at").on(table.receivedAt),
+]);
+
+export const githubStates = sqliteTable("github_states", {
+	hash: blob().primaryKey(),
+	sessionId: blob("session_id").notNull(),
+	purpose: text().notNull(),
+	expiresAt: integer("expires_at").notNull(),
+});
+
+export const jobs = sqliteTable("jobs", {
+	repoId: integer("repo_id").notNull(),
+	jobId: integer("job_id").notNull(),
+	attempt: integer().notNull(),
+	runId: integer("run_id").notNull(),
+	name: text(),
+	label: text(),
+	htmlUrl: text("html_url"),
+	status: text(),
+	conclusion: text(),
+	queuedAt: integer("queued_at"),
+	startedAt: integer("started_at"),
+	completedAt: integer("completed_at"),
+	runnerId: integer("runner_id"),
+	queuedSince: integer("queued_since"),
+	misses: integer().default(0).notNull(),
+	workflowName: text("workflow_name"),
+	headBranch: text("head_branch"),
+	headSha: text("head_sha"),
+},
+(table) => [index("jobs_status_queued_at").on(table.status, table.queuedAt),
+index("jobs_runner").on(table.repoId, table.runnerId),
+primaryKey({ columns: [table.repoId, table.jobId, table.attempt], name: "jobs_pk"}),
+]);
+
+export const labels = sqliteTable("labels", {
+	repoId: integer("repo_id").notNull(),
+	label: text().notNull(),
+	failures: integer().default(0).notNull(),
+	lastCountedAt: integer("last_counted_at"),
+	nextLaunchAt: integer("next_launch_at"),
+},
+(table) => [primaryKey({ columns: [table.repoId, table.label], name: "labels_pk"}),
+]);
+
+export const launches = sqliteTable("launches", {
+	name: text().primaryKey(),
+	repoId: integer("repo_id").notNull(),
+	label: text().notNull(),
+	runnerId: integer("runner_id"),
+	profile: text().notNull(),
+	launchedAt: integer("launched_at").notNull(),
+	pickupBy: integer("pickup_by").notNull(),
+	stopBy: integer("stop_by").notNull(),
+	claimedAt: integer("claimed_at"),
+	stopRequestedAt: integer("stop_requested_at"),
+	stoppedAt: integer("stopped_at"),
+	stopReason: text("stop_reason"),
+	cleanup: text(),
+	retryAt: integer("retry_at"),
+	exitedAt: integer("exited_at"),
+	exitPending: integer("exit_pending"),
+},
+(table) => [index("launches_stopped_at").on(table.stoppedAt),
+index("launches_launched_at").on(table.launchedAt),
+]);
+
+export const owner = sqliteTable("owner", {
+	id: integer().primaryKey(),
+	hash: blob().notNull(),
+	salt: blob().notNull(),
+	iterations: integer().notNull(),
+	createdAt: integer("created_at").notNull(),
+},
+(table) => [check("owner_check_2", sql`id = 1`),
+]);
+
+export const repositories = sqliteTable("repositories", {
+	repoId: integer("repo_id").primaryKey(),
+	fullName: text("full_name").notNull(),
+});
+
+export const resetVersions = sqliteTable("reset_versions", {
+	version: text().primaryKey(),
+});
+
+export const runs = sqliteTable("runs", {
+	repoId: integer("repo_id").notNull(),
+	runId: integer("run_id").notNull(),
+	attempt: integer().notNull(),
+	headBranch: text("head_branch"),
+	headSha: text("head_sha"),
+	event: text(),
+	actor: text(),
+	title: text(),
+	workflowPath: text("workflow_path"),
+	prNumber: integer("pr_number"),
+},
+(table) => [primaryKey({ columns: [table.repoId, table.runId, table.attempt], name: "runs_pk"}),
+]);
+
+export const sessions = sqliteTable("sessions", {
+	id: blob().primaryKey(),
+	createdAt: integer("created_at").notNull(),
+	expiresAt: integer("expires_at").notNull(),
+});
+
+export const setupCode = sqliteTable("setup_code", {
+	hash: blob().primaryKey(),
+	expiresAt: integer("expires_at").notNull(),
+});
+

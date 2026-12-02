@@ -8,6 +8,13 @@ import { appInstallUrl } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { changedMessage, sessionCookie, sessionEnded, signedOutMessage } from '../lib/session';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
+import { and, eq, gt, inArray } from 'drizzle-orm';
+import { drizzle, type DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite';
+import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
+import migrations from '../../drizzle/migrations';
+import { createAuth, setupCodeHash, type SetupGate } from './auth';
+import { session, user } from './auth-schema';
+import { setupCode } from './schema';
 import { readSnapshot, searchRecords } from './queries';
 import type { Env } from './env';
 
@@ -147,54 +154,72 @@ export class Coordinator extends DurableObject<Env> {
     protected draining?: Promise<Uninstalled>;
     protected changed = throttle(() => this.broadcast(), broadcastWindowMs, { edges: ['trailing'] });
     protected callTimeoutMs = 30 * 1000;
+    protected db: DrizzleSqliteDODatabase<any>;
+    protected authInstance?: ReturnType<typeof createAuth>;
+    protected gate: SetupGate = {
+        consume: (code) =>
+            this.db
+                .delete(setupCode)
+                .where(and(eq(setupCode.hash, setupCodeHash(code)), gt(setupCode.expiresAt, Date.now())))
+                .returning()
+                .all().length > 0,
+        claimed: () => this.db.select().from(user).limit(1).all().length > 0,
+    };
 
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
-        this.createTables();
+        this.db = drizzle(ctx.storage);
+        this.migrateStorage();
         this.github = this.storedClient();
         if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
     }
 
-    protected createTables() {
-        this.ctx.storage.sql.exec(`
-            CREATE TABLE IF NOT EXISTS owner (id INTEGER PRIMARY KEY CHECK (id = 1), hash BLOB NOT NULL, salt BLOB NOT NULL, iterations INTEGER NOT NULL, created_at INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS setup_code (hash BLOB PRIMARY KEY, expires_at INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS sessions (id BLOB PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS attempts (key TEXT NOT NULL, at INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS reset_versions (version TEXT PRIMARY KEY);
-            CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY NOT NULL, received_at INTEGER NOT NULL);
-            CREATE INDEX IF NOT EXISTS deliveries_received_at ON deliveries (received_at);
-            CREATE TABLE IF NOT EXISTS runs (repo_id INTEGER NOT NULL, run_id INTEGER NOT NULL, attempt INTEGER NOT NULL, head_branch TEXT, head_sha TEXT,
-                event TEXT, actor TEXT, title TEXT, workflow_path TEXT, pr_number INTEGER,
-                PRIMARY KEY (repo_id, run_id, attempt));
-            CREATE TABLE IF NOT EXISTS jobs (repo_id INTEGER NOT NULL, job_id INTEGER NOT NULL, attempt INTEGER NOT NULL, run_id INTEGER NOT NULL, name TEXT, label TEXT,
-                html_url TEXT, status TEXT, conclusion TEXT, queued_at INTEGER, started_at INTEGER, completed_at INTEGER,
-                runner_id INTEGER, queued_since INTEGER, misses INTEGER NOT NULL DEFAULT 0, workflow_name TEXT, head_branch TEXT, head_sha TEXT,
-                PRIMARY KEY (repo_id, job_id, attempt));
-            CREATE TABLE IF NOT EXISTS repositories (repo_id INTEGER PRIMARY KEY, full_name TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS launches (name TEXT PRIMARY KEY NOT NULL, repo_id INTEGER NOT NULL, label TEXT NOT NULL, runner_id INTEGER,
-                profile TEXT NOT NULL, launched_at INTEGER NOT NULL, pickup_by INTEGER NOT NULL, stop_by INTEGER NOT NULL,
-                claimed_at INTEGER, stop_requested_at INTEGER, stopped_at INTEGER, stop_reason TEXT, cleanup TEXT, retry_at INTEGER, exited_at INTEGER, exit_pending INTEGER,
-                UNIQUE (repo_id, runner_id));
-            CREATE INDEX IF NOT EXISTS jobs_status_queued_at ON jobs (status, queued_at);
-            CREATE INDEX IF NOT EXISTS jobs_runner ON jobs (repo_id, runner_id);
-            CREATE INDEX IF NOT EXISTS launches_launched_at ON launches (launched_at);
-            CREATE INDEX IF NOT EXISTS launches_stopped_at ON launches (stopped_at);
-            CREATE TABLE IF NOT EXISTS labels (repo_id INTEGER NOT NULL, label TEXT NOT NULL, failures INTEGER NOT NULL DEFAULT 0,
-                last_counted_at INTEGER, next_launch_at INTEGER, PRIMARY KEY (repo_id, label));
-            CREATE TABLE IF NOT EXISTS app (id INTEGER PRIMARY KEY CHECK (id = 1), app_id INTEGER NOT NULL, slug TEXT NOT NULL, owner TEXT NOT NULL,
-                client_id TEXT NOT NULL, private_key TEXT NOT NULL, webhook_secret TEXT NOT NULL, installation_id INTEGER);
-            CREATE TABLE IF NOT EXISTS github_states (hash BLOB PRIMARY KEY, session_id BLOB NOT NULL, purpose TEXT NOT NULL, expires_at INTEGER NOT NULL);
-        `);
+    protected migrateStorage() {
+        migrate(this.db, migrations);
+    }
+
+    protected get auth() {
+        this.authInstance ??= createAuth(this.db, this.authSecret(), this.gate);
+        return this.authInstance;
+    }
+
+    protected authSecret() {
+        const stored = this.ctx.storage.kv.get<string>('auth_secret');
+        if (stored) return stored;
+        const created = crypto.getRandomValues(new Uint8Array(32)).toHex();
+        this.ctx.storage.kv.put('auth_secret', created);
+        return created;
     }
 
     async fetch(request: Request) {
+        const { pathname } = new URL(request.url);
+        if (pathname.startsWith('/api/auth/')) return this.authenticate(request);
+        const session = await this.auth.api.getSession({ headers: request.headers });
+        if (session) return this.accept(session.session.id);
         const token = parse(request.headers.get('Cookie') ?? '')[sessionCookie] ?? '';
         const id = await digest(token);
         if (!this.activeSession(id)) return new Response(null, { status: 401 });
         const [client, server] = Object.values(new WebSocketPair());
         this.ctx.acceptWebSocket(server, [socketTag(id)]);
         return new Response(null, { status: 101, webSocket: client });
+    }
+
+    protected accept(tag: string) {
+        const [client, server] = Object.values(new WebSocketPair());
+        this.ctx.acceptWebSocket(server, [tag]);
+        return new Response(null, { status: 101, webSocket: client });
+    }
+
+    protected async authenticate(request: Request) {
+        const ending = new URL(request.url).pathname.endsWith('/sign-out') ? await this.auth.api.getSession({ headers: request.headers }) : null;
+        const response = await this.auth.handler(request);
+        if (ending && response.ok) this.closeSockets(this.ctx.getWebSockets(ending.session.id));
+        return response;
+    }
+
+    async authSession(headers: Headers) {
+        const session = await this.auth.api.getSession({ headers });
+        return session && { email: session.user.email, sessionId: session.session.id };
     }
 
     async webhookApp() {
@@ -351,7 +376,7 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async issueSetupCode() {
-        const claimed = Boolean(this.owner());
+        const claimed = Boolean(this.owner()) || this.gate.claimed();
         const now = Date.now();
         if (claimed || this.issuedUntil > now) return { claimed, code: null };
         this.issuedUntil = now + codeLifetimeMs;
@@ -467,6 +492,20 @@ export class Coordinator extends DurableObject<Env> {
                 .toArray()
                 .map(({ tag }) => tag)
         );
+        const authSessions = this.db
+            .select({ id: session.id })
+            .from(session)
+            .where(
+                and(
+                    gt(session.expiresAt, new Date()),
+                    inArray(
+                        session.id,
+                        sockets.map(({ tag }) => tag)
+                    )
+                )
+            )
+            .all();
+        for (const { id } of authSessions) signedIn.add(id);
         for (const { socket, tag } of sockets) {
             if (signedIn.has(tag)) socket.send(changedMessage);
             else this.closeSockets([socket]);
@@ -499,7 +538,8 @@ export class Coordinator extends DurableObject<Env> {
         this.closeSockets(this.ctx.getWebSockets());
         await this.ctx.storage.deleteAlarm();
         await this.ctx.storage.deleteAll();
-        this.createTables();
+        this.authInstance = undefined;
+        this.migrateStorage();
         this.github = disconnected;
         this.issuedUntil = 0;
         return uninstalled;
