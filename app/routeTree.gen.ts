@@ -17,6 +17,7 @@ import { Route as OwnerDeployRouteImport } from './routes/_owner/deploy'
 import { Route as OwnerHealthRouteImport } from './routes/_owner/health'
 import { Route as OwnerSetupRouteImport } from './routes/_owner/setup'
 import { Route as OwnerPlaygroundGraphRouteImport } from './routes/_owner/playground.graph'
+import { Route as OwnerPlaygroundHealthRouteImport } from './routes/_owner/playground.health'
 import { Route as OwnerRunsRepoIdRunIdRouteImport } from './routes/_owner/runs.$repoId.$runId'
 
 const OwnerRoute = OwnerRouteImport.update({
@@ -58,6 +59,11 @@ const OwnerPlaygroundGraphRoute = OwnerPlaygroundGraphRouteImport.update({
   path: '/playground/graph',
   getParentRoute: () => OwnerRoute,
 } as any)
+const OwnerPlaygroundHealthRoute = OwnerPlaygroundHealthRouteImport.update({
+  id: '/playground/health',
+  path: '/playground/health',
+  getParentRoute: () => OwnerRoute,
+} as any)
 const OwnerRunsRepoIdRunIdRoute = OwnerRunsRepoIdRunIdRouteImport.update({
   id: '/runs/$repoId/$runId',
   path: '/runs/$repoId/$runId',
@@ -72,6 +78,7 @@ export interface FileRoutesByFullPath {
   '/health': typeof OwnerHealthRoute
   '/setup': typeof OwnerSetupRoute
   '/playground/graph': typeof OwnerPlaygroundGraphRoute
+  '/playground/health': typeof OwnerPlaygroundHealthRoute
   '/runs/$repoId/$runId': typeof OwnerRunsRepoIdRunIdRoute
 }
 export interface FileRoutesByTo {
@@ -82,6 +89,7 @@ export interface FileRoutesByTo {
   '/setup': typeof OwnerSetupRoute
   '/': typeof OwnerIndexRoute
   '/playground/graph': typeof OwnerPlaygroundGraphRoute
+  '/playground/health': typeof OwnerPlaygroundHealthRoute
   '/runs/$repoId/$runId': typeof OwnerRunsRepoIdRunIdRoute
 }
 export interface FileRoutesById {
@@ -94,6 +102,7 @@ export interface FileRoutesById {
   '/_owner/setup': typeof OwnerSetupRoute
   '/_owner/': typeof OwnerIndexRoute
   '/_owner/playground/graph': typeof OwnerPlaygroundGraphRoute
+  '/_owner/playground/health': typeof OwnerPlaygroundHealthRoute
   '/_owner/runs/$repoId/$runId': typeof OwnerRunsRepoIdRunIdRoute
 }
 export interface FileRouteTypes {
@@ -106,6 +115,7 @@ export interface FileRouteTypes {
     | '/health'
     | '/setup'
     | '/playground/graph'
+    | '/playground/health'
     | '/runs/$repoId/$runId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/'
     | '/playground/graph'
+    | '/playground/health'
     | '/runs/$repoId/$runId'
   id:
     | '__root__'
@@ -127,6 +138,7 @@ export interface FileRouteTypes {
     | '/_owner/setup'
     | '/_owner/'
     | '/_owner/playground/graph'
+    | '/_owner/playground/health'
     | '/_owner/runs/$repoId/$runId'
   fileRoutesById: FileRoutesById
 }
@@ -194,6 +206,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OwnerPlaygroundGraphRouteImport
       parentRoute: typeof OwnerRoute
     }
+    '/_owner/playground/health': {
+      id: '/_owner/playground/health'
+      path: '/playground/health'
+      fullPath: '/playground/health'
+      preLoaderRoute: typeof OwnerPlaygroundHealthRouteImport
+      parentRoute: typeof OwnerRoute
+    }
     '/_owner/runs/$repoId/$runId': {
       id: '/_owner/runs/$repoId/$runId'
       path: '/runs/$repoId/$runId'
@@ -210,6 +229,7 @@ interface OwnerRouteChildren {
   OwnerSetupRoute: typeof OwnerSetupRoute
   OwnerIndexRoute: typeof OwnerIndexRoute
   OwnerPlaygroundGraphRoute: typeof OwnerPlaygroundGraphRoute
+  OwnerPlaygroundHealthRoute: typeof OwnerPlaygroundHealthRoute
   OwnerRunsRepoIdRunIdRoute: typeof OwnerRunsRepoIdRunIdRoute
 }
 
@@ -219,6 +239,7 @@ const OwnerRouteChildren: OwnerRouteChildren = {
   OwnerSetupRoute: OwnerSetupRoute,
   OwnerIndexRoute: OwnerIndexRoute,
   OwnerPlaygroundGraphRoute: OwnerPlaygroundGraphRoute,
+  OwnerPlaygroundHealthRoute: OwnerPlaygroundHealthRoute,
   OwnerRunsRepoIdRunIdRoute: OwnerRunsRepoIdRunIdRoute,
 }
 
