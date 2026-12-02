@@ -43,7 +43,7 @@ const change = {
     outcome: 'Failed',
 } satisfies Change;
 
-const render = (view: 'pulls' | 'jobs') =>
+const render = (view: 'pulls' | 'jobs', selected: string[] = []) =>
     renderToStaticMarkup(
         <RouterContextProvider router={router}>
             <TooltipProvider>
@@ -55,6 +55,8 @@ const render = (view: 'pulls' | 'jobs') =>
                     runs={{ 'owner/repository/7/1': {} }}
                     snapshotAt="2026-12-02T10:00:00Z"
                     filter={null}
+                    selected={selected}
+                    onSelectOutcomes={() => {}}
                     onClearFilter={() => {}}
                 />
             </TooltipProvider>
@@ -92,4 +94,15 @@ test('each row has one primary link stretched over it, a branch row shows only t
         expect(markup).toContain('[clip-path:inset(0)]');
         expect(markup).not.toContain('Latest run<');
     }
+});
+
+test('outcomes are a multi-select button group per view, none selected shows all', () => {
+    expect(render('pulls')).toContain('Add rate limiter');
+    expect(render('pulls', ['Succeeded', 'Running'])).not.toContain('Add rate limiter');
+    expect(render('pulls', ['Failed', 'Running'])).toContain('Add rate limiter');
+    expect(render('pulls', ['Job failed'])).toContain('Add rate limiter');
+    expect(render('jobs', ['Succeeded'])).toContain('finished-job');
+    expect(render('jobs', ['Canceled'])).not.toContain('finished-job');
+    expect(render('pulls', ['Failed'])).toContain('aria-pressed="true"');
+    expect(render('pulls')).not.toContain('All outcomes');
 });

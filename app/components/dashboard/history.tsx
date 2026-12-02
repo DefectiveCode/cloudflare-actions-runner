@@ -1,6 +1,6 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
-import { Segmented } from '~/components/app/segmented';
+import { Segmented, ToggleButtons } from '~/components/app/segmented';
 import {
     createColumnHelper,
     flexRender,
@@ -9,7 +9,7 @@ import {
     getPaginationRowModel,
     useReactTable,
     type ColumnDef,
-    type ColumnFiltersState,
+    type FilterFn,
 } from '@tanstack/react-table';
 import { Link } from '@tanstack/react-router';
 import { JobBadge } from '~/components/dashboard/job-badge';
@@ -17,8 +17,6 @@ import { Help } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
 import { Card } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
-import { Label } from '~/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
 import {
     changeOutcomes,
@@ -42,7 +40,8 @@ import type { Job } from '~/lib/proof';
 type Row = { job: Job; launch: Launch | undefined };
 
 const column = createColumnHelper<Row>();
-const allOutcomes = 'all';
+
+const oneOf: FilterFn<any> = (row, id, values: string[]) => values.includes(row.getValue(id));
 
 type RunCellProps = { repoId: number; runId: number; jobId?: number; prefix?: ReactNode; label?: string; name?: string; children: ReactNode };
 
@@ -78,7 +77,13 @@ function GitHubButton({ href, label }: { href: string; label: string }): ReactNo
     );
 }
 
-type CardProps = { filter: string | null; onClearFilter: () => void; toggle: ReactNode };
+type CardProps = {
+    filter: string | null;
+    onClearFilter: () => void;
+    toggle: ReactNode;
+    selected: readonly string[];
+    onSelectOutcomes: (outcomes: string[]) => void;
+};
 
 type TableCardProps<T> = CardProps & {
     title: string;
@@ -88,19 +93,29 @@ type TableCardProps<T> = CardProps & {
     outcomes: readonly string[];
 };
 
-function TableCard<T>({ title, noun, data, columns, outcomes, filter, onClearFilter, toggle }: TableCardProps<T>): ReactNode {
-    const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+function TableCard<T>({
+    title,
+    noun,
+    data,
+    columns,
+    outcomes,
+    filter,
+    onClearFilter,
+    toggle,
+    selected,
+    onSelectOutcomes,
+}: TableCardProps<T>): ReactNode {
+    const chosen = selected.filter((outcome) => outcomes.includes(outcome));
+    const columnFilters = useMemo(() => (chosen.length ? [{ id: 'outcome', value: chosen }] : []), [chosen.join()]);
     const table = useReactTable({
         data,
         columns,
         state: { columnFilters },
-        onColumnFiltersChange: setColumnFilters,
         getCoreRowModel: getCoreRowModel(),
         getFilteredRowModel: getFilteredRowModel(),
         getPaginationRowModel: getPaginationRowModel(),
         initialState: { pagination: { pageSize: 10 } },
     });
-    const outcomeColumn = table.getColumn('outcome')!;
     return (
         <Card id="history" role="region" aria-labelledby="history-title" className="gap-0 overflow-hidden py-0">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4 sm:p-5">
@@ -120,28 +135,7 @@ function TableCard<T>({ title, noun, data, columns, outcomes, filter, onClearFil
                             <Icon name="xmark" size={12} />
                         </Button>
                     )}
-                    <Label htmlFor="outcome-filter" className="text-muted-foreground text-xs">
-                        Outcome
-                    </Label>
-                    <Select
-                        name="outcome"
-                        value={(outcomeColumn.getFilterValue() as string) ?? allOutcomes}
-                        onValueChange={(value) => outcomeColumn.setFilterValue(value === allOutcomes ? undefined : value)}
-                    >
-                        <SelectTrigger id="outcome-filter" className="bg-card min-w-40 data-[size=default]:h-10">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value={allOutcomes} className="min-h-10">
-                                All outcomes
-                            </SelectItem>
-                            {outcomes.map((option) => (
-                                <SelectItem key={option} value={option} className="min-h-10">
-                                    {option}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
+                    <ToggleButtons label="Outcome" values={chosen} options={outcomes} onChange={onSelectOutcomes} />
                 </div>
             </div>
             {table.getRowModel().rows.length ? (
@@ -233,7 +227,7 @@ function JobTable({ records, runs, snapshotAt, ...card }: JobTableProps): ReactN
             column.accessor((row) => result(row.job, row.launch), {
                 id: 'outcome',
                 header: 'Outcome',
-                filterFn: 'equalsString',
+                filterFn: oneOf,
                 cell: ({ getValue }) => <JobBadge result={getValue()} />,
             }),
             column.display({
@@ -297,7 +291,7 @@ const changeColumns = [
             );
         },
     }),
-    change.accessor('outcome', { header: 'Outcome', filterFn: 'equalsString', cell: ({ getValue }) => <JobBadge result={getValue()} /> }),
+    change.accessor('outcome', { header: 'Outcome', filterFn: oneOf, cell: ({ getValue }) => <JobBadge result={getValue()} /> }),
     change.accessor('seconds', { header: 'Job time', cell: ({ getValue }) => <span className="tabular-nums">{duration(getValue())}</span> }),
     change.display({
         id: 'github',

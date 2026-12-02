@@ -14,6 +14,7 @@ export const filterSchema = z.object({
     branch: z.string().optional(),
     pr: z.number().optional(),
     view: z.enum(['pulls', 'jobs']).optional(),
+    outcome: z.array(z.string()).optional(),
     page: z.number().int().positive().optional(),
     show: z.enum(['running', 'pending']).optional(),
     group: z.enum(['job']).optional(),

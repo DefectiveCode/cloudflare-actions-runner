@@ -117,7 +117,15 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
             </div>
             <History
                 view={filter.view ?? 'pulls'}
-                onViewChange={(view) => navigate({ search: (current) => ({ ...current, view }), replace: true, resetScroll: false })}
+                onViewChange={(view) => navigate({ search: ({ outcome, ...current }) => ({ ...current, view }), replace: true, resetScroll: false })}
+                selected={filter.outcome ?? []}
+                onSelectOutcomes={(outcomes) =>
+                    navigate({
+                        search: (current) => ({ ...current, outcome: outcomes.length ? outcomes : undefined }),
+                        replace: true,
+                        resetScroll: false,
+                    })
+                }
                 changes={filterChanges(data.changes, filter)}
                 records={history}
                 runs={runs}
