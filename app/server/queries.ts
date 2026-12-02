@@ -1,5 +1,5 @@
 import { conclusions, periodStart, runKey, type Run, type Snapshot } from '../lib/activity';
-import { claimedProblemReasons, runnerProfile, runnerVersion } from '../lib/cloudflare';
+import { claimedProblemReasons, runnerVersion } from '../lib/cloudflare';
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
 import type { Job } from '../lib/proof';
@@ -17,6 +17,7 @@ const commit = 'COALESCE(runs.head_sha, jobs.head_sha)';
 
 const stopReason = `CASE
     WHEN launches.stopped_at IS NULL THEN NULL
+    WHEN launches.stop_reason = 'abandoned' THEN 'lost'
     WHEN launches.stop_reason IN (SELECT value FROM json_each(?)) AND jobs.completed_at <= launches.stopped_at THEN 'completed'
     ELSE launches.stop_reason
 END`;
@@ -33,7 +34,9 @@ const jobSource = `jobs
     LEFT JOIN runs ON runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.attempt = jobs.attempt
     LEFT JOIN launches ON ${assigned}`;
 
-const searchable = "(launches.name IS NOT NULL OR jobs.status = 'completed')";
+const notSkipped = "jobs.conclusion IS NOT 'skipped'";
+
+const searchable = `(launches.name IS NOT NULL OR jobs.status = 'completed') AND ${notSkipped}`;
 
 const newestFirst = 'jobs.queued_at DESC, jobs.job_id DESC, jobs.attempt DESC';
 
@@ -45,14 +48,13 @@ function records(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
             `SELECT jobs.job_id AS id, jobs.run_id AS runId, jobs.attempt, jobs.name, repositories.full_name AS repository,
                 COALESCE(${branch}, '') AS branch, jobs.html_url AS htmlUrl, jobs.status, jobs.conclusion,
                 ${iso('jobs.queued_at')} AS createdAt, ${iso('jobs.started_at')} AS startedAt, ${iso('jobs.completed_at')} AS completedAt,
-                launches.name AS runnerName, jobs.runner_id AS runnerId, COALESCE(launches.profile, ?) AS profile, jobs.label,
+                launches.name AS runnerName, jobs.runner_id AS runnerId, COALESCE(launches.profile, substr(jobs.label, instr(jobs.label, '/runner=') + 8)) AS profile, jobs.label,
                 COALESCE(${commit}, '') AS headSha, COALESCE(jobs.workflow_name, '') AS workflowName,
                 COALESCE(runs.workflow_path, '') AS workflowPath, COALESCE(runs.event, '') AS event, COALESCE(runs.actor, '') AS actor,
                 COALESCE(runs.title, '') AS displayTitle, NULL AS runnerGroup, runs.pr_number AS prNumber, COALESCE(runs.title, '') AS prTitle
             FROM ${jobSource}
-            WHERE ${where}
+            WHERE (${where}) AND ${notSkipped}
             ORDER BY jobs.queued_at, jobs.job_id, jobs.attempt`,
-            runnerProfile,
             ...values
         )
         .toArray() as unknown as JobRow[];
@@ -127,7 +129,7 @@ export function readSnapshot(
         onboarding,
         liveRunners: sql
             .exec(
-                `SELECT name AS launchId, CASE
+                `SELECT name AS launchId, label, CASE
                     WHEN stop_requested_at IS NOT NULL OR exited_at IS NOT NULL THEN 'stopping'
                     WHEN claimed_at IS NOT NULL THEN 'running'
                     WHEN runner_id IS NOT NULL THEN 'waiting'

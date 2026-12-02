@@ -1,31 +1,37 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
+import { result } from '../app/lib/activity';
 import type { AdmissionCoordinator, TestContainer } from './fixture';
 import { repository, workflowJob } from './payloads';
 import { bundle, coordinator, start, storage } from './runtime';
 
 let runtime: Miniflare;
 
-beforeAll(async () => {
-    runtime = start(await bundle('tests/fixture.ts'), {
+async function boot() {
+    const booted = start(await bundle('tests/fixture.ts'), {
         durableObjects: {
             COORDINATOR: { className: 'AdmissionCoordinator', useSQLite: true },
-            RUNNER: { className: 'TestContainer', useSQLite: true },
+            RUNNERS: { className: 'TestContainer', useSQLite: true },
         },
     });
-    await runtime.ready;
+    await booted.ready;
+    return booted;
+}
+
+beforeAll(async () => {
+    runtime = await boot();
 });
 afterAll(() => runtime.dispose());
 
-async function installation(name: string) {
-    const stub = (await coordinator(runtime, name)) as unknown as AdmissionCoordinator;
+async function installation(name: string, host = runtime) {
+    const stub = (await coordinator(host, name)) as unknown as AdmissionCoordinator;
     let deliveries = 0;
     const send = (id: number, changes: object = {}, from = repository, delivery = `delivery-${deliveries++}`) =>
         stub.recordJob(delivery, from, { ...workflowJob, id, ...changes } as never);
-    const query = async (sql: string, ...values: (string | number)[]) => (await storage(runtime, 'AdmissionCoordinator', name)).exec(sql, ...values);
+    const query = async (sql: string, ...values: (string | number)[]) => (await storage(host, 'AdmissionCoordinator', name)).exec(sql, ...values);
     const launches = () => query('SELECT * FROM launches ORDER BY rowid');
     const stop = (launch: unknown) => query('UPDATE launches SET stopped_at = 1 WHERE name = ?', String(launch));
-    const namespace = await runtime.getDurableObjectNamespace('RUNNER');
+    const namespace = await host.getDurableObjectNamespace('RUNNERS');
     const container = (launch: unknown) => namespace.getByName(String(launch)) as unknown as TestContainer;
     const starts = (launch: unknown) => container(launch).starts();
     const label = async () => (await query('SELECT failures, next_launch_at - last_counted_at AS backoff FROM labels'))[0];
@@ -54,9 +60,9 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
     expect(first).toHaveLength(2);
     expect(first[0]).toMatchObject({
         repo_id: repository.id,
-        label: 'cloudflare=42/runner=2cpu-linux-x64',
+        label: 'cloudflare=42/runner=standard-3',
         runner_id: 1,
-        profile: '2cpu-linux-x64',
+        profile: 'standard-3',
         claimed_at: null,
         stopped_at: null,
         stop_reason: null,
@@ -67,9 +73,11 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
         owner: 'DefectiveCode',
         repo: 'cloudflare-actions-runner',
         name: String(first[0].name),
-        labels: ['cloudflare=42/runner=2cpu-linux-x64'],
+        labels: ['cloudflare=42/runner=standard-3'],
     });
-    expect(await starts(first[0].name)).toEqual([{ env: { ACTIONS_RUNNER_INPUT_JITCONFIG: `jit-${first[0].name}` }, enableInternet: true }]);
+    expect(await starts(first[0].name)).toEqual([
+        { image: 'test-image', instance: 'standard-3', env: { ACTIONS_RUNNER_INPUT_JITCONFIG: `jit-${first[0].name}` }, enableInternet: true },
+    ]);
 
     await send(1, {}, repository, 'delivery-0');
     await send(1);
@@ -91,6 +99,73 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
     await send(3, done);
     expect(await launches()).toHaveLength(5);
     expect((await launches()).filter((row) => row.stopped_at === null)).toHaveLength(2);
+});
+
+test('the label picks the machine type each launch records and starts, and an unknown type is not ours', async () => {
+    const { stub, send, launches, starts } = await installation('machines');
+    await stub.saveSettings({ concurrent: 20, unclaimed: 5, lifetime: 60, retries: 3 });
+    const types = ['lite', 'basic', 'standard-1', 'standard-2', 'standard-3', 'standard-4'] as const;
+    for (const [index, type] of [...types, 'standard-5', '2cpu-linux-x64'].entries()) {
+        await send(index + 1, { run_id: index + 1, labels: [`cloudflare=${index + 1}/runner=${type}`] });
+    }
+    const launched = await launches();
+    expect(launched.map((row) => row.profile)).toEqual([...types]);
+    expect(await Promise.all(launched.map(async (row) => (await starts(row.name))[0]))).toMatchObject(types.map((instance) => ({ instance })));
+    expect((await stub.snapshot(7)).jobs.map((job) => [job.id, job.profile])).toEqual(types.map((type, index) => [index + 1, type]));
+});
+
+test('a completed job stops its container at once, and an unfinished step marks the runner lost whatever GitHub concludes', async () => {
+    const { stub, send, launches, container, until } = await installation('finished');
+    await send(1);
+    await send(2);
+    const [first, second] = await launches();
+    await send(1, running(first.runner_id));
+    await send(2, running(second.runner_id));
+    const failed = (runnerId: unknown, status: string) => ({
+        ...done,
+        conclusion: 'failure',
+        runner_id: runnerId,
+        completed_at: new Date(Date.now() - 1000).toISOString(),
+        steps: [{ name: 'Setup Bun', number: 1, status, conclusion: null }],
+    });
+    await send(1, failed(first.runner_id, 'in_progress'));
+    await send(2, failed(second.runner_id, 'completed'));
+    await until(async () => (await launches()).every((row) => row.stopped_at !== null));
+    await stub.idle();
+    expect([await container(first.name).isRunning(), await container(second.name).isRunning()]).toEqual([false, false]);
+    await send(1, running(first.runner_id));
+    await send(2, failed(second.runner_id, 'completed'));
+
+    const snapshot = await stub.snapshot(7);
+    const reasons = Object.fromEntries(snapshot.launches.map((launch) => [launch.jobId, launch.stopReason]));
+    expect(reasons).toEqual({ 1: 'lost', 2: 'completed' });
+    expect(
+        snapshot.jobs.map((job) =>
+            result(
+                job,
+                snapshot.launches.find((launch) => launch.jobId === job.id)
+            )
+        )
+    ).toEqual(['Runner problem', 'Job failed']);
+
+    await send(2, failed(second.runner_id, 'queued'));
+    expect((await stub.snapshot(7)).launches.find((launch) => launch.jobId === 2)!.stopReason).toBe('lost');
+});
+
+test('a queued job that is later skipped completes, stops driving launches and leaves the dashboard', async () => {
+    const { stub, send, query, launches, stop } = await installation('skipped');
+    await send(1);
+    const [first] = await launches();
+    expect((await stub.snapshot(7)).jobs).toHaveLength(1);
+
+    const skipped = { ...done, conclusion: 'skipped' };
+    await send(1, skipped);
+    await stop(first.name);
+    await send(1, skipped);
+    expect(await query('SELECT status, conclusion FROM jobs')).toEqual([{ status: 'completed', conclusion: 'skipped' }]);
+    expect(await launches()).toHaveLength(1);
+    expect((await stub.snapshot(7)).jobs).toEqual([]);
+    expect((await stub.search('')).jobs).toEqual([]);
 });
 
 test('assigned runners stop covering the queue, per repository', async () => {
@@ -158,7 +233,7 @@ test('failures count once per round, back off, pause the label with one probe an
     const rejected = (await launches()).at(-1)!;
     expect(rejected).toMatchObject({ stop_reason: 'failed_to_start', cleanup: 'removed' });
     expect(await stub.deletions()).toEqual([Number(rejected.runner_id)]);
-    await container(rejected.name).start('late', 60_000);
+    await container(rejected.name).start('late', 'lite', 60_000);
     expect(await starts(rejected.name)).toHaveLength(1);
     const counted = await label();
     await stub.refuseDelete(true);
@@ -179,9 +254,9 @@ test('failures count once per round, back off, pause the label with one probe an
     await container('stopped-first')
         .recreate()
         .catch(() => {});
-    await container('stopped-first').start('jit', 60_000);
+    await container('stopped-first').start('jit', 'lite', 60_000);
     expect(await starts('stopped-first')).toEqual([]);
-    await Promise.all([container('twice').start('jit', 60_000), container('twice').start('jit', 60_000)]);
+    await Promise.all([container('twice').start('jit', 'lite', 60_000), container('twice').start('jit', 'lite', 60_000)]);
     expect(await starts('twice')).toHaveLength(1);
 });
 
@@ -433,8 +508,8 @@ test('a completed runner is only recorded as removed once GitHub confirms it', a
     await send(1);
     const [{ name, runner_id }] = await launches();
     await send(1, running(runner_id));
-    await send(1, { ...done, runner_id });
     await stub.forgetRunner(Number(runner_id));
+    await send(1, { ...done, runner_id });
     await container(name).exit();
     await stub.exited(String(name));
     await until(async () => (await launches())[0].cleanup !== null);
@@ -481,6 +556,22 @@ test('a container exit frees its slot at once and admits the next queued job', a
     await query("UPDATE launches SET stop_by = stopped_at, stop_reason = 'lost' WHERE name = ?", String(third.name));
     await send(3, running(third.runner_id));
     expect((await launches())[2]).toMatchObject({ stop_reason: 'lifetime_limit' });
+});
+
+test('a start Cloudflare refuses after accepting the call is a failed start, and a long lifetime still starts', async () => {
+    const host = await boot();
+    const { stub, send, launches, starts, container, label, closed } = await installation('installation', host);
+    await stub.saveSettings({ concurrent: 1, unclaimed: 5, lifetime: 100_000, retries: 3 });
+    await stub.issueJit('test-quota-refusal');
+    await send(1);
+    await closed();
+    const [refused] = await launches();
+    expect(refused).toMatchObject({ stop_reason: 'failed_to_start', cleanup: 'removed' });
+    expect(await starts(refused.name)).toHaveLength(1);
+    expect((await label()).failures).toBe(1);
+    await container('long').start('jit', 'lite', 100_000 * 60_000);
+    expect(await starts('long')).toHaveLength(1);
+    await host.dispose();
 });
 
 test('lowering the limit drains without stopping runners, and raising it or backfilling admits waiting jobs', async () => {

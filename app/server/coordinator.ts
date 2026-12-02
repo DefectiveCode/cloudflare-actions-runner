@@ -3,7 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { parse } from 'cookie-es';
 import { throttle } from 'es-toolkit';
 import { timingSafeEqual } from 'node:crypto';
-import { retryableReasons, runnerLabel, runnerProfile, type StopReason } from '../lib/cloudflare';
+import { instanceNames, labelInstance, retryableReasons, runnerLabel, type InstanceType, type StopReason } from '../lib/cloudflare';
 import { appInstallUrl } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { changedMessage, sessionCookie, sessionEnded, signedOutMessage } from '../lib/session';
@@ -58,11 +58,13 @@ type RunPayload = EmitterWebhookEvent<'workflow_run'>['payload']['workflow_run']
 
 export type Repository = Pick<EmitterWebhookEvent<'workflow_job'>['payload']['repository'], 'id' | 'full_name'>;
 
-type Admitted = { name: string; label: string; repository: string; lifetimeMs: number; stopBy: number };
+type Admitted = { name: string; label: string; repository: string; instance: InstanceType; lifetimeMs: number; stopBy: number };
 
 type LiveLaunch = { name: string; runner_id: number | null };
 
-type StoppingLaunch = { runner_id: number | null; claimed_at: number | null; stop_reason: StopReason | null; cleanup: string | null };
+type StoredReason = StopReason | 'abandoned';
+
+type StoppingLaunch = { runner_id: number | null; claimed_at: number | null; stop_reason: StoredReason | null; cleanup: string | null };
 
 type ClosedLaunch = {
     repo_id: number;
@@ -70,7 +72,7 @@ type ClosedLaunch = {
     runner_id: number | null;
     launched_at: number;
     claimed_at: number | null;
-    stop_reason: StopReason;
+    stop_reason: StoredReason;
     cleanup: string | null;
 };
 
@@ -90,6 +92,7 @@ export type WorkflowJob = Pick<
     | 'created_at'
     | 'completed_at'
     | 'runner_id'
+    | 'steps'
 > & { started_at: string | null };
 
 export type WorkflowRun = Pick<RunPayload, 'id' | 'run_attempt' | 'head_branch' | 'head_sha' | 'event' | 'actor' | 'path' | 'pull_requests'> & {
@@ -100,7 +103,8 @@ export type QueuedJobs = { repository: Repository; jobs: WorkflowJob[] };
 
 export const installation = (env: Env) => env.COORDINATOR.getByName('installation');
 
-export const hasRunnerLabel = ({ labels, run_id }: { labels: string[]; run_id: number }) => labels.length === 1 && labels[0] === runnerLabel(run_id);
+export const hasRunnerLabel = ({ labels, run_id }: { labels: string[]; run_id: number }) =>
+    labels.length === 1 && instanceNames.some((instance) => labels[0] === runnerLabel(run_id, instance));
 
 async function settle(work: Promise<unknown>[]) {
     for (const result of await Promise.allSettled(work)) {
@@ -623,7 +627,7 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected running(name: string) {
-        return this.within(this.env.RUNNER.getByName(name).isRunning()).then(
+        return this.within(this.env.RUNNERS.getByName(name).isRunning()).then(
             (running) => running,
             (error) => {
                 console.error(`Runner ${name} could not be probed`, error);
@@ -667,7 +671,7 @@ export class Coordinator extends DurableObject<Env> {
                 .exec<StoppingLaunch>('SELECT runner_id, claimed_at, stop_reason, cleanup FROM launches WHERE name = ? AND stopped_at IS NULL', name)
                 .toArray()[0];
         if (!stopping()) return;
-        await this.within(this.env.RUNNER.getByName(name).stop());
+        await this.within(this.env.RUNNERS.getByName(name).stop());
         const stoppedAt = Date.now();
         if (!(await this.running(name))) this.markDown(name);
         const launch = stopping();
@@ -685,7 +689,7 @@ export class Coordinator extends DurableObject<Env> {
             const closed = sql
                 .exec<ClosedLaunch>(
                     `UPDATE launches SET stop_reason = CASE
-                        WHEN stop_reason = 'lifetime_limit' THEN stop_reason
+                        WHEN stop_reason IN ('lifetime_limit', 'abandoned') THEN stop_reason
                         WHEN claimed_at IS NULL THEN COALESCE(stop_reason, 'failed_to_start')
                         ELSE ${claimedOutcome('stopped_at')}
                     END
@@ -789,6 +793,7 @@ export class Coordinator extends DurableObject<Env> {
         const lifetimeMs = lifetime * 60_000;
         for (const { repo_id, label, repository, wanted, failures } of labels) {
             const paused = failures > retries;
+            const instance = labelInstance(label);
             let count = Math.min(wanted, free, paused ? 1 : free);
             if (paused && count > 0) {
                 sql.exec('UPDATE labels SET next_launch_at = ? WHERE repo_id = ? AND label = ?', now + backoffCapMs, repo_id, label);
@@ -800,25 +805,25 @@ export class Coordinator extends DurableObject<Env> {
                     name,
                     repo_id,
                     label,
-                    runnerProfile,
+                    instance,
                     now,
                     now + unclaimed * 60_000,
                     now + lifetimeMs
                 );
-                admitted.push({ name, label, repository, lifetimeMs, stopBy: now + lifetimeMs });
+                admitted.push({ name, label, repository, instance, lifetimeMs, stopBy: now + lifetimeMs });
             }
         }
         return admitted;
     }
 
-    protected async launch({ name, label, repository, lifetimeMs, stopBy }: Admitted) {
+    protected async launch({ name, label, repository, instance, lifetimeMs, stopBy }: Admitted) {
         const [owner, repo] = repository.split('/');
         const { runnerId, encodedJitConfig } = await this.within(this.github.jitConfig({ owner, repo, name, labels: [label] })).catch((error) => {
             this.recordExit(name);
             throw error;
         });
         this.ctx.storage.sql.exec('UPDATE launches SET runner_id = ? WHERE name = ?', runnerId, name);
-        await this.within(this.env.RUNNER.getByName(name).start(encodedJitConfig, lifetimeMs, stopBy)).catch(async (error) => {
+        await this.within(this.env.RUNNERS.getByName(name).start(encodedJitConfig, instance, lifetimeMs, stopBy)).catch(async (error) => {
             if (!(await this.running(name))) this.recordExit(name);
             throw error;
         });
@@ -827,6 +832,25 @@ export class Coordinator extends DurableObject<Env> {
     protected applyJob(repositoryId: number, job: WorkflowJob) {
         this.insertJob(repositoryId, job, advanceJob);
         if (job.status === 'in_progress' || job.status === 'completed') this.claimLaunch(repositoryId, job);
+        if (job.status === 'completed') this.finishLaunch(repositoryId, job);
+    }
+
+    protected finishLaunch(repositoryId: number, { runner_id, steps }: WorkflowJob) {
+        const { sql } = this.ctx.storage;
+        if (steps.some((step) => step.status !== 'completed')) {
+            sql.exec(
+                "UPDATE launches SET stop_reason = 'abandoned' WHERE repo_id = ? AND runner_id = ? AND stop_reason IS NOT 'lifetime_limit'",
+                repositoryId,
+                runner_id
+            );
+        }
+        sql.exec(
+            `UPDATE launches SET stop_requested_at = ?, retry_at = NULL
+            WHERE repo_id = ? AND runner_id = ? AND stopped_at IS NULL AND stop_requested_at IS NULL`,
+            Date.now(),
+            repositoryId,
+            runner_id
+        );
     }
 
     protected claimLaunch(repositoryId: number, { runner_id }: WorkflowJob) {
@@ -844,7 +868,7 @@ export class Coordinator extends DurableObject<Env> {
         }
         sql.exec(
             `UPDATE launches SET stop_reason = ${claimedOutcome('stopped_at')}
-            WHERE repo_id = ? AND runner_id = ? AND stopped_at IS NOT NULL AND stop_reason NOT IN ('lifetime_limit', 'completed')`,
+            WHERE repo_id = ? AND runner_id = ? AND stopped_at IS NOT NULL AND stop_reason NOT IN ('lifetime_limit', 'abandoned', 'completed')`,
             repositoryId,
             runner_id
         );
@@ -894,7 +918,7 @@ export class Coordinator extends DurableObject<Env> {
             job.run_attempt,
             job.run_id,
             job.name,
-            runnerLabel(job.run_id),
+            job.labels[0],
             job.html_url,
             job.status,
             job.conclusion,

@@ -1,5 +1,6 @@
+import { countBy } from 'es-toolkit';
 import { z } from 'zod';
-import { claimedProblemReasons, type StopReason } from './cloudflare';
+import { claimedProblemReasons, instanceTypes, type InstanceType, type StopReason } from './cloudflare';
 import { elapsedMs } from './jobs';
 import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
@@ -20,7 +21,7 @@ export const problemReasons = {
     },
     lost: {
         label: 'Runner lost',
-        help: 'The container stopped while its job was still running, before GitHub reported the job complete.',
+        help: 'The container stopped or stopped responding while its job was still running, so the job did not finish its steps.',
     },
 } as const satisfies Record<Exclude<StopReason, 'completed'>, { label: string; help: string }>;
 
@@ -31,7 +32,7 @@ export type Launch = Readonly<{
     jobId: number | null;
     repository: string;
     runnerName: string;
-    profile: string;
+    profile: InstanceType;
     launchedAt: string;
     claimedAt: string | null;
     stoppedAt: string | null;
@@ -61,22 +62,49 @@ export type Snapshot = Readonly<{
     health: Health;
     limits: Readonly<Limits>;
     onboarding: Onboarding;
-    liveRunners: readonly Readonly<{ launchId: string; state: RunnerState }>[];
+    liveRunners: readonly Readonly<{ launchId: string; label: string; state: RunnerState }>[];
     launches: readonly Launch[];
     stalled: readonly Readonly<{ repository: string; label: string; jobId: number | null }>[];
     jobs: readonly Job[];
     runs: Readonly<Record<string, Run>>;
 }>;
 
+export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped';
+
+export function queuedRows({ jobs, launches, liveRunners, stalled }: Snapshot) {
+    const key = (repository: string, label: string) => `${repository} ${label}`;
+    const repositories = new Map(launches.map((launch) => [launch.id, launch.repository]));
+    const live = new Set(liveRunners.map(({ launchId }) => launchId));
+    const held = new Set(launches.filter(({ id }) => live.has(id)).map(({ jobId }) => jobId));
+    const unassigned = countBy(
+        liveRunners.filter(({ state }) => state === 'starting' || state === 'waiting'),
+        ({ launchId, label }) => key(repositories.get(launchId)!, label)
+    );
+    const state = (job: Job): QueueState => {
+        if (stalled.some((entry) => entry.jobId === job.id)) return 'dropped';
+        if (stalled.some((entry) => entry.jobId === null && entry.repository === job.repository && entry.label === job.label)) return 'paused';
+        const own = key(job.repository, job.label);
+        if (!unassigned[own]) return 'waiting';
+        unassigned[own]--;
+        return 'starting';
+    };
+    return jobs.filter((job) => job.status === 'queued' && !held.has(job.id)).map((job) => ({ job, state: state(job) }));
+}
+
 export const runKey = ({ repository, runId, attempt }: Pick<Job, 'repository' | 'runId' | 'attempt'>) => `${repository}/${runId}/${attempt}`;
 
-export const rate = { since: '2026-11-13', perSecond: 8 * 0.0000025 + 16 * 0.00000007 + 2 * 0.00002 };
+export const listPrices = { since: '2026-11-13', vcpuSecond: 0.00002, memoryGibSecond: 0.0000025, diskGbSecond: 0.00000007 };
+
+export function ratePerSecond(instance: InstanceType) {
+    const { vcpu, memoryGib, diskGb } = instanceTypes[instance];
+    return vcpu * listPrices.vcpuSecond + memoryGib * listPrices.memoryGibSecond + diskGb * listPrices.diskGbSecond;
+}
 
 export const costHelp =
     'Upper-bound estimate at Cloudflare list price from container launch to stop, assuming full CPU. Excludes included allowances, Workers/Durable Object fees and egress. Not an invoice.';
 
 export const cost = (launch: Launch | undefined, snapshotAt: string) =>
-    launch ? (elapsedMs(launch.launchedAt, launch.stoppedAt ?? snapshotAt) / 1000) * rate.perSecond : 0;
+    launch ? (elapsedMs(launch.launchedAt, launch.stoppedAt ?? snapshotAt) / 1000) * ratePerSecond(launch.profile) : 0;
 export const totalCost = (launches: readonly Launch[], snapshotAt: string) => launches.reduce((sum, launch) => sum + cost(launch, snapshotAt), 0);
 export const money = (value: number) => (value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`);
 
@@ -95,7 +123,6 @@ export const conclusions: Record<string, Result> = {
     timed_out: 'Job failed',
     startup_failure: 'Job failed',
     cancelled: 'Canceled',
-    skipped: 'Canceled',
     action_required: 'Canceled',
     stale: 'Canceled',
 };

@@ -1,20 +1,24 @@
 import { DurableObject } from 'cloudflare:workers';
+import type { InstanceType } from '../lib/cloudflare';
 import { installation } from './coordinator';
 import type { Env } from './env';
 
 type Launch = { lifetimeMs: number };
 
-export class RunnerContainer extends DurableObject<Env> {
+const inactivityCapMs = 6 * 60 * 60 * 1000;
+const inactivityTimeout = (lifetimeMs: number) => Math.min(lifetimeMs, inactivityCapMs);
+
+export class Runner extends DurableObject<Env> {
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
         const container = ctx.container;
         if (!container?.running) return;
 
-        void ctx.blockConcurrencyWhile(() => container.setInactivityTimeout(ctx.storage.kv.get<Launch>('launch')!.lifetimeMs));
+        void ctx.blockConcurrencyWhile(() => container.setInactivityTimeout(inactivityTimeout(ctx.storage.kv.get<Launch>('launch')!.lifetimeMs)));
         ctx.waitUntil(this.observeExit(container));
     }
 
-    async start(jitConfig: string, lifetimeMs: number, stopBy?: number) {
+    async start(jitConfig: string, instance: InstanceType, lifetimeMs: number, stopBy?: number) {
         const storage = this.ctx.storage;
         const claimed = await storage.transaction(async (txn) => {
             if (await txn.get('launch')) return false;
@@ -27,9 +31,14 @@ export class RunnerContainer extends DurableObject<Env> {
         if (storage.kv.get('stopped') || (stopBy && Date.now() >= stopBy)) return;
 
         const container = this.ctx.container!;
-        container.start({ env: { ACTIONS_RUNNER_INPUT_JITCONFIG: jitConfig }, enableInternet: true });
+        container.start({
+            image: container.images.base,
+            instance,
+            env: { ACTIONS_RUNNER_INPUT_JITCONFIG: jitConfig },
+            enableInternet: true,
+        });
         this.ctx.waitUntil(this.observeExit(container));
-        await container.setInactivityTimeout(lifetimeMs);
+        await container.setInactivityTimeout(inactivityTimeout(lifetimeMs));
     }
 
     async alarm() {

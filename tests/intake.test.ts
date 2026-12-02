@@ -49,7 +49,7 @@ test('signed job deliveries apply once and never move a job backwards', async ()
         attempt: 1,
         run_id: 42,
         name: 'Cloudflare runner proof',
-        label: 'cloudflare=42/runner=2cpu-linux-x64',
+        label: 'cloudflare=42/runner=standard-3',
         html_url: workflowJob.html_url,
         status: 'queued',
         conclusion: null,
@@ -177,7 +177,7 @@ test('backfill inserts missing jobs and only advances waiting ones, and unrelate
     await deliver('workflow_job', 'held', { action: 'waiting', workflow_job: job(3, { status: 'waiting' }) });
     await deliver('workflow_job', 'busy', { action: 'in_progress', workflow_job: job(8, running) });
     const before = await journal();
-    for (const [index, labels] of [['ubuntu-latest'], ['cloudflare=41/runner=2cpu-linux-x64'], ['self-hosted', ...workflowJob.labels]].entries()) {
+    for (const [index, labels] of [['ubuntu-latest'], ['cloudflare=41/runner=standard-3'], ['self-hosted', ...workflowJob.labels]].entries()) {
         expect(await deliver('workflow_job', `other-${index}`, { action: 'queued', workflow_job: job(7, { labels }) })).toBe(204);
     }
     expect(await journal()).toEqual(before);

@@ -9,8 +9,8 @@ import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { costHelp, money, rate } from '~/lib/activity';
-import { runnerLabel } from '~/lib/cloudflare';
+import { costHelp, money, ratePerSecond } from '~/lib/activity';
+import { instanceNames, instanceSpec, runnerLabel, type InstanceType } from '~/lib/cloudflare';
 import { validatedForm } from '~/lib/form';
 import { appEvents, appInstallUrl, appName, appNameLimit, appPermissions, appSchema } from '~/lib/github-app';
 import { quantity } from '~/lib/jobs';
@@ -20,7 +20,9 @@ import type { Installation } from '~/lib/activity';
 import type { Limits } from '~/lib/limits';
 import type { Onboarding } from '~/lib/onboarding';
 
-const line = `runs-on: ${runnerLabel('${{ github.run_id }}')}`;
+const largest = instanceNames.at(-1)!;
+const hourly = (instance: InstanceType) => money(ratePerSecond(instance) * 3600);
+const runsOn = (instance: InstanceType) => `runs-on: ${runnerLabel('${{ github.run_id }}', instance)}`;
 
 const grants = [
     ...appPermissions.map(({ name, access, reason }) => ({ name, access, reason })),
@@ -236,11 +238,12 @@ export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () =>
             <p className="text-sm">These cap what can run, and for how long, on your Cloudflare bill. You can change them later.</p>
             <div className="bg-muted rounded-lg px-3 py-3">
                 <p className="flex flex-wrap items-center gap-x-1.5 text-sm font-semibold">
-                    Up to {money(rate.perSecond * 3600)} per runner-hour
+                    Up to {hourly(largest)} per runner-hour
                     <Help field="worst-case cost">{costHelp}</Help>
                 </p>
                 <p className="text-muted-foreground mt-1 text-xs">
-                    Upper bound at Cloudflare list price on standard-3. The maximum lifetime limits how long one runner can accrue it.
+                    Upper bound at Cloudflare list price on {largest}, the largest machine type; smaller types cost less. The maximum lifetime limits
+                    how long one runner can accrue it.
                     <Help field="list price">The published price before any included allowance or discount.</Help>
                 </p>
             </div>
@@ -264,15 +267,24 @@ export function TestStep({ firstJob, repositories }: { firstJob: Onboarding['fir
     return (
         <>
             <p className="text-sm">
-                Add this line to any job you want to run here.
+                Add one of these lines to any job you want to run here. The name after <code>runner=</code> picks the Cloudflare machine type.
                 <Help field="runs-on">The workflow setting that tells GitHub which runner a job needs.</Help>
             </p>
-            <div className="bg-night flex flex-wrap items-center justify-end gap-2 rounded-lg p-3 text-white">
-                <pre className="min-w-0 grow basis-64 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap">
-                    <code>{line}</code>
-                </pre>
-                <CopyButton value={line} variant="ghost" className="text-white hover:bg-white/15 hover:text-white" />
-            </div>
+            <ul aria-label="Machine types" className="space-y-3">
+                {instanceNames.map((instance) => (
+                    <li key={instance} className="space-y-1.5">
+                        <p className="text-muted-foreground text-xs">
+                            {instanceSpec(instance)} · up to {hourly(instance)} per hour
+                        </p>
+                        <div className="bg-night flex flex-wrap items-center justify-end gap-2 rounded-lg p-3 text-white">
+                            <pre className="min-w-0 grow basis-64 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap">
+                                <code>{runsOn(instance)}</code>
+                            </pre>
+                            <CopyButton value={runsOn(instance)} variant="ghost" className="text-white hover:bg-white/15 hover:text-white" />
+                        </div>
+                    </li>
+                ))}
+            </ul>
             <ul aria-label="Actions pages" className="flex flex-wrap gap-x-5">
                 {repositories.map((repository) => (
                     <li key={repository}>

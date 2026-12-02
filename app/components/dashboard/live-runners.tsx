@@ -9,16 +9,17 @@ import { Progress } from '~/components/ui/progress';
 import { duration, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
-import { runKey, type RunnerState, type Snapshot } from '~/lib/activity';
+import { queuedRows, runKey, type QueueState, type RunnerState, type Snapshot } from '~/lib/activity';
 
-const states: Record<RunnerState, { label: string; tone: string }> = {
+const runnerCopy: Record<RunnerState, { label: string; tone: string }> = {
     starting: { label: 'Starting', tone: 'bg-secondary text-secondary-foreground' },
     waiting: { label: 'Waiting for job', tone: 'bg-warning-surface text-warning' },
     running: { label: 'Running', tone: 'bg-success-surface text-success' },
     stopping: { label: 'Stopping', tone: 'bg-secondary text-muted-foreground' },
 };
 
-const queueStates = {
+const queueCopy: Record<QueueState, { label: string; help: string | null }> = {
+    starting: { label: 'Runner starting', help: null },
     waiting: { label: 'Waiting for a free slot', help: null },
     paused: {
         label: 'Paused after repeated runner failures',
@@ -33,18 +34,13 @@ const queueStates = {
 const row = 'flex w-full flex-col items-stretch gap-2 px-2 py-3 text-left';
 
 export function LiveRunners({ snapshot }: { snapshot: Snapshot }): ReactNode {
-    const { liveRunners, launches, jobs, runs, limits, stalled } = snapshot;
+    const { liveRunners, launches, jobs, runs, limits } = snapshot;
     const now = useNow(snapshot.snapshotAt);
     const live = liveRunners.map(({ launchId, state }) => {
         const launch = launches.find((item) => item.id === launchId)!;
         return { launch, state, job: jobs.find((item) => item.id === launch.jobId) };
     });
-    const queued = jobs.filter((job) => job.status === 'queued' && !live.some((runner) => runner.launch.jobId === job.id));
-    const queueState = ({ id, repository, label }: (typeof queued)[number]) => {
-        if (stalled.some((entry) => entry.jobId === id)) return queueStates.dropped;
-        const paused = stalled.some((entry) => entry.jobId === null && entry.repository === repository && entry.label === label);
-        return paused ? queueStates.paused : queueStates.waiting;
-    };
+    const queued = queuedRows(snapshot);
     return (
         <Card role="region" aria-labelledby="live-title" className="min-w-0 gap-3 py-4 sm:py-5">
             <CardHeader className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 sm:px-5">
@@ -68,8 +64,8 @@ export function LiveRunners({ snapshot }: { snapshot: Snapshot }): ReactNode {
                         const content = (
                             <>
                                 <span className="flex flex-wrap items-center justify-between gap-2">
-                                    <Badge variant="secondary" className={cn('rounded-full', states[state].tone)}>
-                                        {states[state].label}
+                                    <Badge variant="secondary" className={cn('rounded-full', runnerCopy[state].tone)}>
+                                        {runnerCopy[state].label}
                                     </Badge>
                                     <span className="text-muted-foreground text-xs font-normal tabular-nums">
                                         {duration(elapsed)} · {left} min left
@@ -110,8 +106,8 @@ export function LiveRunners({ snapshot }: { snapshot: Snapshot }): ReactNode {
                     })}
                 </ul>
                 <ul aria-label="Queued jobs" className="mt-3 space-y-2">
-                    {queued.map((job) => {
-                        const { label, help } = queueState(job);
+                    {queued.map(({ job, state }) => {
+                        const { label, help } = queueCopy[state];
                         return (
                             <li
                                 key={job.id}

@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
 import { cost, costHelp, isProblem, money, problemReasons, totalCost, type ProblemLaunch, type ProblemReason, type Records } from '~/lib/activity';
+import { instanceSpec } from '~/lib/cloudflare';
 import { clock, duration, secondsBetween, shortDate, utc } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 
@@ -38,7 +39,7 @@ function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job
                     <Field label="Runner name" help="The name given to this one-time runner.">
                         <Truncated value={launch.runnerName} />
                     </Field>
-                    <Field label="Runner profile" help="2 vCPU, 8 GiB memory and 16 GB disk on Cloudflare Containers standard-3.">
+                    <Field label="Machine type" help={`${instanceSpec(launch.profile)}.`}>
                         <Truncated value={launch.profile} />
                     </Field>
                     <Field label="Repository" help="The repository whose job caused this runner to launch.">

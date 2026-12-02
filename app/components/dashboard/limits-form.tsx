@@ -29,7 +29,7 @@ export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSa
             onInput={(event) => (event.currentTarget.elements.namedItem('unclaimed') as HTMLInputElement).setCustomValidity('')}
             className="space-y-5"
         >
-            {limitFields.map(({ name, label, min, max, hint }) => (
+            {limitFields.map(({ name, label, min, hint }) => (
                 <div key={name} className="space-y-1.5">
                     <Label htmlFor={`limit-${name}`}>{label}</Label>
                     <Input
@@ -37,7 +37,6 @@ export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSa
                         name={name}
                         type="number"
                         min={min}
-                        max={max}
                         step={1}
                         inputMode="numeric"
                         defaultValue={limits[name]}
@@ -46,7 +45,7 @@ export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSa
                         className="h-11 font-mono"
                     />
                     <p id={`hint-${name}`} className="text-muted-foreground text-xs">
-                        {hint} Range: {min}–{max}.
+                        {hint} Minimum: {min}.
                     </p>
                 </div>
             ))}
