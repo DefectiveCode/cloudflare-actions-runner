@@ -138,7 +138,9 @@ export class AdmissionCoordinator extends TestCoordinator {
 
     async stored() {
         const tables = this.ctx.storage.sql
-            .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '[_]cf*' AND name NOT GLOB 'sqlite*'")
+            .exec<{ name: string }>(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '[_]cf*' AND name NOT GLOB 'sqlite*' AND name <> '__drizzle_migrations'"
+            )
             .toArray();
         const rows = tables.reduce(
             (total, { name }) => total + this.ctx.storage.sql.exec<{ rows: number }>(`SELECT COUNT(*) AS rows FROM ${name}`).one().rows,
