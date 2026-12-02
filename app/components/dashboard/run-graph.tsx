@@ -20,15 +20,17 @@ const size = { width: 240, height: 76 };
 type JobNode = Node<{ node: GraphNode; now: string; selected: boolean; onLogs: (id: string) => void }, 'job'>;
 
 const tones: Record<DisplayState, string> = {
-    running: '[--tone:var(--success)]',
-    starting: '[--tone:var(--chart-warning)]',
-    failed: '[--tone:var(--destructive)] bg-destructive/5',
-    queued: '[--tone:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)]',
-    waiting: '[--tone:color-mix(in_srgb,var(--muted-foreground)_60%,transparent)] border-dashed outline-dashed',
-    succeeded: '[--tone:color-mix(in_srgb,var(--success)_40%,transparent)]',
-    canceled: '[--tone:var(--muted-foreground)]',
-    skipped: '[--tone:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)] border-dashed outline-dashed opacity-60',
-    not_run: '[--tone:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)] border-dashed outline-dashed opacity-60',
+    running: '[--strong:var(--success)] [--tone:var(--success)]',
+    starting: '[--strong:var(--chart-warning)] [--tone:var(--chart-warning)]',
+    failed: '[--strong:var(--destructive)] [--tone:var(--destructive)] bg-destructive/5',
+    queued: '[--strong:var(--muted-foreground)] [--tone:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)]',
+    waiting: '[--strong:var(--muted-foreground)] [--tone:color-mix(in_srgb,var(--muted-foreground)_60%,transparent)] border-dashed outline-dashed',
+    succeeded: '[--strong:var(--success)] [--tone:color-mix(in_srgb,var(--success)_40%,transparent)]',
+    canceled: '[--strong:var(--muted-foreground)] [--tone:var(--muted-foreground)]',
+    skipped:
+        '[--strong:var(--muted-foreground)] [--tone:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)] border-dashed outline-dashed opacity-60',
+    not_run:
+        '[--strong:var(--muted-foreground)] [--tone:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)] border-dashed outline-dashed opacity-60',
 };
 
 const emphasized = 'border-transparent opacity-100 outline-3 -outline-offset-1';
@@ -58,7 +60,7 @@ function JobCard({ data: { node, now, selected, onLogs } }: NodeProps<JobNode>):
             <div
                 style={size}
                 className={cn(
-                    'bg-card text-card-foreground relative rounded-xl border border-(--tone) outline-0 outline-(--tone) shadow-xs transition-colors duration-500',
+                    'bg-card text-card-foreground relative rounded-xl border border-(--tone) outline-0 outline-(--strong) shadow-xs transition-colors duration-500',
                     tones[nodeState(node)],
                     focused,
                     selected && emphasized
