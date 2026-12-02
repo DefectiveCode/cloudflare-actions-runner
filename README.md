@@ -34,6 +34,12 @@ bun run deploy
 
 One TanStack Start Worker in `app/` serves the dashboard and the runners. `dev` and `preview` run it locally (`preview` on `http://127.0.0.1:48174`) and need Docker for the runner container and Node.js, because the Cloudflare Vite plugin does not run under the Bun runtime. `build` writes `dist/`, type-checks and regenerates `app/routeTree.gen.ts`; commit it when routes change.
 
+## Database changes
+
+The installation’s database schema lives in `app/server/schema.ts`, and the SQL that builds it lives in `drizzle/`. To change the schema, edit the schema file, run `bun run db:generate --name <change>` and commit everything it writes. Pending migrations run when the Durable Object next starts, so never edit one that has been deployed.
+
+Review the generated SQL before committing it: `drizzle-kit` `1.0.0-rc.6` leaves `NOT NULL` off text primary keys, so restore it on `deliveries.id` and `launches.name` if a migration recreates either table.
+
 ## Community support
 
 Ask GitHub Actions questions on [Stack Overflow](https://stackoverflow.com/questions/tagged/github-actions).
