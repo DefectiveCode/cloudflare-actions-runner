@@ -68,7 +68,7 @@ function JobCard({ data: { node, now, selected, onLogs } }: NodeProps<JobNode>):
                             {node.name}
                         </span>
                     </span>
-                    <span className="text-muted-foreground w-full truncate text-xs tabular-nums">{summary(node, now)}</span>
+                    <span className="text-muted-foreground line-clamp-2 w-full text-xs leading-4 tabular-nums">{summary(node, now)}</span>
                 </button>
                 {node.jobs.length > 0 && (
                     <Tooltip>
