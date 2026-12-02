@@ -90,8 +90,8 @@ export function Shell({ actions, signedIn = true, children }: { actions?: ReactN
             </main>
             <footer className="bg-night mt-auto text-white">
                 <div className="frame flex min-h-20 flex-wrap items-center justify-between gap-x-5 gap-y-2 py-4">
-                    <p className="text-sm text-white/80">A product built by Defective Code</p>
                     <FooterLogo />
+                    <p className="text-sm text-white/80">© {new Date().getFullYear()} Defective Code</p>
                 </div>
             </footer>
         </>
