@@ -14,10 +14,11 @@ let runtime: Miniflare;
 let origin: URL;
 let cookie: string;
 
-function deploy(options: Record<string, unknown> = {}) {
+function deploy({ bindings, ...options }: Record<string, unknown> = {}) {
     return start(script, {
         ...options,
-        bindings: { CF_VERSION_METADATA: { id: 'first' } },
+        assets: { directory: 'dist/client', binding: 'ASSETS', routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true } },
+        bindings: { CF_VERSION_METADATA: { id: 'first' }, ...(bindings as object) },
         durableObjects: {
             COORDINATOR: { className: 'Coordinator', useSQLite: true },
         },
@@ -389,3 +390,31 @@ test('an app GitHub no longer knows can be created again', async () => {
     expect(await ping(storedSecret)).toBe(401);
     await fresh.dispose();
 }, 60_000);
+
+test('static assets are served by the Worker, behind the Access check', async () => {
+    expect(JSON.parse(await Bun.file('dist/server/wrangler.json').text()).assets).toEqual({
+        binding: 'ASSETS',
+        directory: '../client',
+        run_worker_first: true,
+    });
+    const asset = await fetch(new URL('/favicon.ico', origin));
+    expect([asset.status, asset.headers.get('Content-Type')]).toEqual([200, 'image/vnd.microsoft.icon']);
+
+    const guarded = deploy({ bindings: { ACCESS_AUD: 'aud', ACCESS_TEAM_DOMAIN: 'https://runner-test.cloudflareaccess.com' } });
+    expect((await fetch(new URL('/favicon.ico', await guarded.ready))).status).toBe(403);
+    await guarded.dispose();
+});
+
+test('uninstalling needs the typed word on the server', async () => {
+    const fresh = deploy();
+    const base = await fresh.ready;
+    const { token } = await claim(fresh);
+    const headers = { Cookie: `${sessionCookie}=${token}` };
+    const owner = await coordinator(fresh);
+
+    expect(await (await call('uninstall', 'POST', headers, { confirmation: 'Uninstall' }, base)).text()).toContain('Type uninstall to confirm.');
+    expect(await owner.session(token)).toBe(true);
+    expect((await call('uninstall', 'POST', headers, { confirmation: 'uninstall' }, base)).status).toBe(200);
+    expect(await owner.session(token)).toBe(false);
+    await fresh.dispose();
+});

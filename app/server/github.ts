@@ -16,6 +16,7 @@ export interface GitHubClient {
     jitConfig(request: JitRequest): Promise<{ runnerId: number; encodedJitConfig: string }>;
     deleteRunner(request: RepositoryName & { runnerId: number }): Promise<Deletion>;
     queuedJobs(): Promise<QueuedJobs[]>;
+    uninstall(): Promise<Deletion>;
 }
 
 type Credentials = { appId: number; privateKey: string; installationId: number };
@@ -37,7 +38,16 @@ const refuse = async (): Promise<never> => {
     throw new Error('GitHub App not connected');
 };
 
-export const disconnected: GitHubClient = { connected: false, jitConfig: refuse, deleteRunner: refuse, queuedJobs: refuse };
+export const disconnected: GitHubClient = { connected: false, jitConfig: refuse, deleteRunner: refuse, queuedJobs: refuse, uninstall: refuse };
+
+const deletion = (request: Promise<unknown>) =>
+    request.then(
+        (): Deletion => 'deleted',
+        (error): Deletion => {
+            if (error instanceof RequestError && error.status === 404) return 'absent';
+            throw error;
+        }
+    );
 
 export async function convertManifest(code: string) {
     const { data } = await new TimedOctokit().request('POST /app-manifests/{code}/conversions', { code });
@@ -129,14 +139,9 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
         },
         async deleteRunner({ owner, repo, runnerId }: RepositoryName & { runnerId: number }): Promise<Deletion> {
             const client = await octokit();
-            return client.request('DELETE /repos/{owner}/{repo}/actions/runners/{runner_id}', { owner, repo, runner_id: runnerId }).then(
-                () => 'deleted',
-                (error) => {
-                    if (error instanceof RequestError && error.status === 404) return 'absent';
-                    throw error;
-                }
-            );
+            return deletion(client.request('DELETE /repos/{owner}/{repo}/actions/runners/{runner_id}', { owner, repo, runner_id: runnerId }));
         },
+        uninstall: () => deletion(app.octokit.request('DELETE /app/installations/{installation_id}', { installation_id: installationId })),
         queuedJobs,
     } satisfies GitHubClient & { repositories: () => Promise<Repository[]> };
 }

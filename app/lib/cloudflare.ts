@@ -21,6 +21,10 @@ export type StopReason = (typeof stopReasons)[number];
 export const runnerLabel = (runId: number | string, instance: InstanceType) => `cloudflare=${runId}/runner=${instance}`;
 export const labelInstance = (label: string) => label.slice(label.lastIndexOf('=') + 1) as InstanceType;
 
+const accountDashboard = 'https://dash.cloudflare.com/?to=/:account';
+
+export const workersDashboardUrl = `${accountDashboard}/workers-and-pages`;
+
 export function workerLogsUrl(worker: string): string {
-    return `https://dash.cloudflare.com/?to=/:account/workers/services/view/${worker}/production/observability/logs`;
+    return `${accountDashboard}/workers/services/view/${worker}/production/observability/logs`;
 }

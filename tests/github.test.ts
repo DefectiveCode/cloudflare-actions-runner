@@ -74,3 +74,10 @@ test('a missing runner is absent, and any other refusal is thrown', async () => 
         )
     ).toBe(422);
 });
+
+test('the installation is deleted with the app token, and one already gone is absent', async () => {
+    const { github, uninstall } = client();
+    expect(await uninstall()).toBe('deleted');
+    expect(await uninstall()).toBe('absent');
+    expect(github.calls.map(({ call }) => call)).toEqual(['DELETE /app/installations/99', 'DELETE /app/installations/99']);
+});

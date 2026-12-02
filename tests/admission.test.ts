@@ -602,3 +602,88 @@ test('lowering the limit drains without stopping runners, and raising it or back
     await stub.backfill([{ repository: renamed, jobs: [] }]);
     expect((await launches()).filter((row) => row.stopped_at === null)).toHaveLength(3);
 });
+
+const empty = { rows: 0, keys: [], alarm: null };
+const emptyRunner = { keys: [], alarm: null };
+
+test('a runner stops and erases itself at its deadline, whether or not it ever started', async () => {
+    const { container, starts, until } = await installation('deadline');
+    const erased = (name: string) => until(async () => Bun.deepEquals(await container(name).stored(), emptyRunner));
+
+    await container('expiring').start('jit', 'lite', 60_000, Date.now() + 300);
+    expect(await container('expiring').isRunning()).toBe(true);
+    await erased('expiring');
+    expect(await container('expiring').isRunning()).toBe(false);
+
+    const stopBy = Date.now() + 300;
+    await container('never-started').stop(stopBy);
+    await container('never-started').start('late', 'lite', 60_000, stopBy);
+    expect(await starts('never-started')).toEqual([]);
+    await erased('never-started');
+    await container('never-started').start('later', 'lite', 60_000, stopBy);
+    expect(await starts('never-started')).toEqual([]);
+    await erased('never-started');
+});
+
+test('a closed runner keeps its late-start guard until its deadline', async () => {
+    const { stub, send, launches, starts, container, until } = await installation('closed-guard');
+    await send(1);
+    const [launch] = await launches();
+    await send(1, running(launch.runner_id));
+    await send(1, { ...done, runner_id: launch.runner_id });
+    await until(async () => (await launches())[0].cleanup !== null);
+    await stub.idle();
+    await container(launch.name).start('late', 'lite', 60_000, Number(launch.stop_by));
+    expect(await starts(launch.name)).toHaveLength(1);
+    expect(await container(launch.name).stored()).toEqual({ keys: ['launch', 'stopped'], alarm: Number(launch.stop_by) });
+});
+
+test('uninstalling stops containers, then removes registrations, then the installation, and leaves nothing stored', async () => {
+    const { stub, send, launches, container, until } = await installation('uninstall');
+    await stub.install([repository.full_name]);
+    await stub.watchRemovals();
+    await send(1);
+    await send(2);
+    const [first, second] = await launches();
+    await send(1, running(first.runner_id));
+
+    await stub.refuseDelete(true);
+    expect(await stub.uninstall().then(() => 'finished', String)).toContain('Runner is busy');
+    expect([await container(first.name).isRunning(), await container(second.name).isRunning()]).toEqual([false, false]);
+    expect(await stub.removed()).not.toContain('installation');
+    await send(3);
+    expect(await launches()).toHaveLength(2);
+
+    await stub.refuseDelete(false);
+    await stub.idle();
+    expect(await stub.uninstall()).toEqual({ app: { owner: 'DefectiveCode', slug: 'runner-test' } });
+    const removed = await stub.removed();
+    expect(removed.at(-1)).toBe('installation');
+    expect(removed.slice(0, -1).every((entry) => entry.endsWith('with 0 containers running'))).toBe(true);
+    expect((await stub.deletions()).sort()).toEqual([first.runner_id, second.runner_id].map(Number).sort());
+
+    await stub.exited(String(first.name));
+    await until(async () => (await stub.stored()).alarm === null);
+    expect(await stub.stored()).toEqual(empty);
+    expect([await container(first.name).stored(), await container(second.name).stored()]).toEqual(
+        [first, second].map((launch) => ({ keys: ['launch', 'stopped'], alarm: Number(launch.stop_by) }))
+    );
+    expect(await stub.webhookApp()).toBeUndefined();
+});
+
+test('uninstalling waits for a runner that is still launching', async () => {
+    const { stub, send, launches, container, until } = await installation('uninstall-launching');
+    await stub.install([repository.full_name]);
+    await stub.holdJit();
+    const sending = send(1);
+    await until(async () => (await stub.requests()).length === 1);
+    const [launch] = await launches();
+    const uninstalling = stub.uninstall();
+    await stub.releaseJit();
+    await Promise.all([sending, uninstalling]);
+    expect(await container(launch.name).isRunning()).toBe(false);
+    await container(launch.name).start('late', 'lite', 60_000, Number(launch.stop_by));
+    expect(await container(launch.name).isRunning()).toBe(false);
+    expect((await container(launch.name).stored()).keys).toContain('stopped');
+    expect((await stub.stored()).rows).toBe(0);
+});

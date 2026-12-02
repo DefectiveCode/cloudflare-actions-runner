@@ -56,6 +56,9 @@ function AccountMenu(): ReactNode {
                 <DropdownMenuItem asChild className="min-h-10">
                     <Link to="/deploy">Before you deploy</Link>
                 </DropdownMenuItem>
+                <DropdownMenuItem asChild className="min-h-10">
+                    <Link to="/uninstall">Uninstall</Link>
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem className="min-h-10" onSelect={() => void leave()}>
                     Sign out

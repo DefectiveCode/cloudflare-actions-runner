@@ -52,19 +52,27 @@ type StatePurpose = 'register' | 'install';
 
 export type SignedIn = { token: string } | { error: 'refused' | 'limited' };
 
+export type Uninstalled = { app: { owner: string; slug: string } | null };
+
 type JobPayload = EmitterWebhookEvent<'workflow_job'>['payload']['workflow_job'];
 
 type RunPayload = EmitterWebhookEvent<'workflow_run'>['payload']['workflow_run'];
 
 export type Repository = Pick<EmitterWebhookEvent<'workflow_job'>['payload']['repository'], 'id' | 'full_name'>;
 
-type Admitted = { name: string; label: string; repository: string; instance: InstanceType; lifetimeMs: number; stopBy: number };
+type Admitted = { name: string; label: string; repository: string; instance: InstanceType; lifetimeMs: number };
 
 type LiveLaunch = { name: string; runner_id: number | null };
 
 type StoredReason = StopReason | 'abandoned';
 
-type StoppingLaunch = { runner_id: number | null; claimed_at: number | null; stop_reason: StoredReason | null; cleanup: string | null };
+type StoppingLaunch = {
+    runner_id: number | null;
+    claimed_at: number | null;
+    stop_reason: StoredReason | null;
+    cleanup: string | null;
+    stop_by: number;
+};
 
 type ClosedLaunch = {
     repo_id: number;
@@ -107,9 +115,14 @@ export const hasRunnerLabel = ({ labels, run_id }: { labels: string[]; run_id: n
     labels.length === 1 && instanceNames.some((instance) => labels[0] === runnerLabel(run_id, instance));
 
 async function settle(work: Promise<unknown>[]) {
-    for (const result of await Promise.allSettled(work)) {
-        if (result.status === 'rejected') console.error(result.reason);
-    }
+    const failures = (await Promise.allSettled(work)).filter((result) => result.status === 'rejected');
+    for (const { reason } of failures) console.error(reason);
+    return failures;
+}
+
+async function settleOrThrow(work: Promise<unknown>[]) {
+    const [failure] = await settle(work);
+    if (failure) throw failure.reason;
 }
 
 const digest = (value: string) => crypto.subtle.digest('SHA-256', encoder.encode(value));
@@ -129,14 +142,21 @@ function createSetupCode() {
 export class Coordinator extends DurableObject<Env> {
     protected issuedUntil = 0;
     protected github: GitHubClient = disconnected;
-    protected launching = new Set<string>();
+    protected launching = new Map<string, Promise<void>>();
     protected passing?: Promise<void>;
+    protected draining?: Promise<Uninstalled>;
     protected changed = throttle(() => this.broadcast(), broadcastWindowMs, { edges: ['trailing'] });
     protected callTimeoutMs = 30 * 1000;
 
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
-        ctx.storage.sql.exec(`
+        this.createTables();
+        this.github = this.storedClient();
+        if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
+    }
+
+    protected createTables() {
+        this.ctx.storage.sql.exec(`
             CREATE TABLE IF NOT EXISTS owner (id INTEGER PRIMARY KEY CHECK (id = 1), hash BLOB NOT NULL, salt BLOB NOT NULL, iterations INTEGER NOT NULL, created_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS setup_code (hash BLOB PRIMARY KEY, expires_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS sessions (id BLOB PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
@@ -166,8 +186,6 @@ export class Coordinator extends DurableObject<Env> {
                 client_id TEXT NOT NULL, private_key TEXT NOT NULL, webhook_secret TEXT NOT NULL, installation_id INTEGER);
             CREATE TABLE IF NOT EXISTS github_states (hash BLOB PRIMARY KEY, session_id BLOB NOT NULL, purpose TEXT NOT NULL, expires_at INTEGER NOT NULL);
         `);
-        this.github = this.storedClient();
-        if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
     }
 
     async fetch(request: Request) {
@@ -304,11 +322,28 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async exited(name: string) {
+        if (!this.ctx.storage.sql.exec('SELECT 1 FROM launches WHERE name = ?', name).toArray().length) return;
         this.recordExit(name);
         await this.arm();
     }
 
+    async registeredApp(): Promise<Uninstalled> {
+        const app = this.app();
+        return { app: app ? { owner: app.owner, slug: app.slug } : null };
+    }
+
+    async uninstall() {
+        this.draining ??= this.drain().finally(() => {
+            this.draining = undefined;
+        });
+        return this.draining.catch(async (error) => {
+            await this.arm();
+            throw error;
+        });
+    }
+
     alarm() {
+        if (this.draining) return Promise.resolve();
         this.passing ??= this.pass().finally(() => {
             this.passing = undefined;
         });
@@ -449,6 +484,27 @@ export class Coordinator extends DurableObject<Env> {
         }
     }
 
+    protected async drain(): Promise<Uninstalled> {
+        const { kv, sql } = this.ctx.storage;
+        kv.put('uninstalling', true);
+        await Promise.allSettled([this.passing, ...this.launching.values()]);
+        const live = sql.exec<{ name: string; stop_by: number }>('SELECT name, stop_by FROM launches WHERE stopped_at IS NULL').toArray();
+        await settleOrThrow(live.map(({ name, stop_by }) => this.within(this.env.RUNNERS.getByName(name).stop(stop_by))));
+        if (this.app()?.installation_id) {
+            const registered = sql.exec<{ name: string }>('SELECT name FROM launches WHERE runner_id IS NOT NULL AND cleanup IS NULL').toArray();
+            await settleOrThrow(registered.map(({ name }) => this.deregister(name)));
+            await this.within(this.github.uninstall());
+        }
+        const uninstalled = await this.registeredApp();
+        this.closeSockets(this.ctx.getWebSockets());
+        await this.ctx.storage.deleteAlarm();
+        await this.ctx.storage.deleteAll();
+        this.createTables();
+        this.github = disconnected;
+        this.issuedUntil = 0;
+        return uninstalled;
+    }
+
     protected async pass() {
         const { kv } = this.ctx.storage;
         const now = Date.now();
@@ -511,21 +567,22 @@ export class Coordinator extends DurableObject<Env> {
 
     protected async reconcile() {
         const admitted = this.ctx.storage.transactionSync(() => this.admit());
-        for (const { name } of admitted) this.launching.add(name);
+        const launches = admitted.map((launch) => {
+            const started = this.launch(launch)
+                .finally(() => this.launching.delete(launch.name))
+                .catch((error) => console.error(`Launch ${launch.name} failed`, error));
+            this.launching.set(launch.name, started);
+            return started;
+        });
         if (admitted.length) this.changed();
         await this.arm();
-        await settle(
-            admitted.map((launch) =>
-                this.launch(launch)
-                    .finally(() => this.launching.delete(launch.name))
-                    .catch((error) => console.error(`Launch ${launch.name} failed`, error))
-            )
-        );
+        await settle(launches);
         if (admitted.length) this.changed();
         await this.arm();
     }
 
     protected async arm() {
+        if (this.draining) return;
         const { kv, sql } = this.ctx.storage;
         const tickAt = kv.get<number>('tick_at') ?? Date.now() + tickMs;
         kv.put('tick_at', tickAt);
@@ -668,10 +725,14 @@ export class Coordinator extends DurableObject<Env> {
         const { sql } = this.ctx.storage;
         const stopping = () =>
             sql
-                .exec<StoppingLaunch>('SELECT runner_id, claimed_at, stop_reason, cleanup FROM launches WHERE name = ? AND stopped_at IS NULL', name)
+                .exec<StoppingLaunch>(
+                    'SELECT runner_id, claimed_at, stop_reason, cleanup, stop_by FROM launches WHERE name = ? AND stopped_at IS NULL',
+                    name
+                )
                 .toArray()[0];
-        if (!stopping()) return;
-        await this.within(this.env.RUNNERS.getByName(name).stop());
+        const target = stopping();
+        if (!target) return;
+        await this.within(this.env.RUNNERS.getByName(name).stop(target.stop_by));
         const stoppedAt = Date.now();
         if (!(await this.running(name))) this.markDown(name);
         const launch = stopping();
@@ -770,7 +831,7 @@ export class Coordinator extends DurableObject<Env> {
     protected admit() {
         const sql = this.ctx.storage.sql;
         const now = Date.now();
-        if (!this.github.connected) return [];
+        if (!this.github.connected || this.ctx.storage.kv.get('uninstalling')) return [];
         const { concurrent, unclaimed, lifetime, retries } = this.currentSettings();
         let free = concurrent - sql.exec<{ total: number }>('SELECT COUNT(*) AS total FROM launches WHERE stopped_at IS NULL').one().total;
         const labels = sql
@@ -810,20 +871,22 @@ export class Coordinator extends DurableObject<Env> {
                     now + unclaimed * 60_000,
                     now + lifetimeMs
                 );
-                admitted.push({ name, label, repository, instance, lifetimeMs, stopBy: now + lifetimeMs });
+                admitted.push({ name, label, repository, instance, lifetimeMs });
             }
         }
         return admitted;
     }
 
-    protected async launch({ name, label, repository, instance, lifetimeMs, stopBy }: Admitted) {
+    protected async launch({ name, label, repository, instance, lifetimeMs }: Admitted) {
         const [owner, repo] = repository.split('/');
         const { runnerId, encodedJitConfig } = await this.within(this.github.jitConfig({ owner, repo, name, labels: [label] })).catch((error) => {
             this.recordExit(name);
             throw error;
         });
-        this.ctx.storage.sql.exec('UPDATE launches SET runner_id = ? WHERE name = ?', runnerId, name);
-        await this.within(this.env.RUNNERS.getByName(name).start(encodedJitConfig, instance, lifetimeMs, stopBy)).catch(async (error) => {
+        const { stop_by } = this.ctx.storage.sql
+            .exec<{ stop_by: number }>('UPDATE launches SET runner_id = ? WHERE name = ? RETURNING stop_by', runnerId, name)
+            .one();
+        await this.within(this.env.RUNNERS.getByName(name).start(encodedJitConfig, instance, lifetimeMs, stop_by)).catch(async (error) => {
             if (!(await this.running(name))) this.recordExit(name);
             throw error;
         });

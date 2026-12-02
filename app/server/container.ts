@@ -42,17 +42,23 @@ export class Runner extends DurableObject<Env> {
     }
 
     async alarm() {
-        await this.stop();
+        await this.destroyContainer();
+        await this.ctx.storage.deleteAll();
     }
 
     async isRunning() {
         return this.ctx.container!.running;
     }
 
-    async stop() {
+    async stop(stopBy?: number) {
         const storage = this.ctx.storage;
         storage.kv.put('stopped', true);
+        if (stopBy) await storage.setAlarm(stopBy);
         await storage.sync();
+        await this.destroyContainer();
+    }
+
+    protected async destroyContainer() {
         const container = this.ctx.container!;
         if (container.running) await container.destroy();
     }
