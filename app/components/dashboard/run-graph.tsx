@@ -19,17 +19,22 @@ const size = { width: 240, height: 76 };
 
 type JobNode = Node<{ node: GraphNode; now: string; selected: boolean; onLogs: (id: string) => void }, 'job'>;
 
-const borders: Record<DisplayState, string> = {
-    running: 'border-success',
-    starting: 'border-(--chart-warning)',
-    failed: 'border-destructive bg-destructive/5',
-    queued: 'border-muted-foreground/40',
-    waiting: 'border-muted-foreground/60 border-dashed',
-    succeeded: 'border-success/40',
-    canceled: 'border-muted-foreground',
-    skipped: 'border-dashed opacity-60',
-    not_run: 'border-dashed opacity-60',
+const tones: Record<DisplayState, string> = {
+    running: '[--tone:var(--success)]',
+    starting: '[--tone:var(--chart-warning)]',
+    failed: '[--tone:var(--destructive)] bg-destructive/5',
+    queued: '[--tone:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)]',
+    waiting: '[--tone:color-mix(in_srgb,var(--muted-foreground)_60%,transparent)] border-dashed outline-dashed',
+    succeeded: '[--tone:color-mix(in_srgb,var(--success)_40%,transparent)]',
+    canceled: '[--tone:var(--muted-foreground)]',
+    skipped: '[--tone:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)] border-dashed outline-dashed opacity-60',
+    not_run: '[--tone:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)] border-dashed outline-dashed opacity-60',
 };
+
+const emphasized = 'border-transparent opacity-100 outline-3 -outline-offset-1';
+
+const focused =
+    'has-[>button:focus-visible]:border-transparent has-[>button:focus-visible]:opacity-100 has-[>button:focus-visible]:outline-3 has-[>button:focus-visible]:-outline-offset-1';
 
 function summary({ kind, status, conclusion, startedAt, completedAt, jobs }: GraphNode, now: string) {
     if (kind !== 'job' && jobs.length) {
@@ -53,15 +58,16 @@ function JobCard({ data: { node, now, selected, onLogs } }: NodeProps<JobNode>):
             <div
                 style={size}
                 className={cn(
-                    'bg-card text-card-foreground relative rounded-xl border shadow-xs transition-colors duration-500',
-                    borders[nodeState(node)],
-                    selected && 'ring-ring opacity-100 ring-2'
+                    'bg-card text-card-foreground relative rounded-xl border border-(--tone) outline-0 outline-(--tone) shadow-xs transition-colors duration-500',
+                    tones[nodeState(node)],
+                    focused,
+                    selected && emphasized
                 )}
             >
                 <button
                     type="button"
                     aria-pressed={selected}
-                    className="nopan absolute inset-0 flex cursor-pointer flex-col justify-center gap-1.5 rounded-xl px-3 text-left"
+                    className="nopan absolute inset-0 flex cursor-pointer flex-col justify-center gap-1.5 rounded-xl px-3 text-left focus-visible:outline-none"
                 >
                     <span className="flex w-full items-center gap-2 pe-6">
                         <GraphStatus status={node.status} conclusion={node.conclusion} />
