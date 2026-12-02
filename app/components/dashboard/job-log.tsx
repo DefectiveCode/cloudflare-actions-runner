@@ -16,14 +16,17 @@ function colored(entries: readonly LogEntry[]) {
             <span
                 key={index}
                 className={cn(decorations.includes('bold') && 'font-bold', decorations.includes('underline') && 'underline')}
-                style={{ color: fg ? `rgb(${fg})` : undefined, backgroundColor: bg ? `rgb(${bg})` : undefined }}
+                style={{
+                    color: fg ? (bg ? `rgb(${fg})` : `color-mix(in srgb, rgb(${fg}) 55%, white)`) : undefined,
+                    backgroundColor: bg ? `rgb(${bg})` : undefined,
+                }}
             >
                 {content}
             </span>
         ));
     const line = ({ time, text, level }: LogLine, key: number) => (
         <div key={key} data-error={level === 'error' || undefined} className={cn('flex gap-3 px-3', level && levels[level])}>
-            <time className="shrink-0 text-white/35 select-none">{time}</time>
+            <time className="shrink-0 text-white/50 select-none">{time}</time>
             <span className="min-w-0 wrap-anywhere whitespace-pre-wrap">{spans(text)}</span>
         </div>
     );

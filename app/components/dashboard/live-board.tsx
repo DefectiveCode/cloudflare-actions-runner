@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Segmented } from '~/components/app/segmented';
-import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
+import { CommitLink, GitHubLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
 import { Link } from '@tanstack/react-router';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Help } from '~/components/dashboard/job-field';
@@ -11,7 +11,7 @@ import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { lifetimeWarning, progressOf, progressText } from '~/lib/estimate';
-import { duration, elapsedMs, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
+import { branchUrl, duration, elapsedMs, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
 import {
@@ -157,15 +157,19 @@ function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode 
                     <External href={runUrl(job)} label={`View ${job.workflowName} run on GitHub`} />
                 </h3>
                 <p className="text-muted-foreground flex items-center gap-x-1.5 overflow-hidden font-mono text-[13px] whitespace-nowrap [&_a]:relative [&_a]:z-10">
-                    <RepositoryLink repository={job.repository} /> · <BranchLink repository={job.repository} branch={job.branch} /> ·{' '}
-                    <CommitLink repository={job.repository} sha={job.headSha} />
+                    <RepositoryLink repository={job.repository} /> · <CommitLink repository={job.repository} sha={job.headSha} />
                 </p>
-                {pullRequest && (
-                    <p className="flex items-center gap-x-2 overflow-hidden text-xs [&_a]:relative [&_a]:z-10">
-                        <PullRequestLink repository={job.repository} number={pullRequest.number} />
-                        {group === 'job' && <span className="min-w-0 truncate">{pullRequest.title}</span>}
-                    </p>
-                )}
+                <p className="flex items-center gap-x-2 overflow-hidden text-xs whitespace-nowrap [&_a]:relative [&_a]:z-10">
+                    {pullRequest && <PullRequestLink repository={job.repository} number={pullRequest.number} />}
+                    {pullRequest && group === 'job' && <span className="min-w-0 truncate">{pullRequest.title}</span>}
+                    <GitHubLink
+                        href={branchUrl(job.repository, job.branch)}
+                        title={job.branch}
+                        className="text-muted-foreground min-w-0 font-mono text-[13px]"
+                    >
+                        <span className="truncate">{job.branch}</span>
+                    </GitHubLink>
+                </p>
             </div>
             <ul className="px-2">
                 <AnimatePresence initial={false}>
@@ -225,6 +229,9 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
     });
     const { element, edges, measure, scroll } = useScroller(board);
     const { running, pending, idle, page, pages, total } = board;
+    useEffect(() => {
+        element.current?.scrollTo({ left: 0, behavior: 'instant' });
+    }, [element, page, query.show, query.group]);
     return (
         <Card role="region" aria-labelledby="live-title" className="min-w-0 gap-3 py-4 sm:py-5">
             <CardHeader className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 sm:px-5">
@@ -279,7 +286,7 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
                                 <motion.li
                                     key={key}
                                     {...presence}
-                                    className={cn('w-[min(22rem,85vw)] shrink-0 snap-start', query.group === 'job' ? 'h-48' : 'h-96')}
+                                    className={cn('w-[min(22rem,85vw)] shrink-0 snap-start', query.group === 'job' ? 'h-48' : 'h-[26rem]')}
                                 >
                                     <RunCard rows={rows} pullRequest={pullRequest} group={query.group} now={now} lifetime={limits.lifetime} />
                                 </motion.li>

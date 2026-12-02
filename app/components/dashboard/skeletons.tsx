@@ -7,9 +7,9 @@ export const logBox = 'h-[min(70dvh,32rem)] rounded-lg';
 
 const times = <T,>(count: number, render: (index: number) => T) => Array.from({ length: count }, (_, index) => render(index));
 
-function Loading({ label, children }: { label: string; children: ReactNode }): ReactNode {
+function Loading({ label, children, className = 'space-y-6 sm:space-y-10' }: { label: string; children: ReactNode; className?: string }): ReactNode {
     return (
-        <div role="status" aria-label={label} className="space-y-4 sm:space-y-5">
+        <div role="status" aria-label={label} className={className}>
             {children}
         </div>
     );
@@ -59,7 +59,7 @@ function PanelSkeleton(): ReactNode {
 
 export function RunSkeleton({ selected }: { selected: boolean }): ReactNode {
     return (
-        <Loading label="Loading the run">
+        <Loading label="Loading the run" className="space-y-4 sm:space-y-5">
             <div className="space-y-1.5">
                 <Skeleton className="h-4 w-28" />
                 <Skeleton className="h-[2.4rem] w-64" />
@@ -77,8 +77,8 @@ export function DashboardSkeleton(): ReactNode {
     return (
         <Loading label="Loading the dashboard">
             <Skeleton className="h-16 w-72" />
-            <Skeleton className="h-16 w-full rounded-xl" />
-            <Skeleton className="h-[31rem] w-full rounded-xl" />
+            <Skeleton className="h-[4.25rem] w-full rounded-xl" />
+            <Skeleton className="h-[33rem] w-full rounded-xl" />
             <Skeleton className="h-10 w-full" />
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
                 {times(5, (card) => (

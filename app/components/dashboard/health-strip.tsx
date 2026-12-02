@@ -47,8 +47,8 @@ export function HealthStrip({ health, installation, snapshotAt, update }: Health
     ];
     return (
         <Card role="region" aria-label="Installation health" className="flex-row flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-5">
-            <dl className="divide-border flex flex-wrap items-stretch gap-y-3 divide-x">
-                <div className="flex flex-col gap-0.5 pe-6">
+            <dl className="divide-border grid w-full grid-cols-2 gap-x-4 gap-y-3 sm:flex sm:w-auto sm:flex-wrap sm:items-stretch sm:gap-x-0 sm:divide-x">
+                <div className="flex flex-col items-start gap-0.5 sm:pe-6">
                     <dt className="text-muted-foreground text-[13px]">Status</dt>
                     <dd className="text-sm font-medium">
                         <Link
@@ -61,7 +61,7 @@ export function HealthStrip({ health, installation, snapshotAt, update }: Health
                     </dd>
                 </div>
                 {facts.map(([label, value]) => (
-                    <div key={label} className="flex flex-col gap-0.5 px-6">
+                    <div key={label} className="flex flex-col items-start gap-0.5 sm:px-6">
                         <dt className="text-muted-foreground text-[13px]">{label}</dt>
                         <dd className="text-sm font-medium">
                             <Link to="/health" className={opens} aria-label={`${label}: ${value}, open health`}>
