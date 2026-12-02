@@ -7,6 +7,7 @@ import {
     conclusions,
     cost,
     finishedLingerMs,
+    idleRunners,
     isProblem,
     periodRecords,
     queuedRows,
@@ -234,7 +235,9 @@ test('the oldest queued jobs of a label read as starting, one per unassigned liv
     await launch('stopped', { launched: Date.now(), stopped: Date.now() });
     await query('UPDATE launches SET label = ?', runnerLabel(1, 'standard-3'));
 
-    expect(queued(await snapshot(7))).toEqual([
+    const first = await snapshot(7);
+    expect(idleRunners(first, boardRuns(first, first.snapshotAt).flat())).toBe(1);
+    expect(queued(first)).toEqual([
         [5, 'waiting'],
         [1, 'starting'],
         [2, 'starting'],
@@ -327,7 +330,7 @@ test('search finds a pull request number, branch, commit prefix and literal wild
 });
 
 test('the board keeps live and just-finished jobs, grouped by run with running runs first', async () => {
-    const { job, run, launch, snapshot } = await installation('board');
+    const { query, job, run, launch, snapshot } = await installation('board');
     const now = Date.now();
     const yesterday = at(0, -1);
     await job(1, { run: 1, runner: 1, queued: now - 60_000 });
@@ -342,8 +345,12 @@ test('the board keeps live and just-finished jobs, grouped by run with running r
     await launch('runner-7', { runner: 7, launched: now - 110_000, claimed: true, stopped: now - 90_000, reason: 'lost' });
     await job(8, { run: 6, queued: now - 10_000 });
     await run(1, 'feat/board', { pr: 142 });
+    await launch('booting', { launched: now });
+    await launch('draining', { runner: 9, launched: now });
+    await query("UPDATE launches SET stop_requested_at = ? WHERE name IN ('runner-1', 'draining')", now);
 
     const data = await snapshot(1);
+    expect(idleRunners(data, boardRuns(data, data.snapshotAt).flat())).toBe(2);
     const board = (time: string) => boardRuns(data, time).map((rows) => rows.map(({ job: row, state }) => `${row.id} ${state}`).join(', '));
     const active = ['1 running, 2 waiting', '8 waiting', '3 waiting'];
     expect(board(data.snapshotAt)).toEqual([...active, '4 finished, 5 finished']);

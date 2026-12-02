@@ -10,7 +10,17 @@ import { Progress } from '~/components/ui/progress';
 import { duration, pullRequestUrl, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
-import { boardRuns, claimedLaunches, result, runKey, type BoardRow, type PullRequest, type QueueState, type Snapshot } from '~/lib/activity';
+import {
+    boardRuns,
+    claimedLaunches,
+    idleRunners,
+    result,
+    runKey,
+    type BoardRow,
+    type PullRequest,
+    type QueueState,
+    type Snapshot,
+} from '~/lib/activity';
 
 const queueCopy: Record<QueueState, { label: string; help: string | null }> = {
     starting: { label: 'Runner starting', help: null },
@@ -154,6 +164,7 @@ export function LiveBoard({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const states = cards.flat().map(({ state }) => state);
     const running = states.filter((state) => state === 'running').length;
     const pending = states.filter((state) => state !== 'running' && state !== 'finished').length;
+    const idle = idleRunners(snapshot, cards.flat());
     const job = jobs.find(({ id }) => id === picked);
     const open = (jobId: number, element: HTMLElement) => {
         trigger.current = element;
@@ -168,9 +179,20 @@ export function LiveBoard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                         <h2 id="live-title">Live board</h2>
                     </CardTitle>
                 </div>
-                <Badge variant="outline" className="text-muted-foreground font-mono">
-                    {running} running · {pending} pending · limit {limits.concurrent}
-                </Badge>
+                <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                    {idle > 0 && (
+                        <p className="text-muted-foreground flex items-center gap-1 text-xs">
+                            {quantity(idle, 'idle runner')} holding a slot
+                            <Help field="idle runners">
+                                Runners counted against the concurrent limit with no job on this board: booting with no queued job to take, waiting
+                                for GitHub to give them one, or stopping.
+                            </Help>
+                        </p>
+                    )}
+                    <Badge variant="outline" className="text-muted-foreground font-mono">
+                        {running} running · {pending} pending · limit {limits.concurrent}
+                    </Badge>
+                </div>
             </CardHeader>
             <CardContent className="px-4 sm:px-5">
                 {cards.length === 0 && <p className="text-muted-foreground py-6 text-sm">No running or pending jobs.</p>}

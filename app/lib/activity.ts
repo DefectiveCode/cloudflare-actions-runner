@@ -71,19 +71,20 @@ export type Snapshot = Readonly<{
 
 export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped';
 
+const labelKey = (repository: string, label: string) => `${repository} ${label}`;
+
 export function queuedRows({ jobs, launches, liveRunners, stalled }: Snapshot) {
-    const key = (repository: string, label: string) => `${repository} ${label}`;
     const repositories = new Map(launches.map((launch) => [launch.id, launch.repository]));
     const live = new Set(liveRunners.map(({ launchId }) => launchId));
     const held = new Set(launches.filter(({ id }) => live.has(id)).map(({ jobId }) => jobId));
     const unassigned = countBy(
         liveRunners.filter(({ state }) => state === 'starting' || state === 'waiting'),
-        ({ launchId, label }) => key(repositories.get(launchId)!, label)
+        ({ launchId, label }) => labelKey(repositories.get(launchId)!, label)
     );
     const state = (job: Job): QueueState => {
         if (stalled.some((entry) => entry.jobId === job.id)) return 'dropped';
         if (stalled.some((entry) => entry.jobId === null && entry.repository === job.repository && entry.label === job.label)) return 'paused';
-        const own = key(job.repository, job.label);
+        const own = labelKey(job.repository, job.label);
         if (!unassigned[own]) return 'waiting';
         unassigned[own]--;
         return 'starting';
@@ -115,6 +116,22 @@ export function boardRuns(snapshot: Snapshot, now: string): BoardRow[][] {
     });
     const newest = Object.values(groupBy(rows.reverse(), ({ job }) => runKey(job))).map((run) => run.reverse());
     return sortBy(newest, [(run) => (run.some((row) => row.state === 'running') ? 0 : run.some((row) => row.state !== 'finished') ? 1 : 2)]);
+}
+
+export function idleRunners(snapshot: Snapshot, rows: readonly BoardRow[]) {
+    const repositories = new Map(snapshot.launches.map((launch) => [launch.id, launch.repository]));
+    const busy = new Set(rows.filter((row) => row.state === 'running').map((row) => row.launch!.id));
+    const matched = countBy(
+        rows.filter((row) => row.state === 'starting'),
+        ({ job }) => labelKey(job.repository, job.label)
+    );
+    return snapshot.liveRunners.filter(({ launchId, label, state }) => {
+        if (state === 'running' || busy.has(launchId)) return false;
+        const own = labelKey(repositories.get(launchId)!, label);
+        if (state !== 'starting' || !matched[own]) return true;
+        matched[own]--;
+        return false;
+    }).length;
 }
 
 export const listPrices = { since: '2026-11-13', vcpuSecond: 0.00002, memoryGibSecond: 0.0000025, diskGbSecond: 0.00000007 };
