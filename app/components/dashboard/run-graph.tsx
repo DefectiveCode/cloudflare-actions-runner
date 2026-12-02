@@ -9,6 +9,7 @@ import { GraphStatus, StateGlyph, stateLabel } from '~/components/dashboard/grap
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
+import { edgeDefaults, type EdgeStyle } from '~/lib/edge-style';
 import { displayState, displayStates, edgeState, nodeState, stateLabels, type DisplayState, type GraphNode } from '~/lib/graph';
 import { duration, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
@@ -117,9 +118,10 @@ type CanvasProps = {
     selected: string | undefined;
     onSelect: (id: string) => void;
     onLogs: (id: string) => void;
+    edge?: EdgeStyle;
 };
 
-export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs }: CanvasProps): ReactNode {
+export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs, edge = edgeDefaults.dot }: CanvasProps): ReactNode {
     const [opened] = useState(() => new Date().toISOString());
     const now = useNow(opened);
     const reduced = useReducedMotion();
@@ -136,6 +138,7 @@ export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs }: Ca
                         type: 'job',
                         position: positions.get(node.id)!,
                         ...size,
+                        measured: size,
                         data: { node, now, selected: node.id === selected, onLogs },
                     }))}
                     edges={nodes.flatMap((node) =>
@@ -144,7 +147,7 @@ export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs }: Ca
                             type: 'flow',
                             source: need,
                             target: node.id,
-                            data: { state: edgeState(node), still: Boolean(reduced) },
+                            data: { state: edgeState(node), still: Boolean(reduced), edge },
                         }))
                     )}
                     nodeTypes={nodeTypes}
