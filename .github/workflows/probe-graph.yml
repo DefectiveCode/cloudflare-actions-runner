@@ -19,7 +19,11 @@ jobs:
     needs: setup
     runs-on: cloudflare=${{ github.run_id }}/runner=standard-1
     steps:
-      - run: sleep 20 && echo ok
+      - run: mkdir -p dist && sleep 20 && echo "built at $(date -u)" > dist/build.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: dist/
 
   test:
     needs: setup
