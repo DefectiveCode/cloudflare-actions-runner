@@ -7,11 +7,11 @@ jobs:
   first:
     runs-on: cloudflare=${{ github.run_id }}/runner=standard-1
     steps:
-      - run: sleep 20 && echo ok
+      - run: sleep 60 && echo ok
 
   second:
     name: Second step
     needs: first
     runs-on: cloudflare=${{ github.run_id }}/runner=standard-1
     steps:
-      - run: sleep 20 && echo ok
+      - run: sleep 60 && echo ok

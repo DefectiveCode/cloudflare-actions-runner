@@ -12,14 +12,14 @@ jobs:
   setup:
     runs-on: cloudflare=${{ github.run_id }}/runner=standard-1
     steps:
-      - run: sleep 20 && echo ok
+      - run: sleep 60 && echo ok
 
   build:
     name: Build ${{ github.ref_name }}
     needs: setup
     runs-on: cloudflare=${{ github.run_id }}/runner=standard-1
     steps:
-      - run: mkdir -p dist && sleep 20 && echo "built at $(date -u)" > dist/build.txt
+      - run: mkdir -p dist && sleep 60 && echo "built at $(date -u)" > dist/build.txt
       - uses: actions/upload-artifact@v4
         with:
           name: build-output
@@ -34,21 +34,33 @@ jobs:
         n: [1, 2]
     runs-on: cloudflare=${{ github.run_id }}/runner=standard-1
     steps:
-      - run: sleep 20 && echo ok
+      - run: sleep 60 && echo ok
 
   skipped:
     needs: setup
     if: false
     runs-on: cloudflare=${{ github.run_id }}/runner=standard-1
     steps:
-      - run: sleep 20 && echo ok
+      - run: sleep 60 && echo ok
 
   call:
     needs: setup
     uses: ./.github/workflows/probe-reusable.yml
 
+  lint:
+    needs: setup
+    runs-on: cloudflare=${{ github.run_id }}/runner=standard-1
+    steps:
+      - run: sleep 30 && echo "3 problems found" && exit 1
+
+  report:
+    needs: lint
+    runs-on: cloudflare=${{ github.run_id }}/runner=standard-1
+    steps:
+      - run: echo never runs
+
   deploy:
     needs: [build, test, call]
     runs-on: cloudflare=${{ github.run_id }}/runner=standard-1
     steps:
-      - run: sleep 20 && echo ok
+      - run: sleep 60 && echo ok
