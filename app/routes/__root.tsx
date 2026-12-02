@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
 import { TooltipProvider } from '~/components/ui/tooltip';
+import { productName } from '~/lib/brand';
 import appCss from '~/styles/app.css?url';
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -10,7 +11,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     head: () => ({
         meta: [
             { charSet: 'utf-8' },
-            { title: 'Cloudflare Actions Runner' },
+            { title: productName },
             { name: 'viewport', content: 'width=device-width, initial-scale=1' },
             { name: 'robots', content: 'noindex, nofollow' },
             { name: 'theme-color', content: '#0d1117' },

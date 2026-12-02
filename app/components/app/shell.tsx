@@ -10,6 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Icon } from '~/components/ui/icon';
 import { Logo } from '~/components/ui/logo';
 import { signOut } from '~/lib/auth';
+import { productName } from '~/lib/brand';
 import { limitsQuery } from '~/lib/snapshot';
 
 const dark = 'border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white';
@@ -18,7 +19,7 @@ export function Brand(): ReactNode {
     return (
         <div className="flex min-w-0 items-center gap-2.5">
             <img src="/defective-code-mark.png" alt="" width={32} height={32} className="size-8 shrink-0" />
-            <span className="text-sm font-semibold tracking-tight sm:text-base">Cloudflare Actions Runner</span>
+            <span className="text-sm font-semibold tracking-tight sm:text-base">{productName}</span>
         </div>
     );
 }
@@ -92,7 +93,7 @@ export function Shell({ signedIn = true, children }: { signedIn?: boolean; child
             <header className="bg-night text-white">
                 <div className="frame flex min-h-16 flex-wrap items-center justify-between gap-3 py-2">
                     {signedIn ? (
-                        <Link to="/" aria-label="Cloudflare Actions Runner dashboard" className="inline-flex min-h-11 min-w-0 items-center rounded">
+                        <Link to="/" aria-label={`${productName} dashboard`} className="inline-flex min-h-11 min-w-0 items-center rounded">
                             <Brand />
                         </Link>
                     ) : (
