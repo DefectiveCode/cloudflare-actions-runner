@@ -127,6 +127,7 @@ function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | un
                     pullRequest={pullRequest}
                     launch={claimedLaunches(snapshot!.launches).get(job.id)}
                     snapshotAt={snapshot!.snapshotAt}
+                    runLink={false}
                     open
                     onOpenChange={(open) => !open && setJobId(null)}
                 />

@@ -8,6 +8,7 @@ import {
     useReactTable,
     type ColumnFiltersState,
 } from '@tanstack/react-table';
+import { Link } from '@tanstack/react-router';
 import { JobBadge } from '~/components/dashboard/job-badge';
 import { JobDialog } from '~/components/dashboard/job-dialog';
 import { Help } from '~/components/dashboard/job-field';
@@ -64,27 +65,37 @@ export function History({ records, runs, snapshotAt, filter, onClearFilter }: Hi
                     const { job, launch } = row.original;
                     const pullRequest = runs[runKey(job)].pullRequest;
                     return (
-                        <JobDialog
-                            job={job}
-                            pullRequest={pullRequest}
-                            launch={launch}
-                            snapshotAt={snapshotAt}
-                            trigger={
-                                <Button variant="ghost" className="h-auto min-h-14 flex-col items-start gap-0.5 px-2 text-left">
-                                    <span className="inline-flex items-center gap-1.5 font-semibold">
-                                        {job.name}
-                                        <Icon name="chevron-right" size={10} className="text-muted-foreground" />
-                                    </span>
-                                    <span className="text-muted-foreground font-mono text-xs">
-                                        {job.repository} · {shortDate(job.createdAt)} {clock(job.createdAt)}
-                                    </span>
-                                    <span className="text-muted-foreground font-mono text-xs">
-                                        {job.branch}
-                                        {pullRequest && ` · #${pullRequest.number}`}
-                                    </span>
-                                </Button>
-                            }
-                        />
+                        <div className="flex flex-col items-start">
+                            <JobDialog
+                                job={job}
+                                pullRequest={pullRequest}
+                                launch={launch}
+                                snapshotAt={snapshotAt}
+                                trigger={
+                                    <Button variant="ghost" className="h-auto min-h-14 flex-col items-start gap-0.5 px-2 text-left">
+                                        <span className="inline-flex items-center gap-1.5 font-semibold">
+                                            {job.name}
+                                            <Icon name="chevron-right" size={10} className="text-muted-foreground" />
+                                        </span>
+                                        <span className="text-muted-foreground font-mono text-xs">
+                                            {job.repository} · {shortDate(job.createdAt)} {clock(job.createdAt)}
+                                        </span>
+                                        <span className="text-muted-foreground font-mono text-xs">
+                                            {job.branch}
+                                            {pullRequest && ` · #${pullRequest.number}`}
+                                        </span>
+                                    </Button>
+                                }
+                            />
+                            <Link
+                                to="/runs/$repoId/$runId"
+                                params={{ repoId: job.repoId, runId: job.runId }}
+                                aria-label={`View workflow run for ${job.name}`}
+                                className="inline-flex min-h-8 items-center px-2 text-xs underline underline-offset-4"
+                            >
+                                View run
+                            </Link>
+                        </div>
                     );
                 },
             }),
