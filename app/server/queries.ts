@@ -14,6 +14,7 @@ import { claimedProblemReasons, runnerVersion } from '../lib/cloudflare';
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
 import type { Job } from '../lib/proof';
+import { minimumSamples, sampleWindow, type Estimate } from '../lib/estimate';
 import { jobMatches, searchLimits, searchTerms, type JobGroup, type SearchResults } from '../lib/search';
 
 type JobRow = Omit<Job, 'steps'> & { prNumber: number | null; prTitle: string };
@@ -205,6 +206,41 @@ export function readWorkflows(sql: SqlStorage, repoId: number, runId: number, st
     });
 }
 
+const workflowFile = (table: string) => `substr(${table}.workflow_path, 1, instr(${table}.workflow_path || '@', '@') - 1)`;
+
+export function estimateSql(where: string) {
+    return `WITH targets AS (
+            SELECT jobs.job_id, jobs.repo_id, jobs.name, ${workflowFile('runs')} AS path
+            FROM jobs
+            LEFT JOIN runs ON runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.attempt = jobs.attempt
+            WHERE ${where}
+        ), samples AS (
+            SELECT keys.repo_id, keys.name, keys.path, done.completed_at - done.started_at AS ms,
+                ROW_NUMBER() OVER (PARTITION BY keys.repo_id, keys.path, keys.name ORDER BY done.completed_at DESC, done.job_id DESC) AS recent
+            FROM (SELECT DISTINCT repo_id, name, path FROM targets WHERE path IS NOT NULL) AS keys
+            JOIN jobs AS done ON done.repo_id = keys.repo_id AND done.name = keys.name AND done.status = 'completed'
+                AND done.conclusion = 'success' AND done.started_at IS NOT NULL
+            JOIN runs AS ran ON ran.repo_id = done.repo_id AND ran.run_id = done.run_id AND ran.attempt = done.attempt
+                AND ${workflowFile('ran')} = keys.path
+        ), ranked AS (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY repo_id, path, name ORDER BY ms) AS position,
+                COUNT(*) OVER (PARTITION BY repo_id, path, name) AS total
+            FROM samples WHERE recent <= ${sampleWindow}
+        ), medians AS (
+            SELECT repo_id, path, name, total, AVG(ms) AS ms FROM ranked
+            WHERE position IN ((total + 1) / 2, (total + 2) / 2)
+            GROUP BY repo_id, path, name
+        )
+        SELECT targets.job_id AS id, COALESCE(medians.total, 0) AS samples,
+            CASE WHEN medians.total >= ${minimumSamples} THEN MAX(1, CAST(ROUND(medians.ms / 1000.0) AS INTEGER)) END AS expectedSeconds
+        FROM targets LEFT JOIN medians USING (repo_id, path, name)`;
+}
+
+export function readEstimates(sql: SqlStorage, where: string, ...values: SqlStorageValue[]): Record<number, Estimate> {
+    const rows = sql.exec<{ id: number; samples: number; expectedSeconds: number | null }>(estimateSql(where), ...values).toArray();
+    return Object.fromEntries(rows.map(({ id, ...estimate }) => [id, estimate]));
+}
+
 export function readSnapshot(
     sql: SqlStorage,
     days: number,
@@ -274,6 +310,7 @@ export function readSnapshot(
             .toArray() as unknown as Snapshot['liveRunners'],
         launches: launchRecords(sql, `launches.rowid IN (${periodLaunches})`, from, lingering),
         changes: readChanges(sql, from),
+        estimates: readEstimates(sql, "jobs.status = 'in_progress'"),
         stalled: sql
             .exec(
                 `SELECT repositories.full_name AS repository, labels.label, NULL AS jobId

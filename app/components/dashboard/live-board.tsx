@@ -4,12 +4,13 @@ import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/compo
 import { Link } from '@tanstack/react-router';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Help } from '~/components/dashboard/job-field';
+import { EstimateBar } from '~/components/dashboard/estimate-bar';
 import { StatusDot } from '~/components/dashboard/status-dot';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
-import { Progress } from '~/components/ui/progress';
+import { lifetimeWarning, progressOf, progressText } from '~/lib/estimate';
 import { duration, elapsedMs, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
@@ -53,54 +54,64 @@ const presence = { layout: 'position', initial: { opacity: 0, y: 8 }, animate: {
 
 type JobRowProps = BoardRow & { now: string; lifetime: number };
 
-function JobRow({ job, launch, state, now, lifetime, name = job.name }: JobRowProps & { name?: string }): ReactNode {
+function JobRow({ job, launch, state, estimate, now, lifetime, name = job.name }: JobRowProps & { name?: string }): ReactNode {
     const succeeded = result(job, launch) === 'Succeeded';
     const ran = runtime(job, now);
     const queue = state === 'running' || state === 'finished' ? null : queueCopy[state];
-    const used = state === 'running' ? (secondsBetween(launch!.launchedAt, now) / (lifetime * 60)) * 100 : 0;
+    const used = state === 'running' ? secondsBetween(launch!.launchedAt, now) / (lifetime * 60) : 0;
+    const progress = state === 'running' && estimate ? progressOf(ran!, estimate) : undefined;
+    const notes = [
+        progress?.kind === 'over' && progressText(progress),
+        used >= lifetimeWarning && `${Math.round(used * 100)}% of the ${lifetime} min runner lifetime used`,
+    ].filter(Boolean);
     return (
-        <div className="relative z-10 flex items-center gap-1">
-            <Button
-                asChild
-                variant="ghost"
-                className="h-auto min-h-11 min-w-0 flex-1 flex-col items-stretch gap-1.5 px-2 py-2 text-left whitespace-normal"
-            >
-                <Link to="/runs/$repoId/$runId" params={{ repoId: job.repoId, runId: job.runId }} search={{ job: job.id }}>
-                    <span className="flex w-full items-center gap-2">
-                        {state === 'finished' ? (
-                            <Icon name={succeeded ? 'check' : 'xmark'} size={12} className={succeeded ? 'text-success' : 'text-destructive'} />
-                        ) : (
-                            <StatusDot className={dots[state]} ping={state === 'running' || state === 'starting'} />
-                        )}
-                        <span className="min-w-0 flex-1 truncate" title={name}>
-                            {name}
-                        </span>
-                        <span className="text-muted-foreground max-w-[55%] truncate text-right text-xs font-normal tabular-nums">
-                            {queue && `${queue.label} · ${duration(secondsBetween(job.createdAt, now))}`}
-                            {state === 'running' && (
-                                <>
-                                    <span className="sr-only">Running · </span>
-                                    <span className="font-mono">{job.profile}</span> · {duration(ran!)}
-                                </>
+        <div className="relative z-10">
+            <div className="flex items-center gap-1">
+                <Button
+                    asChild
+                    variant="ghost"
+                    className="h-auto min-h-9 min-w-0 flex-1 flex-col items-stretch px-2 py-1.5 text-left whitespace-normal"
+                >
+                    <Link to="/runs/$repoId/$runId" params={{ repoId: job.repoId, runId: job.runId }} search={{ job: job.id }}>
+                        <span className="flex w-full items-center gap-2">
+                            {state === 'finished' ? (
+                                <Icon name={succeeded ? 'check' : 'xmark'} size={12} className={succeeded ? 'text-success' : 'text-destructive'} />
+                            ) : (
+                                <StatusDot className={dots[state]} ping={state === 'running' || state === 'starting'} />
                             )}
-                            {state === 'finished' && (
-                                <>
-                                    {result(job, launch)}
-                                    {ran !== null && ` · ${duration(ran)}`}
-                                </>
-                            )}
+                            <span className="min-w-0 flex-1 truncate" title={name}>
+                                {name}
+                            </span>
+                            <span className="text-muted-foreground max-w-[55%] truncate text-right text-xs font-normal tabular-nums">
+                                {queue && `${queue.label} · ${duration(secondsBetween(job.createdAt, now))}`}
+                                {state === 'running' && (
+                                    <>
+                                        <span className="sr-only">Running · </span>
+                                        <span className="font-mono">{job.profile}</span> · {duration(ran!)}
+                                    </>
+                                )}
+                                {state === 'finished' && (
+                                    <>
+                                        {result(job, launch)}
+                                        {ran !== null && ` · ${duration(ran)}`}
+                                    </>
+                                )}
+                            </span>
                         </span>
-                    </span>
-                    {state === 'running' && (
-                        <Progress
-                            value={used}
-                            aria-label={`${Math.round(used)}% of the ${lifetime} minute lifetime used`}
-                            indicatorClassName={cn(used >= 75 && 'bg-(--chart-warning)')}
-                        />
+                    </Link>
+                </Button>
+                {queue?.help && <Help field={queue.label}>{queue.help}</Help>}
+            </div>
+            {(progress || notes.length > 0) && (
+                <div className="pointer-events-none space-y-1 px-2 pb-1">
+                    {progress && <EstimateBar progress={progress} />}
+                    {notes.length > 0 && (
+                        <p className={cn('truncate text-xs', used >= lifetimeWarning ? 'text-warning' : 'text-muted-foreground')}>
+                            {notes.join(' · ')}
+                        </p>
                     )}
-                </Link>
-            </Button>
-            {queue?.help && <Help field={queue.label}>{queue.help}</Help>}
+                </div>
+            )}
         </div>
     );
 }
@@ -268,7 +279,7 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
                                 <motion.li
                                     key={key}
                                     {...presence}
-                                    className={cn('w-[min(22rem,85vw)] shrink-0 snap-start', query.group === 'job' ? 'h-48' : 'h-88')}
+                                    className={cn('w-[min(22rem,85vw)] shrink-0 snap-start', query.group === 'job' ? 'h-48' : 'h-96')}
                                 >
                                     <RunCard rows={rows} pullRequest={pullRequest} group={query.group} now={now} lifetime={limits.lifetime} />
                                 </motion.li>

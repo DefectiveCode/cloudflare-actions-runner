@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { EstimateBar } from '~/components/dashboard/estimate-bar';
 import { GraphStatus, stateLabel } from '~/components/dashboard/graph-status';
 import { JobDialog } from '~/components/dashboard/job-dialog';
 import { Button } from '~/components/ui/button';
@@ -6,6 +7,7 @@ import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { claimedLaunches, conclusions, type PullRequest, type Snapshot } from '~/lib/activity';
+import { progressOf, progressText } from '~/lib/estimate';
 import type { GraphJob, GraphNode } from '~/lib/graph';
 import { duration, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
@@ -27,6 +29,10 @@ function JobPane({ job, repoId, snapshot, pullRequest }: Context & { job: GraphJ
     const now = useNow(opened);
     const record = snapshot?.jobs.find(({ id, runnerName }) => id === job.id && runnerName);
     const finished = job.status === 'completed';
+    const progress =
+        job.status === 'in_progress' && job.estimate && job.startedAt
+            ? progressOf(Math.max(0, secondsBetween(job.startedAt, now)), job.estimate)
+            : undefined;
     return (
         <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -59,6 +65,12 @@ function JobPane({ job, repoId, snapshot, pullRequest }: Context & { job: GraphJ
                     </a>
                 </Button>
             </div>
+            {progress && (
+                <div className="space-y-1">
+                    {progress.kind !== 'learning' && <p className="text-muted-foreground text-xs tabular-nums">{progressText(progress)}</p>}
+                    <EstimateBar progress={progress} />
+                </div>
+            )}
             {job.steps.length > 0 && (
                 <ol aria-label="Steps" className="space-y-1 text-sm">
                     {job.steps.map((step) => (

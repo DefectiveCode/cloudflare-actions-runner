@@ -1,5 +1,6 @@
 import { countBy, groupBy, sortBy } from 'es-toolkit';
 import { z } from 'zod';
+import type { Estimate } from './estimate';
 import type { DisplayState } from './graph';
 import { claimedProblemReasons, instanceTypes, type InstanceType, type StopReason } from './cloudflare';
 import { elapsedMs } from './jobs';
@@ -89,6 +90,7 @@ export type Snapshot = Readonly<{
     jobs: readonly Job[];
     runs: Readonly<Record<string, Run>>;
     changes: readonly Change[];
+    estimates: Readonly<Record<number, Estimate>>;
 }>;
 
 export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped';
@@ -120,7 +122,7 @@ export const finishedLingerMs = 30_000;
 
 export type BoardState = QueueState | 'running' | 'finished';
 
-export type BoardRow = Readonly<{ job: Job; launch: Launch | undefined; state: BoardState }>;
+export type BoardRow = Readonly<{ job: Job; launch: Launch | undefined; state: BoardState; estimate?: Estimate }>;
 
 export function boardRuns(snapshot: Snapshot, now: string): BoardRow[][] {
     const claimed = claimedLaunches(snapshot.launches);
@@ -134,7 +136,7 @@ export function boardRuns(snapshot: Snapshot, now: string): BoardRow[][] {
     const rows = snapshot.jobs.flatMap((job): BoardRow[] => {
         const launch = claimed.get(job.id);
         const own = state(job, launch);
-        return own ? [{ job, launch, state: own }] : [];
+        return own ? [{ job, launch, state: own, estimate: snapshot.estimates?.[job.id] }] : [];
     });
     const newest = Object.values(groupBy(rows.reverse(), ({ job }) => runKey(job))).map((run) => run.reverse());
     return sortBy(newest, [(run) => (run.some((row) => row.state === 'running') ? 0 : run.some((row) => row.state !== 'finished') ? 1 : 2)]);

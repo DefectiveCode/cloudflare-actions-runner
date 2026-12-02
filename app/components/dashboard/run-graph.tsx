@@ -5,12 +5,14 @@ import '@xyflow/react/dist/base.css';
 import { countBy } from 'es-toolkit';
 import { MotionConfig, useReducedMotion } from 'motion/react';
 import { GraphEdge, type FlowEdge } from '~/components/dashboard/graph-edge';
+import { EstimateBar } from '~/components/dashboard/estimate-bar';
 import { GraphStatus, StateGlyph, stateLabel } from '~/components/dashboard/graph-status';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
 import { runEdgeStyle, type EdgeStyle } from '~/lib/edge-style';
 import { displayState, displayStates, edgeState, nodeState, stateLabels, type DisplayState, type GraphNode } from '~/lib/graph';
+import { combinedProgress } from '~/lib/estimate';
 import { duration, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
@@ -53,7 +55,18 @@ function summary({ kind, status, conclusion, startedAt, completedAt, jobs }: Gra
     return `${stateLabel({ status, conclusion })}${startedAt && end ? ` · ${duration(Math.max(0, secondsBetween(startedAt, end)))}` : ''}`;
 }
 
+function nodeProgress({ jobs }: GraphNode, now: string) {
+    if (!jobs.some((job) => job.status === 'in_progress')) return undefined;
+    const measured = jobs.flatMap(({ estimate, startedAt, completedAt, status }) =>
+        estimate && startedAt && (status === 'in_progress' || status === 'completed')
+            ? [{ estimate, elapsed: Math.max(0, secondsBetween(startedAt, completedAt ?? now)) }]
+            : []
+    );
+    return measured.length ? combinedProgress(measured) : undefined;
+}
+
 function JobCard({ data: { node, now, selected, onLogs } }: NodeProps<JobNode>): ReactNode {
+    const progress = nodeProgress(node, now);
     return (
         <>
             <Handle type="target" position={Position.Left} isConnectable={false} className="opacity-0" />
@@ -77,8 +90,15 @@ function JobCard({ data: { node, now, selected, onLogs } }: NodeProps<JobNode>):
                             {node.name}
                         </span>
                     </span>
-                    <span className="text-muted-foreground line-clamp-2 w-full text-xs leading-4 tabular-nums">{summary(node, now)}</span>
+                    <span className={cn('text-muted-foreground w-full text-xs leading-4 tabular-nums', progress ? 'line-clamp-1' : 'line-clamp-2')}>
+                        {summary(node, now)}
+                    </span>
                 </button>
+                {progress && (
+                    <div className="nopan pointer-events-none absolute inset-x-3 bottom-1.5" onClick={(event) => event.stopPropagation()}>
+                        <EstimateBar progress={progress} className="h-1" />
+                    </div>
+                )}
                 {node.jobs.length > 0 && (
                     <Tooltip>
                         <TooltipTrigger asChild>

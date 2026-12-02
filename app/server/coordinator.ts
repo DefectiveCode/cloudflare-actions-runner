@@ -9,7 +9,7 @@ import { appInstallUrl } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { changedMessage, sessionCookie, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
-import { readSnapshot, readWorkflows, searchRecords } from './queries';
+import { readEstimates, readSnapshot, readWorkflows, searchRecords } from './queries';
 import type { Env } from './env';
 
 export const sessionSeconds = 7 * 24 * 60 * 60;
@@ -189,6 +189,7 @@ export class Coordinator extends DurableObject<Env> {
                 UNIQUE (repo_id, runner_id));
             CREATE INDEX IF NOT EXISTS jobs_status_queued_at ON jobs (status, queued_at);
             CREATE INDEX IF NOT EXISTS jobs_runner ON jobs (repo_id, runner_id);
+            CREATE INDEX IF NOT EXISTS jobs_history ON jobs (repo_id, name, status, completed_at);
             CREATE INDEX IF NOT EXISTS launches_launched_at ON launches (launched_at);
             CREATE INDEX IF NOT EXISTS launches_stopped_at ON launches (stopped_at);
             CREATE TABLE IF NOT EXISTS labels (repo_id INTEGER NOT NULL, label TEXT NOT NULL, failures INTEGER NOT NULL DEFAULT 0,
@@ -346,6 +347,7 @@ export class Coordinator extends DurableObject<Env> {
             ...source,
             pullRequest: pull && { number: pull.number, title: pull.title ?? '' },
             starting: [...(await this.startingJobs())],
+            estimates: readEstimates(this.ctx.storage.sql, 'jobs.repo_id = ? AND jobs.run_id = ?', repoId, runId),
         };
     }
 

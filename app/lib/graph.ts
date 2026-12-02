@@ -1,5 +1,6 @@
 import { maxBy } from 'es-toolkit';
 import { conclusions, type PullRequest } from './activity';
+import type { Estimate } from './estimate';
 
 export type NodeKind = 'job' | 'matrix' | 'reusable';
 
@@ -26,6 +27,7 @@ export type GraphJob = Readonly<{
     htmlUrl: string;
     runnerName: string | null;
     steps: readonly GraphStep[];
+    estimate?: Estimate;
 }>;
 
 export type GraphNode = Readonly<{

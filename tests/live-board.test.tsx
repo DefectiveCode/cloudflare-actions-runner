@@ -153,3 +153,30 @@ test('cards group by pull request or branch, split by job, and filter on the ser
     expect(shape({ show: 'pending', group: 'job' }).map(([key]) => key)).toEqual(['job:3', 'job:2']);
     expect([page({ show: 'running' }).running, page({ show: 'running' }).pending]).toEqual([1, 2]);
 });
+
+test('a running row shows its estimate bar outside the link, and warns near the lifetime limit', () => {
+    const withEstimate = (expectedSeconds: number | null, lifetime = 60) => {
+        now = iso(completedAt);
+        const data = { ...snapshot, limits: { concurrent: 5, lifetime }, estimates: { 2: { expectedSeconds, samples: 1 } } } as unknown as Snapshot;
+        return renderToStaticMarkup(
+            <RouterContextProvider router={router}>
+                <TooltipProvider>
+                    <LiveBoard
+                        board={boardPage(data, iso(completedAt), defaultBoardQuery)}
+                        query={defaultBoardQuery}
+                        snapshotAt={data.snapshotAt}
+                        limits={data.limits}
+                        onQuery={() => {}}
+                    />
+                </TooltipProvider>
+            </RouterContextProvider>
+        );
+    };
+    expect(withEstimate(300)).toContain('data-progress="running"');
+    expect(withEstimate(100)).toContain('data-progress="over"');
+    expect(withEstimate(100)).toContain('39s over usual');
+    expect(withEstimate(null)).toContain('(1 so far)');
+    expect(withEstimate(300)).not.toContain('runner lifetime used');
+    expect(withEstimate(300, 3)).toContain('81% of the 3 min runner lifetime used');
+    expect(withEstimate(null)).not.toMatch(/<a\b(?:(?!<\/a>).)*<button/);
+});

@@ -91,7 +91,8 @@ async function github({ starting = [], jobs = final.jobs, status = 'completed', 
     }) as typeof fetch);
     const client = await connectGitHub({ appId: 7, privateKey: privateKey('pkcs8'), installationId: 99 }).octokit();
     const first = ++signalled * 1000;
-    const read = (since = first) => readRunGraph(client, { repository: repository.full_name, runId: 7, since, pullRequest: undefined, starting });
+    const read = (since = first) =>
+        readRunGraph(client, { repository: repository.full_name, runId: 7, since, pullRequest: undefined, starting, estimates: {} });
     return { read, calls };
 }
 
