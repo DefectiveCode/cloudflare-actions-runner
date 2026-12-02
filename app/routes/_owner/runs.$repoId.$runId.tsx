@@ -1,18 +1,16 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { z } from 'zod';
 import { Shell } from '~/components/app/shell';
-import { DetailDialog } from '~/components/dashboard/detail-dialog';
-import { GraphJobs, type JobList } from '~/components/dashboard/graph-jobs';
+import { GraphJobs } from '~/components/dashboard/graph-jobs';
 import { GraphStatus, stateLabel } from '~/components/dashboard/graph-status';
-import { JobDialog } from '~/components/dashboard/job-dialog';
-import { Button } from '~/components/ui/button';
+import { JobPanel } from '~/components/dashboard/job-panel';
 import { Card, CardContent } from '~/components/ui/card';
-import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
-import { claimedLaunches, historyPeriod, type Snapshot } from '~/lib/activity';
+import { historyPeriod, type Snapshot } from '~/lib/activity';
 import type { RunGraph } from '~/lib/graph';
-import { pullRequestUrl, quantity } from '~/lib/jobs';
+import { pullRequestUrl } from '~/lib/jobs';
 import { runGraphQuery } from '~/lib/run-graph';
 import { snapshotQuery } from '~/lib/snapshot';
 
@@ -24,6 +22,7 @@ export const Route = createFileRoute('/_owner/runs/$repoId/$runId')({
         parse: ({ repoId, runId }) => ({ repoId: Number(repoId), runId: Number(runId) }),
         stringify: ({ repoId, runId }) => ({ repoId: `${repoId}`, runId: `${runId}` }),
     },
+    validateSearch: z.object({ node: z.coerce.string().optional(), job: z.coerce.number().optional() }),
     component: Run,
 });
 
@@ -50,12 +49,12 @@ function Run(): ReactNode {
 
 function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | undefined }): ReactNode {
     const { repository, run, pullRequest, nodes, unplaced, reason } = graph;
-    const [nodeId, setNodeId] = useState<string | null>(null);
-    const [jobId, setJobId] = useState<number | null>(null);
-    const node = nodes.find(({ id }) => id === nodeId);
-    const job = snapshot?.jobs.find(({ id, runnerName }) => id === jobId && runnerName);
-    const details: JobList['details'] = ({ id }) =>
-        snapshot?.jobs.some((record) => record.id === id && record.runnerName) ? () => setJobId(id) : undefined;
+    const { repoId } = Route.useParams();
+    const search = Route.useSearch();
+    const navigate = Route.useNavigate();
+    const select = (next: { node?: string; job?: number }) => void navigate({ search: next, replace: true, resetScroll: false });
+    const node = nodes.find(({ id, jobs }) => (search.job ? jobs.some((job) => job.id === search.job) : id === search.node));
+    const job = [...(node?.jobs ?? []), ...unplaced].find(({ id }) => id === search.job);
     return (
         <>
             <header className="space-y-1.5">
@@ -95,42 +94,28 @@ function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | un
             {reason && <p className="bg-warning-surface text-warning rounded-lg p-3 text-sm">{reason}</p>}
             {nodes.length > 0 && (
                 <Suspense fallback={<div className="bg-muted/40 h-[min(60dvh,32rem)] rounded-xl border" />}>
-                    <RunGraphCanvas nodes={nodes} onOpen={setNodeId} />
+                    <RunGraphCanvas nodes={nodes} selected={node?.id} onSelect={(id) => select(id === node?.id ? {} : { node: id })} />
                 </Suspense>
+            )}
+            {(search.node !== undefined || search.job !== undefined) && (
+                <JobPanel
+                    key={node?.id ?? search.job}
+                    node={node}
+                    job={job}
+                    repoId={repoId}
+                    snapshot={snapshot}
+                    pullRequest={pullRequest}
+                    onSelect={(id) => select({ job: id })}
+                    onClose={() => select({})}
+                />
             )}
             {unplaced.length > 0 && (
                 <Card className="gap-2 py-4 shadow-none">
                     <CardContent className="px-4">
                         <h2 className="mb-1 font-semibold">{reason ? 'Jobs' : 'Jobs not on the graph'}</h2>
-                        <GraphJobs jobs={unplaced} details={details} />
+                        <GraphJobs jobs={unplaced} selected={job?.id} onSelect={(id) => select(id === search.job ? {} : { job: id })} />
                     </CardContent>
                 </Card>
-            )}
-            {node && (
-                <DetailDialog open onOpenChange={(open) => !open && setNodeId(null)}>
-                    <header className="space-y-1.5 pr-10">
-                        <DialogTitle className="text-xl leading-tight wrap-anywhere">{node.name}</DialogTitle>
-                        <DialogDescription>
-                            {stateLabel(node)} · {quantity(node.jobs.length, 'job')}
-                        </DialogDescription>
-                    </header>
-                    {node.jobs.length ? (
-                        <GraphJobs jobs={node.jobs} details={details} />
-                    ) : (
-                        <p className="text-muted-foreground text-sm">GitHub has not listed a job for this step of the workflow.</p>
-                    )}
-                </DetailDialog>
-            )}
-            {job && (
-                <JobDialog
-                    job={job}
-                    pullRequest={pullRequest}
-                    launch={claimedLaunches(snapshot!.launches).get(job.id)}
-                    snapshotAt={snapshot!.snapshotAt}
-                    runLink={false}
-                    open
-                    onOpenChange={(open) => !open && setJobId(null)}
-                />
             )}
         </>
     );

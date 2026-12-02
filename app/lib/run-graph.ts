@@ -7,6 +7,7 @@ import type { RunGraph } from './graph';
 import { fallbackRefetchMs } from './session';
 import { installation } from '../server/coordinator';
 import type { Env } from '../server/env';
+import { readJobLog } from '../server/actions';
 import { connectGitHub } from '../server/github';
 import { readRunGraph } from '../server/run-graph';
 
@@ -24,6 +25,26 @@ export const getRunGraph = createServerFn({ method: 'GET' })
         if (!source) throw new Error('This run’s repository is not connected to the GitHub App.');
         const { credentials, ...run } = source;
         return readRunGraph(await connectGitHub(credentials).octokit(), { ...run, runId: data.runId, since: data.since });
+    });
+
+const logSchema = z.object({ repoId: id, jobId: id });
+
+export const getJobLog = createServerFn({ method: 'GET' })
+    .middleware([requireOwner])
+    .validator(logSchema)
+    .handler(async ({ data }): Promise<string> => {
+        const source = await installation(env as unknown as Env).repositorySource(data.repoId);
+        if (!source) throw new Error('This job’s repository is not connected to the GitHub App.');
+        return readJobLog(await connectGitHub(source.credentials).octokit(), source.repository, data.jobId);
+    });
+
+export const jobLogQuery = (repoId: number, jobId: number) =>
+    queryOptions({
+        queryKey: ['job-log', repoId, jobId],
+        queryFn: () => getJobLog({ data: { repoId, jobId } }),
+        staleTime: Number.POSITIVE_INFINITY,
+        retry: 3,
+        retryDelay: 2_000,
     });
 
 export const runGraphKey = ['run-graph'];

@@ -318,12 +318,21 @@ export class Coordinator extends DurableObject<Env> {
         });
     }
 
-    async runSource(repoId: number, runId: number) {
+    async repositorySource(repoId: number) {
         const app = this.app();
         const [repository] = this.ctx.storage.sql
             .exec<{ full_name: string }>('SELECT full_name FROM repositories WHERE repo_id = ?', repoId)
             .toArray();
         if (!app?.installation_id || !repository) return null;
+        return {
+            repository: repository.full_name,
+            credentials: { appId: app.app_id, privateKey: app.private_key, installationId: app.installation_id },
+        };
+    }
+
+    async runSource(repoId: number, runId: number) {
+        const source = await this.repositorySource(repoId);
+        if (!source) return null;
         const [pull] = this.ctx.storage.sql
             .exec<{ number: number; title: string | null }>(
                 'SELECT pr_number AS number, title FROM runs WHERE repo_id = ? AND run_id = ? AND pr_number IS NOT NULL ORDER BY attempt DESC LIMIT 1',
@@ -331,11 +340,7 @@ export class Coordinator extends DurableObject<Env> {
                 runId
             )
             .toArray();
-        return {
-            repository: repository.full_name,
-            pullRequest: pull && { number: pull.number, title: pull.title ?? '' },
-            credentials: { appId: app.app_id, privateKey: app.private_key, installationId: app.installation_id },
-        };
+        return { ...source, pullRequest: pull && { number: pull.number, title: pull.title ?? '' } };
     }
 
     async search(query: string) {

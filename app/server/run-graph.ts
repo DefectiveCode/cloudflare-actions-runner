@@ -97,6 +97,14 @@ export async function readRunGraph(client: Octokit, { repository, runId, since, 
         completedAt: job.completed_at,
         htmlUrl: job.html_url!,
         runnerName: job.runner_name || null,
+        steps: (job.steps ?? []).map((step) => ({
+            number: step.number,
+            name: step.name,
+            status: step.status,
+            conclusion: step.conclusion,
+            startedAt: step.conclusion === 'skipped' ? null : (step.started_at ?? null),
+            completedAt: step.completed_at ?? null,
+        })),
     }));
     const path = run.path.replace(/@.*$/, '');
     const branch = run.head_branch ?? '';

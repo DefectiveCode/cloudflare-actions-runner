@@ -12,7 +12,7 @@ import { cn } from '~/lib/utils';
 
 const size = { width: 240, height: 76 };
 
-type JobNode = Node<{ node: GraphNode; now: string }, 'job'>;
+type JobNode = Node<{ node: GraphNode; now: string; selected: boolean }, 'job'>;
 
 function summary({ kind, status, conclusion, startedAt, completedAt, jobs }: GraphNode, now: string) {
     if (kind !== 'job' && jobs.length) {
@@ -25,15 +25,17 @@ function summary({ kind, status, conclusion, startedAt, completedAt, jobs }: Gra
     return `${stateLabel({ status, conclusion })}${ran ? ` · ${duration(secondsBetween(startedAt, end))}` : ''}`;
 }
 
-function JobCard({ data: { node, now } }: NodeProps<JobNode>): ReactNode {
+function JobCard({ data: { node, now, selected } }: NodeProps<JobNode>): ReactNode {
     return (
         <>
             <Handle type="target" position={Position.Left} isConnectable={false} className="opacity-0" />
             <button
                 type="button"
+                aria-pressed={selected}
                 style={size}
                 className={cn(
                     'bg-card text-card-foreground nopan flex cursor-pointer flex-col justify-center gap-1.5 rounded-xl border px-3 text-left shadow-xs transition-colors duration-500',
+                    selected && 'ring-ring ring-2',
                     node.status === 'in_progress' && 'border-success',
                     node.conclusion === 'failure' && 'border-destructive',
                     (node.status === 'waiting' || node.status === 'not_run' || node.conclusion === 'skipped') && 'border-dashed'
@@ -68,7 +70,9 @@ function arrange(structure: string) {
     );
 }
 
-export default function RunGraphCanvas({ nodes, onOpen }: { nodes: readonly GraphNode[]; onOpen: (id: string) => void }): ReactNode {
+type CanvasProps = { nodes: readonly GraphNode[]; selected: string | undefined; onSelect: (id: string) => void };
+
+export default function RunGraphCanvas({ nodes, selected, onSelect }: CanvasProps): ReactNode {
     const [opened] = useState(() => new Date().toISOString());
     const now = useNow(opened);
     const reduced = useReducedMotion();
@@ -85,7 +89,7 @@ export default function RunGraphCanvas({ nodes, onOpen }: { nodes: readonly Grap
                         type: 'job',
                         position: positions.get(node.id)!,
                         ...size,
-                        data: { node, now },
+                        data: { node, now, selected: node.id === selected },
                     }))}
                     edges={nodes.flatMap((node) =>
                         node.needs.map((need) => ({
@@ -96,7 +100,7 @@ export default function RunGraphCanvas({ nodes, onOpen }: { nodes: readonly Grap
                         }))
                     )}
                     nodeTypes={nodeTypes}
-                    onNodeClick={(_, node) => onOpen(node.id)}
+                    onNodeClick={(_, node) => onSelect(node.id)}
                     fitView
                     fitViewOptions={{ padding: 0.1, maxZoom: 1 }}
                     minZoom={0.2}

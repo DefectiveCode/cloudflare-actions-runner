@@ -5,6 +5,15 @@ export type NodeKind = 'job' | 'matrix' | 'reusable';
 
 export type NodeDefinition = Readonly<{ id: string; name: string; pattern?: string; needs: readonly string[]; kind: NodeKind }>;
 
+export type GraphStep = Readonly<{
+    number: number;
+    name: string;
+    status: string;
+    conclusion: string | null;
+    startedAt: string | null;
+    completedAt: string | null;
+}>;
+
 export type GraphJob = Readonly<{
     id: number;
     name: string;
@@ -14,6 +23,7 @@ export type GraphJob = Readonly<{
     completedAt: string | null;
     htmlUrl: string;
     runnerName: string | null;
+    steps: readonly GraphStep[];
 }>;
 
 export type GraphNode = Readonly<{

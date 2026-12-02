@@ -171,6 +171,13 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, runLink = true
                 )}
             </Section>
             <div className="flex flex-wrap gap-2">
+                {runLink && job.status === 'completed' && (
+                    <Button asChild variant="outline" className="min-h-11">
+                        <Link to="/runs/$repoId/$runId" params={{ repoId: job.repoId, runId: job.runId }} search={{ job: job.id }}>
+                            View logs
+                        </Link>
+                    </Button>
+                )}
                 {runLink && (
                     <Button asChild variant="outline" className="min-h-11">
                         <Link to="/runs/$repoId/$runId" params={{ repoId: job.repoId, runId: job.runId }}>
@@ -180,7 +187,8 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, runLink = true
                 )}
                 <Button asChild className="min-h-11">
                     <a href={job.htmlUrl} target="_blank" rel="noopener noreferrer">
-                        View job on GitHub <Icon name="arrow-up-right-from-square" size={14} />
+                        {job.status === 'completed' ? 'View job on GitHub' : 'View live log on GitHub'}{' '}
+                        <Icon name="arrow-up-right-from-square" size={14} />
                     </a>
                 </Button>
             </div>
