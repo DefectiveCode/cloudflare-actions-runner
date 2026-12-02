@@ -123,7 +123,13 @@ test('card totals equal the chart sums and history rows for each period', async 
     const [first] = buckets(periodRecords(data, 7), data.snapshotAt, 7);
     expect(first).toMatchObject({ run: 1, succeeded: 1 });
     expect(data.jobs.find(({ id }) => id === 7)).toMatchObject({ status: 'completed', runnerId: null, runnerName: null });
-    expect(data.installation).toEqual({ organization: 'DefectiveCode', appSlug: null, repositories: [], runnerVersion });
+    expect(data.installation).toEqual({
+        organization: 'DefectiveCode',
+        appSlug: null,
+        repositories: [],
+        runnerVersion,
+        lastJobs: { [repository.full_name]: iso(Math.max(later, at(1, 3600))) },
+    });
     expect(await Bun.file('container/Dockerfile').text()).toContain(`actions-runner:${runnerVersion}@`);
     for (const days of [1, 7, 30]) {
         const records = periodRecords(days === 30 ? await snapshot(30) : data, days);
@@ -270,7 +276,12 @@ test('only a job that succeeded, stopped and was deregistered verifies an instal
     expect(await snapshot(7)).toMatchObject({
         health: { status: 'verified' },
         onboarding: { githubApp: 'registered', repositories: 1, firstJob: 'succeeded' },
-        installation: { organization: 'DefectiveCode', appSlug: 'runner-test', repositories: [repository.full_name] },
+        installation: {
+            organization: 'DefectiveCode',
+            appSlug: 'runner-test',
+            repositories: [repository.full_name],
+            lastJobs: { [repository.full_name]: iso(at(1)) },
+        },
     });
 });
 

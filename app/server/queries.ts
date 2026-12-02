@@ -248,6 +248,15 @@ export function readSnapshot(
             appSlug: app?.slug ?? null,
             repositories: installed,
             runnerVersion,
+            lastJobs: Object.fromEntries(
+                sql
+                    .exec<{ repository: string; at: string }>(
+                        `SELECT repositories.full_name AS repository, ${iso('MAX(jobs.queued_at)')} AS at
+                        FROM jobs JOIN repositories ON repositories.repo_id = jobs.repo_id GROUP BY jobs.repo_id`
+                    )
+                    .toArray()
+                    .map(({ repository, at }) => [repository, at])
+            ),
         },
         health: { status: onboardingHealth(onboarding), lastEventAt },
         limits,

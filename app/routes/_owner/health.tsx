@@ -1,0 +1,23 @@
+import type { ReactNode } from 'react';
+import { useSuspenseQuery } from '@tanstack/react-query';
+import { createFileRoute } from '@tanstack/react-router';
+import { Shell } from '~/components/app/shell';
+import { HealthDetails } from '~/components/dashboard/health-details';
+import { snapshotQuery } from '~/lib/snapshot';
+
+export const Route = createFileRoute('/_owner/health')({
+    loader: async ({ context }) => {
+        await context.queryClient.ensureQueryData(snapshotQuery());
+    },
+    component: HealthPage,
+});
+
+function HealthPage(): ReactNode {
+    const { data } = useSuspenseQuery(snapshotQuery());
+    return (
+        <Shell>
+            <h1 className="text-4xl font-semibold tracking-tight">Health</h1>
+            <HealthDetails health={data.health} installation={data.installation} snapshotAt={data.snapshotAt} />
+        </Shell>
+    );
+}

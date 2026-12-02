@@ -51,6 +51,7 @@ export type Installation = Readonly<{
     appSlug: string | null;
     repositories: readonly string[];
     runnerVersion: string;
+    lastJobs: Readonly<Record<string, string>>;
 }>;
 
 export type PullRequest = Readonly<{ number: number; title: string }>;
