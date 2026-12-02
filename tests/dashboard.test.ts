@@ -90,6 +90,7 @@ test('signed-out pages and server functions are sent to sign-in', async () => {
         expect([path, response.status, response.headers.get('Location')]).toEqual([path, 307, '/sign-in']);
     }
     expect(await (await call('verifyOwner', 'GET', {})).text()).toContain('/sign-in');
+    expect(await (await call('getAppAccess', 'GET', {})).text()).toContain('/sign-in');
     await (await coordinator(runtime)).recordJob('read', repository, workflowJob as never);
     const completed = { ...workflowJob, status: 'completed', conclusion: 'success', completed_at: '2026-11-30T03:57:53Z' };
     await (await coordinator(runtime)).recordJob('read-completed', repository, completed as never);
@@ -449,6 +450,17 @@ test('an app GitHub no longer knows can be created again', async () => {
     expect(await ping(storedSecret)).toBe(401);
     await fresh.dispose();
 }, 60_000);
+
+test('health checks the installed app against GitHub and links to where it is fixed', async () => {
+    const { github, fresh, register, visit, installed, server } = await githubSetup();
+    expect(await server('getAppAccess', 'GET')).not.toContain('settings/installations');
+    const state = await register();
+    await visit(installed(state));
+    github.state.requested = { permissions: { contents: 'read' }, events: [] };
+    const access = await server('getAppAccess', 'GET');
+    for (const part of ['settings/installations/99', 'settings/apps/runner-test/permissions', 'pending', 'missing']) expect(access).toContain(part);
+    await fresh.dispose();
+});
 
 test('artifacts and job logs are only reached through repositories in our own records', async () => {
     const { fresh, base, register, visit, installed, send, server } = await githubSetup();

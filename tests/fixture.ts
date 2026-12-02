@@ -105,6 +105,7 @@ export class AdmissionCoordinator extends TestCoordinator {
             return 'deleted';
         },
         queuedJobs: async () => [],
+        access: async () => ({ checks: [], installationUrl: '' }),
         uninstall: async () => {
             this.removals?.push('installation');
             return 'deleted';

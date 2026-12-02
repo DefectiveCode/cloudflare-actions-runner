@@ -19,7 +19,14 @@ export function fakeGitHub() {
     const calls: { call: string; body?: unknown }[] = [];
     const installed = [{ id: repository.id, full_name: repository.full_name }];
 
-    const state: { deleted: boolean; uninstalled?: boolean; failing?: string; beforeRepositories?: () => Promise<unknown> } = { deleted: false };
+    const state: {
+        deleted: boolean;
+        requested?: object;
+        granted?: object;
+        uninstalled?: boolean;
+        failing?: string;
+        beforeRepositories?: () => Promise<unknown>;
+    } = { deleted: false };
 
     async function handle(request: Request) {
         const { hostname, pathname, search, searchParams } = new URL(request.url);
@@ -49,7 +56,11 @@ export function fakeGitHub() {
             state.uninstalled = true;
             return new Response(null, { status: 204 });
         }
-        if (pathname === '/app') return Response.json({ message: 'app' }, { status: state.deleted ? 404 : 200 });
+        if (pathname === '/app') return Response.json({ message: 'app', ...state.requested }, { status: state.deleted ? 404 : 200 });
+        if (request.method === 'GET' && pathname === '/app/installations/99') {
+            if (!request.headers.get('Authorization')?.startsWith('bearer ey')) return Response.json({ message: 'jwt required' }, { status: 401 });
+            return Response.json({ id: 99, html_url: 'https://github.com/organizations/DefectiveCode/settings/installations/99', ...state.granted });
+        }
         if (state.failing && pathname.startsWith(`/repos/${state.failing}/`)) return Response.json({ message: 'broken' }, { status: 500 });
         if (pathname === '/installation/repositories') await state.beforeRepositories?.();
         if (pathname === '/installation/repositories') return Response.json({ total_count: installed.length, repositories: installed });

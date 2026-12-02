@@ -40,6 +40,8 @@ export const appEvents = [
     { event: 'workflow_run', name: 'Workflow run events', reason: 'Links jobs to their branch, commit and pull request.' },
 ] as const;
 
+export const appSettingsUrl = (organization: string, slug: string) => `https://github.com/organizations/${organization}/settings/apps/${slug}`;
+
 export const registrationUrl = (organization: string, state: string) =>
     `https://github.com/organizations/${organization}/settings/apps/new?state=${state}`;
 
@@ -54,3 +56,27 @@ export const appManifest = (origin: string, name: string) => ({
     default_events: appEvents.map(({ event }) => event),
     default_permissions: Object.fromEntries(appPermissions.map(({ permission, access }) => [permission, access])),
 });
+
+const accessLevels = ['read', 'write', 'admin'];
+
+export type AppGrants = { permissions?: Readonly<Record<string, string | undefined>>; events?: readonly string[] };
+
+export type AccessState = 'ok' | 'pending' | 'missing';
+
+export type AccessCheck = { name: string; needs: string; state: AccessState };
+
+export type InstalledAccess = { checks: AccessCheck[]; installationUrl: string };
+
+export type AppAccess = InstalledAccess & { permissionsUrl: string };
+
+export function compareAccess(app: AppGrants, installation: AppGrants): AccessCheck[] {
+    const state = (has: (grants: AppGrants) => boolean): AccessState => (has(installation) ? 'ok' : has(app) ? 'pending' : 'missing');
+    return [
+        ...appPermissions.map(({ permission, access, name }) => ({
+            name,
+            needs: access,
+            state: state(({ permissions }) => accessLevels.indexOf(permissions?.[permission] ?? '') >= accessLevels.indexOf(access)),
+        })),
+        ...appEvents.map(({ event, name }) => ({ name, needs: 'subscribed', state: state(({ events }) => !!events?.includes(event)) })),
+    ];
+}

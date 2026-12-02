@@ -4,6 +4,7 @@ import { SectionCard } from '~/components/app/section-card';
 import { Segmented } from '~/components/app/segmented';
 import { External } from '~/components/dashboard/setup-steps';
 import { containersDashboardUrl, durableObjectsDashboardUrl, workerName, workerSettingsUrl, workersDashboardUrl } from '~/lib/cloudflare';
+import { appSettingsUrl } from '~/lib/github-app';
 import type { Uninstalled } from '~/server/coordinator';
 
 const ways = [
@@ -77,7 +78,7 @@ export function UninstallSteps({ app }: Uninstalled): ReactNode {
                         An app cannot delete itself. Open <strong>{app.slug}</strong> in {app.owner}, choose <strong>Advanced</strong>, then{' '}
                         <strong>Delete GitHub App</strong>.{cli && ' The gh command line cannot delete an app, so this step stays in GitHub.'}
                     </p>
-                    <External href={`https://github.com/organizations/${app.owner}/settings/apps/${app.slug}`}>Open the app's settings</External>
+                    <External href={appSettingsUrl(app.owner, app.slug)}>Open the app's settings</External>
                 </SectionCard>
             )}
             <SectionCard title="Delete the repository (optional)">

@@ -81,3 +81,24 @@ test('the installation is deleted with the app token, and one already gone is ab
     expect(await uninstall()).toBe('absent');
     expect(github.calls.map(({ call }) => call)).toEqual(['DELETE /app/installations/99', 'DELETE /app/installations/99']);
 });
+
+test('app access separates granted, awaiting acceptance and never requested', async () => {
+    const { github, access } = client();
+    github.state.requested = {
+        permissions: { administration: 'write', actions: 'read', contents: 'read', metadata: 'read' },
+        events: ['workflow_job'],
+    };
+    github.state.granted = { permissions: { administration: 'write', actions: 'write', metadata: 'read' }, events: ['workflow_job'] };
+    const { checks, installationUrl } = await access();
+    expect(installationUrl).toBe('https://github.com/organizations/DefectiveCode/settings/installations/99');
+    expect(checks.map(({ name, state }) => [name, state])).toEqual([
+        ['Administration', 'ok'],
+        ['Actions', 'ok'],
+        ['Contents', 'pending'],
+        ['Metadata', 'ok'],
+        ['Workflow job events', 'ok'],
+        ['Workflow run events', 'missing'],
+    ]);
+    github.state.granted = { permissions: { administration: 'read' }, events: [] };
+    expect((await access()).checks[0]).toEqual({ name: 'Administration', needs: 'write', state: 'pending' });
+});

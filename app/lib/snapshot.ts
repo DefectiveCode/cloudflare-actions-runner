@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { defaultPeriod, historyPeriod, periodSchema, type Board, type BoardQuery, type Period, type Snapshot } from './activity';
 import { requireOwner } from './auth';
 import { boardKey, limitsKey, runRecordsKey, searchKey, snapshotKey } from './live-refresh';
-import { appManifest, appSchema, registrationUrl } from './github-app';
+import { appManifest, appSchema, registrationUrl, type AppAccess } from './github-app';
 import { limitsSchema, type Limits } from './limits';
 import { searchSchema, type SearchResults } from './search';
 import { fallbackRefetchMs, sessionCookie } from './session';
@@ -73,6 +73,12 @@ export const startInstallation = createServerFn({ method: 'POST' })
 export const checkAppDeleted = createServerFn({ method: 'GET' })
     .middleware([requireOwner])
     .handler(async (): Promise<boolean> => await coordinator().appDeleted());
+
+export const getAppAccess = createServerFn({ method: 'GET' })
+    .middleware([requireOwner])
+    .handler(async (): Promise<AppAccess | null> => await coordinator().appAccess());
+
+export const appAccessQuery = () => queryOptions({ queryKey: ['app-access'], queryFn: () => getAppAccess() });
 
 export const snapshotQuery = (days: Period = defaultPeriod) =>
     queryOptions({ queryKey: [...snapshotKey, days], queryFn: () => getSnapshot({ data: { days } }), refetchInterval: fallbackRefetchMs });

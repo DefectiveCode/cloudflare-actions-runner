@@ -5,7 +5,7 @@ import { throttle } from 'es-toolkit';
 import { timingSafeEqual } from 'node:crypto';
 import { instanceNames, labelInstance, retryableReasons, runnerLabel, type InstanceType, type StopReason } from '../lib/cloudflare';
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
-import { appInstallUrl } from '../lib/github-app';
+import { appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { changedMessage, sessionCookie, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
@@ -237,6 +237,13 @@ export class Coordinator extends DurableObject<Env> {
     async appDeleted() {
         const app = this.app();
         return app !== undefined && (await this.within(isAppDeleted({ appId: app.app_id, privateKey: app.private_key })));
+    }
+
+    async appAccess(): Promise<AppAccess | null> {
+        const app = this.app();
+        if (!app?.installation_id) return null;
+        const access = await this.within(this.storedClient().access());
+        return { ...access, permissionsUrl: `${appSettingsUrl(app.owner, app.slug)}/permissions` };
     }
 
     async registerApp(token: string, code: string, state: string) {

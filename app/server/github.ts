@@ -3,6 +3,7 @@ import { Octokit } from '@octokit/core';
 import { RequestError } from '@octokit/request-error';
 import { limitAsync, memoize, shuffle } from 'es-toolkit';
 import { createPrivateKey } from 'node:crypto';
+import { compareAccess, type AppGrants, type InstalledAccess } from '../lib/github-app';
 import type { QueuedJobs, Repository, WorkflowJob } from './coordinator';
 
 export type RepositoryName = { owner: string; repo: string };
@@ -17,6 +18,7 @@ export interface GitHubClient {
     deleteRunner(request: RepositoryName & { runnerId: number }): Promise<Deletion>;
     queuedJobs(): Promise<QueuedJobs[]>;
     uninstall(): Promise<Deletion>;
+    access(): Promise<InstalledAccess>;
 }
 
 type Credentials = { appId: number; privateKey: string; installationId: number };
@@ -38,7 +40,14 @@ const refuse = async (): Promise<never> => {
     throw new Error('GitHub App not connected');
 };
 
-export const disconnected: GitHubClient = { connected: false, jitConfig: refuse, deleteRunner: refuse, queuedJobs: refuse, uninstall: refuse };
+export const disconnected: GitHubClient = {
+    connected: false,
+    jitConfig: refuse,
+    deleteRunner: refuse,
+    queuedJobs: refuse,
+    uninstall: refuse,
+    access: refuse,
+};
 
 const deletion = (request: Promise<unknown>) =>
     request.then(
@@ -147,5 +156,12 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
         },
         uninstall: () => deletion(app.octokit.request('DELETE /app/installations/{installation_id}', { installation_id: installationId })),
         queuedJobs,
+        async access(): Promise<InstalledAccess> {
+            const [{ data: own }, { data: installation }] = await Promise.all([
+                app.octokit.request('GET /app'),
+                app.octokit.request('GET /app/installations/{installation_id}', { installation_id: installationId }),
+            ]);
+            return { checks: compareAccess(own as AppGrants, installation as AppGrants), installationUrl: installation.html_url };
+        },
     } satisfies GitHubClient & { octokit: typeof octokit; repositories: () => Promise<Repository[]> };
 }
