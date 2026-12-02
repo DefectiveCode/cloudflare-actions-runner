@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { generateDrizzleJson } from 'drizzle-kit/payload/sqlite';
 import { getTableConfig } from 'drizzle-orm/sqlite-core';
 import { createHash, pbkdf2Sync } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -50,7 +51,8 @@ async function shape(sql: DurableObjectStorageHandle) {
                 })
             );
             const foreign = await sql.exec(`SELECT "table", "from", "to", on_delete FROM pragma_foreign_key_list('${name}')`);
-            return [name, { columns, indexes: keys.sort(), foreign, checks: (ddl.match(/CHECK/g) ?? []).length }] as const;
+            const checks = (ddl.match(/CHECK\s*\((?:[^()]|\([^()]*\))*\)/gi) ?? []).map((check) => check.replace(/\s/g, '')).sort();
+            return [name, { columns, indexes: keys.sort(), foreign, checks }] as const;
         })
     );
     return Object.fromEntries(described);
@@ -60,6 +62,18 @@ const definitions = (sql: DurableObjectStorageHandle) =>
     sql.exec(`SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND ${userTables} ORDER BY name`);
 
 const applied = (sql: DurableObjectStorageHandle) => sql.exec('SELECT name FROM __drizzle_migrations ORDER BY id');
+
+type Entity = { entityType: string; table?: string; name: string; notNull?: boolean; columns?: string[] };
+
+async function committedDdl() {
+    const latest = [...new Bun.Glob('drizzle/*/snapshot.json').scanSync('.')].sort().at(-1)!;
+    return (JSON.parse(await Bun.file(latest).text()) as { ddl: Entity[] }).ddl;
+}
+
+const byEntity = (entities: Entity[]) => {
+    const key = ({ entityType, table, name }: Entity) => `${entityType}:${table}:${name}`;
+    return [...entities].sort((a, b) => key(a).localeCompare(key(b)));
+};
 
 const records = async (sql: DurableObjectStorageHandle) => ({
     owner: await sql.exec('SELECT id, hex(hash) AS hash, hex(salt) AS salt, iterations, created_at FROM owner'),
@@ -116,6 +130,12 @@ test('the baseline migration adopts a database from the previous bootstrap witho
     expect(await applied(upgraded)).toEqual(await applied(fresh));
 });
 
+test('the latest committed snapshot is exactly what drizzle-kit builds from the schema', async () => {
+    const built = await generateDrizzleJson(schema);
+
+    expect(byEntity(await committedDdl())).toEqual(byEntity(built.ddl as Entity[]));
+});
+
 test('every column of a migrated database keeps the nullability and primary key the schema and latest snapshot declare', async () => {
     await redeploy(current);
     await (await coordinator(runtime, 'columns')).issueSetupCode();
@@ -148,18 +168,14 @@ test('every column of a migrated database keeps the nullability and primary key 
         })
     );
     const byColumn = (a: { column: string }, b: { column: string }) => a.column.localeCompare(b.column);
-
-    const latest = [...new Bun.Glob('drizzle/*/snapshot.json').scanSync('.')].sort().at(-1)!;
-    const { ddl } = JSON.parse(await Bun.file(latest).text()) as {
-        ddl: { entityType: string; table: string; name: string; notNull: boolean; columns: string[] }[];
-    };
+    const ddl = await committedDdl();
     const keys = ddl.filter(({ entityType }) => entityType === 'pks');
     const snapshot = ddl
         .filter(({ entityType }) => entityType === 'columns')
         .map(({ table, name, notNull }) => ({
             column: `${table}.${name}`,
-            notNull,
-            primary: keys.some((key) => key.table === table && key.columns.includes(name)),
+            notNull: notNull!,
+            primary: keys.some((key) => key.table === table && key.columns!.includes(name)),
         }));
 
     expect(migrated.flat().sort(byColumn)).toEqual(declared.sort(byColumn));
