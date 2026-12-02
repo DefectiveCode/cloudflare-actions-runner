@@ -72,6 +72,7 @@ export default function RunGraphCanvas({ nodes, onOpen }: { nodes: readonly Grap
     const [opened] = useState(() => new Date().toISOString());
     const now = useNow(opened);
     const reduced = useReducedMotion();
+    const [touch] = useState(() => matchMedia('(pointer: coarse)').matches);
     const structure = JSON.stringify(nodes.map(({ id, needs }) => [id, needs]));
     const positions = useMemo(() => arrange(structure), [structure]);
     return (
@@ -105,6 +106,7 @@ export default function RunGraphCanvas({ nodes, onOpen }: { nodes: readonly Grap
                     edgesFocusable={false}
                     elementsSelectable={false}
                     selectionKeyCode={null}
+                    panOnDrag={!touch}
                     zoomOnScroll={false}
                     zoomOnDoubleClick={false}
                     preventScrolling={false}

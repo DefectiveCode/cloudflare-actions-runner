@@ -100,3 +100,9 @@
     letter-spacing: 0.09em;
     text-transform: uppercase;
 }
+
+@media (pointer: coarse) {
+    .react-flow__pane {
+        touch-action: pan-y !important;
+    }
+}
