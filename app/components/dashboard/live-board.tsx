@@ -36,11 +36,11 @@ const queueCopy: Record<QueueState, { label: string; help: string | null }> = {
 };
 
 const dots: Record<QueueState | 'running', string> = {
-    running: 'bg-success motion-safe:animate-pulse',
-    starting: 'bg-(--chart-warning) motion-safe:animate-pulse',
-    waiting: 'bg-wait',
-    paused: 'bg-wait',
-    dropped: 'bg-wait',
+    running: 'bg-success',
+    starting: 'bg-(--chart-warning)',
+    waiting: 'bg-muted-foreground/40',
+    paused: 'bg-muted-foreground/40',
+    dropped: 'bg-muted-foreground/40',
 };
 
 const collapseFinishedAbove = 3;
@@ -65,7 +65,12 @@ function JobRow({ job, launch, state, now, lifetime, onOpen }: JobRowProps): Rea
                     {state === 'finished' ? (
                         <Icon name={succeeded ? 'check' : 'xmark'} size={12} className={succeeded ? 'text-success' : 'text-destructive'} />
                     ) : (
-                        <span aria-hidden="true" className={cn('mx-0.5 size-2 shrink-0 rounded-full', dots[state])} />
+                        <span aria-hidden="true" className="relative mx-px flex size-2.5 shrink-0">
+                            {(state === 'running' || state === 'starting') && (
+                                <span className={cn('absolute inset-0 rounded-full motion-safe:animate-ping', dots[state])} />
+                            )}
+                            <span className={cn('relative size-full rounded-full', dots[state])} />
+                        </span>
                     )}
                     <span className="min-w-0 flex-1 wrap-anywhere">{job.name}</span>
                     <span className="text-muted-foreground text-right text-xs font-normal tabular-nums">

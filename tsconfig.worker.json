@@ -5,5 +5,5 @@
     "types": ["@cloudflare/workers-types", "bun"]
   },
   "include": ["app/server.ts", "app/server", "tests"],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "tests/**/*.tsx"]
 }

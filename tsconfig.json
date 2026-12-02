@@ -12,5 +12,5 @@
     "skipLibCheck": true
   },
   "include": ["**/*.ts", "**/*.tsx", "**/*.mts"],
-  "exclude": ["node_modules", "dist", "app/server.ts", "app/server", "tests"]
+  "exclude": ["node_modules", "dist", "app/server.ts", "app/server", "tests/**/*.ts"]
 }
