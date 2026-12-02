@@ -144,7 +144,7 @@ This [covers the `workers.dev` hostname and Custom Domains](https://developers.c
 
 ## Live updates
 
-Protecting the whole Worker [refuses WebSocket connections](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#protect-one-worker) with a `403`. The dashboard normally updates over a WebSocket; when that is refused, it refetches about every 15 to 30 seconds instead.
+Protecting the whole Worker [refuses WebSocket connections](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#protect-one-worker) with a `403`. The dashboard normally updates over a WebSocket; when that is refused, it refetches once a minute instead.
 
 To keep live updates, skip **Protect this Worker behind Access** and instead create a self-hosted application for the hostname itself, as Cloudflare recommends for WebSockets. That protects only the hostnames you add to it, so add every one that reaches your Worker, or disable the ones you do not use.
 

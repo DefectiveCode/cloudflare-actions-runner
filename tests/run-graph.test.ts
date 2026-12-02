@@ -40,6 +40,8 @@ const midRun = (index: number) =>
 
 type Served = { jobs?: ApiJob[]; status?: string; sha: string; content?: string; contents?: number };
 
+let signalled = 0;
+
 async function github({ jobs = final.jobs, status = 'completed', sha, content = workflow, contents = 200 }: Served) {
     const fake = fakeGitHub();
     const calls: string[] = [];
@@ -78,7 +80,8 @@ async function github({ jobs = final.jobs, status = 'completed', sha, content = 
         return Object.defineProperty(await respond(), 'url', { value: input });
     }) as typeof fetch);
     const client = await connectGitHub({ appId: 7, privateKey: privateKey('pkcs8'), installationId: 99 }).octokit();
-    const read = () => readRunGraph(client, { repository: repository.full_name, runId: 7, pullRequest: undefined });
+    const first = ++signalled * 1000;
+    const read = (since = first) => readRunGraph(client, { repository: repository.full_name, runId: 7, since, pullRequest: undefined });
     return { read, calls };
 }
 
@@ -105,6 +108,7 @@ test('the probe run places every job on the node that declares it, across pages'
         ['call', 'success', 2],
         ['deploy', 'success', 1],
     ]);
+    expect(graph.nodes[3]).toMatchObject({ id: 'skipped', startedAt: null, jobs: [{ conclusion: 'skipped', startedAt: null }] });
     await read();
     expect(calls.filter((path) => path.includes('/contents/'))).toHaveLength(1);
 });
@@ -137,6 +141,7 @@ test('a refused workflow file degrades to a flat job list and is retried', async
     expect(graph.reason).toContain('read access to Contents');
     await read();
     expect(calls.filter((path) => path.includes('/contents/'))).toHaveLength(2);
+    expect(calls.filter((path) => path.endsWith('/access_tokens')).length).toBeGreaterThanOrEqual(1);
     logged.mockRestore();
 });
 
@@ -198,4 +203,29 @@ test('the repository and pull request come from our own records', async () => {
         pullRequest: { number: workflowRun.pull_requests[0].number, title: 'Tidy up' },
         credentials: { installationId },
     });
+});
+
+test('one response is shared for a few seconds, and a newer signal never reuses an older one', async () => {
+    const { read, calls } = await github({ sha: 'shared' });
+    const runs = () => calls.filter((path) => path.endsWith('/actions/runs/7')).length;
+    await Promise.all([read(500_000), read(500_000)]);
+    await read(500_000);
+    expect(runs()).toBe(1);
+    await read(500_001);
+    expect(runs()).toBe(2);
+    const later = spyOn(Date, 'now').mockReturnValue(Date.now() + 3_000);
+    await read(500_001);
+    later.mockRestore();
+    expect(runs()).toBe(3);
+});
+
+test('the installation token is minted once across clients', async () => {
+    const fake = fakeGitHub();
+    fetched = spyOn(globalThis, 'fetch').mockImplementation((async (input: string, init?: RequestInit) =>
+        Object.defineProperty(await fake.handle(new Request(input, init)), 'url', { value: input })) as typeof fetch);
+    const credentials = { appId: 4242, privateKey: privateKey('pkcs8'), installationId: 99 };
+    for (let request = 0; request < 2; request++) {
+        await (await connectGitHub(credentials).octokit()).request('GET /installation/repositories');
+    }
+    expect(fake.calls.filter(({ call }) => call.includes('access_tokens'))).toHaveLength(1);
 });

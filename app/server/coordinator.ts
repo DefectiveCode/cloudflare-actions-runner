@@ -6,7 +6,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { instanceNames, labelInstance, retryableReasons, runnerLabel, type InstanceType, type StopReason } from '../lib/cloudflare';
 import { appInstallUrl } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
-import { changedMessage, sessionCookie, sessionEnded, signedOutMessage } from '../lib/session';
+import { changedMessage, sessionCookie, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
 import { readSnapshot, searchRecords } from './queries';
 import type { Env } from './env';
@@ -146,6 +146,15 @@ export class Coordinator extends DurableObject<Env> {
     protected passing?: Promise<void>;
     protected draining?: Promise<Uninstalled>;
     protected changed = throttle(() => this.broadcast(), broadcastWindowMs, { edges: ['trailing'] });
+    protected signalled = new Map<string, RunSignal>();
+    protected signalRuns = throttle(
+        () => {
+            for (const signal of this.signalled.values()) this.broadcast(JSON.stringify(signal));
+            this.signalled.clear();
+        },
+        broadcastWindowMs,
+        { edges: ['trailing'] }
+    );
     protected callTimeoutMs = 30 * 1000;
 
     constructor(ctx: DurableObjectState, env: Env) {
@@ -275,6 +284,7 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async recordJob(delivery: string, repository: Repository, job: WorkflowJob) {
+        this.signalRun(repository.id, job.run_id);
         if (!hasRunnerLabel(job)) return;
         const recorded = this.once(delivery, () => {
             this.upsertRepository(repository);
@@ -290,6 +300,7 @@ export class Coordinator extends DurableObject<Env> {
             this.upsertRun(repository.id, run);
         });
         if (recorded) this.changed();
+        this.signalRun(repository.id, run.id);
         await this.reconcile();
     }
 
@@ -475,7 +486,12 @@ export class Coordinator extends DurableObject<Env> {
         return this.ctx.storage.sql.exec(`SELECT 1 FROM sessions WHERE id = ? AND ${unexpiredSession}`, id, Date.now()).toArray().length > 0;
     }
 
-    protected broadcast() {
+    protected signalRun(repoId: number, runId: number) {
+        this.signalled.set(`${repoId}/${runId}`, { repoId, runId, at: Date.now() });
+        this.signalRuns();
+    }
+
+    protected broadcast(message = changedMessage) {
         const sockets = this.openSockets(this.ctx.getWebSockets()).map((socket) => ({ socket, tag: this.ctx.getTags(socket)[0] }));
         const signedIn = new Set(
             this.ctx.storage.sql
@@ -488,7 +504,7 @@ export class Coordinator extends DurableObject<Env> {
                 .map(({ tag }) => tag)
         );
         for (const { socket, tag } of sockets) {
-            if (signedIn.has(tag)) socket.send(changedMessage);
+            if (signedIn.has(tag)) socket.send(message);
             else this.closeSockets([socket]);
         }
     }

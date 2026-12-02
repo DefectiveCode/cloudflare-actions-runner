@@ -1,7 +1,7 @@
 import { App } from '@octokit/app';
 import { Octokit } from '@octokit/core';
 import { RequestError } from '@octokit/request-error';
-import { limitAsync, shuffle } from 'es-toolkit';
+import { limitAsync, memoize, shuffle } from 'es-toolkit';
 import { createPrivateKey } from 'node:crypto';
 import type { QueuedJobs, Repository, WorkflowJob } from './coordinator';
 
@@ -61,10 +61,13 @@ export async function convertManifest(code: string) {
     };
 }
 
-const appAuthenticated = (appId: number, privateKey: string) => new App({ appId, privateKey, Octokit: TimedOctokit });
+const appAuthenticated = memoize(
+    ({ appId, privateKey }: Pick<Credentials, 'appId' | 'privateKey'>) => new App({ appId, privateKey, Octokit: TimedOctokit }),
+    { getCacheKey: ({ appId, privateKey }) => `${appId} ${privateKey}` }
+);
 
 export function isAppDeleted({ appId, privateKey }: Pick<Credentials, 'appId' | 'privateKey'>) {
-    return appAuthenticated(appId, privateKey)
+    return appAuthenticated({ appId, privateKey })
         .octokit.request('GET /app')
         .then(
             () => false,
@@ -76,7 +79,7 @@ export function isAppDeleted({ appId, privateKey }: Pick<Credentials, 'appId' | 
 }
 
 export function connectGitHub({ appId, privateKey, installationId }: Credentials) {
-    const app = appAuthenticated(appId, privateKey);
+    const app = appAuthenticated({ appId, privateKey });
     const octokit = () => app.getInstallationOctokit(installationId);
 
     const repositories = async () => {

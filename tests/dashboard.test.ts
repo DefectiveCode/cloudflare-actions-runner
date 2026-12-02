@@ -160,9 +160,15 @@ function upgrade(runtime: Miniflare, base: URL, headers: Record<string, string>)
 async function connect(runtime: Miniflare, base: URL, headers: Record<string, string>) {
     const socket = (await upgrade(runtime, base, headers)).webSocket!;
     const messages: string[] = [];
+    const signals: unknown[] = [];
+    const signalled = Promise.withResolvers<void>();
     const closed = Promise.withResolvers<number>();
     let arrived = Promise.withResolvers<void>();
     socket.addEventListener('message', ({ data }) => {
+        if (String(data).startsWith('{')) {
+            signals.push(JSON.parse(String(data)));
+            return signalled.resolve();
+        }
         messages.push(String(data));
         arrived.resolve();
     });
@@ -172,7 +178,7 @@ async function connect(runtime: Miniflare, base: URL, headers: Record<string, st
         await arrived.promise;
         arrived = Promise.withResolvers();
     };
-    return { socket, messages, next, closed: closed.promise };
+    return { socket, messages, signals, signalled: signalled.promise, next, closed: closed.promise };
 }
 
 async function twoSessions() {
@@ -228,7 +234,26 @@ test.concurrent(
         expect(expiring.messages).toEqual([signedOutMessage]);
         await Bun.sleep(300);
         expect(staying.messages).toEqual([changedMessage]);
+        expect(staying.signals).toHaveLength(1);
         staying.socket.close();
+        await fresh.dispose();
+    },
+    60_000
+);
+
+test.concurrent(
+    'a job on someone else’s runner signals its run to open pages without being stored',
+    async () => {
+        const { fresh, base, owner, token, session } = await twoSessions();
+        const page = await connect(fresh, base, session(token));
+        await owner.recordJob('hosted', repository, { ...workflowJob, id: 31, run_id: 77, labels: ['ubuntu-latest'] } as never);
+        await page.signalled;
+        expect(page.signals).toEqual([{ repoId: repository.id, runId: 77, at: expect.any(Number) }]);
+        expect(page.messages).toEqual([]);
+        const sql = await storage(fresh);
+        expect(await sql.exec('SELECT job_id FROM jobs')).toEqual([]);
+        expect(await sql.exec('SELECT id FROM deliveries')).toEqual([]);
+        page.socket.close();
         await fresh.dispose();
     },
     60_000

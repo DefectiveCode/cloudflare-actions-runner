@@ -21,7 +21,7 @@ function summary({ kind, status, conclusion, startedAt, completedAt, jobs }: Gra
             .join(' · ');
     }
     const end = completedAt ?? (status === 'in_progress' ? now : null);
-    const ran = conclusion !== 'skipped' && startedAt && end;
+    const ran = startedAt && end;
     return `${stateLabel({ status, conclusion })}${ran ? ` · ${duration(secondsBetween(startedAt, end))}` : ''}`;
 }
 

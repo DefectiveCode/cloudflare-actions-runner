@@ -5,14 +5,38 @@ import { escapeRegExp } from 'es-toolkit';
 import type { PullRequest } from '../lib/activity';
 import { buildGraph, type GraphJob, type NodeDefinition, type NodeKind, type RunGraph } from '../lib/graph';
 
-export type RunSource = { repository: string; runId: number; pullRequest: PullRequest | undefined };
+export type RunSource = { repository: string; runId: number; since: number; pullRequest: PullRequest | undefined };
 
 type Definition = { id: string; name: string | { expression: string }; needs: string[]; kind: NodeKind };
 
 const unknownContexts = ['matrix', 'needs', 'inputs', 'vars', 'strategy'];
 const unknownValue = '\u0000';
 
+const sharedMs = 3_000;
+
 const parsed = new Map<string, Definition[]>();
+const recent = new Map<string, { at: number; response: ReturnType<typeof fetchRun> }>();
+
+async function fetchRun(client: Octokit, owner: string, repo: string, runId: number) {
+    const target = { owner, repo, run_id: runId };
+    const [{ data: run }, listed] = await Promise.all([
+        client.request('GET /repos/{owner}/{repo}/actions/runs/{run_id}', target),
+        composePaginateRest(client, 'GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs', { ...target, filter: 'latest', per_page: 100 }),
+    ]);
+    return { run, listed };
+}
+
+function sharedRun(client: Octokit, owner: string, repo: string, runId: number, since: number) {
+    const key = `${owner}/${repo}/${runId}/${since}`;
+    const now = Date.now();
+    for (const [stale, { at }] of recent) if (now - at >= sharedMs) recent.delete(stale);
+    const hit = recent.get(key);
+    if (hit) return hit.response;
+    const response = fetchRun(client, owner, repo, runId);
+    recent.set(key, { at: now, response });
+    response.catch(() => recent.delete(key));
+    return response;
+}
 
 async function parseDefinitions(path: string, content: string): Promise<Definition[]> {
     const { parseWorkflow, convertWorkflowTemplate, NoOperationTraceWriter, isString, isBasicExpression } = await import('@actions/workflow-parser');
@@ -52,26 +76,24 @@ async function named(definitions: Definition[], github: Record<string, string | 
     });
 }
 
-const unavailable = (error: Error) => {
+const unavailable = async (client: Octokit, error: Error) => {
     console.error('Job graph unavailable', error.message);
-    return error instanceof RequestError && (error.status === 403 || error.status === 404)
-        ? 'GitHub did not return the workflow file. Give the GitHub App read access to Contents to draw the job graph.'
-        : 'The workflow file could not be drawn as a job graph.';
+    if (!(error instanceof RequestError) || (error.status !== 403 && error.status !== 404)) {
+        return 'The workflow file could not be drawn as a job graph.';
+    }
+    if (error.status === 403) await client.auth({ type: 'installation', refresh: true });
+    return 'GitHub did not return the workflow file. Give the GitHub App read access to Contents to draw the job graph.';
 };
 
-export async function readRunGraph(client: Octokit, { repository, runId, pullRequest }: RunSource): Promise<RunGraph> {
+export async function readRunGraph(client: Octokit, { repository, runId, since, pullRequest }: RunSource): Promise<RunGraph> {
     const [owner, repo] = repository.split('/');
-    const target = { owner, repo, run_id: runId };
-    const [{ data: run }, listed] = await Promise.all([
-        client.request('GET /repos/{owner}/{repo}/actions/runs/{run_id}', target),
-        composePaginateRest(client, 'GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs', { ...target, filter: 'latest', per_page: 100 }),
-    ]);
+    const { run, listed } = await sharedRun(client, owner, repo, runId, since);
     const jobs = listed.map((job): GraphJob => ({
         id: Number(job.id),
         name: job.name,
         status: job.status,
         conclusion: job.conclusion,
-        startedAt: job.status === 'in_progress' || job.status === 'completed' ? job.started_at : null,
+        startedAt: (job.status === 'in_progress' || job.status === 'completed') && job.conclusion !== 'skipped' ? job.started_at : null,
         completedAt: job.completed_at,
         htmlUrl: job.html_url!,
         runnerName: job.runner_name || null,
@@ -123,6 +145,6 @@ export async function readRunGraph(client: Octokit, { repository, runId, pullReq
             sha: run.head_sha,
             htmlUrl: run.html_url,
         },
-        ...(await draw().catch((error: Error) => ({ nodes: [], unplaced: jobs, reason: unavailable(error) }))),
+        ...(await draw().catch(async (error: Error) => ({ nodes: [], unplaced: jobs, reason: await unavailable(client, error) }))),
     };
 }

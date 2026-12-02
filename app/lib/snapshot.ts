@@ -7,7 +7,7 @@ import { requireOwner } from './auth';
 import { appManifest, appSchema, registrationUrl } from './github-app';
 import { limitsSchema } from './limits';
 import { searchSchema, type SearchResults } from './search';
-import { sessionCookie } from './session';
+import { fallbackRefetchMs, sessionCookie } from './session';
 import { installation } from '../server/coordinator';
 import type { Env } from '../server/env';
 
@@ -51,6 +51,7 @@ export const snapshotKey = ['snapshot'];
 export const searchKey = ['search'];
 
 export const snapshotQuery = (days: Period = defaultPeriod) =>
-    queryOptions({ queryKey: [...snapshotKey, days], queryFn: () => getSnapshot({ data: { days } }) });
+    queryOptions({ queryKey: [...snapshotKey, days], queryFn: () => getSnapshot({ data: { days } }), refetchInterval: fallbackRefetchMs });
 
-export const searchQuery = (query: string) => queryOptions({ queryKey: [...searchKey, query], queryFn: () => search({ data: { query } }) });
+export const searchQuery = (query: string) =>
+    queryOptions({ queryKey: [...searchKey, query], queryFn: () => search({ data: { query } }), refetchInterval: fallbackRefetchMs });
