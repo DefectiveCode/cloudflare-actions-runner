@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { BranchLink, CommitLink, RepositoryLink } from '~/components/app/github-link';
 import { Link } from '@tanstack/react-router';
 import { DetailDialog, Section, type DetailControl } from '~/components/dashboard/detail-dialog';
 import { JobBadge } from '~/components/dashboard/job-badge';
@@ -54,10 +55,10 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, runLink = true
             <Section title="Overview">
                 <dl className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
                     <Field label="Repository" help="The GitHub repository whose workflow queued this job.">
-                        <Truncated value={job.repository} />
+                        <RepositoryLink repository={job.repository} />
                     </Field>
                     <Field label="Branch" help="The branch the workflow ran against.">
-                        <Truncated value={job.branch} />
+                        <BranchLink repository={job.repository} branch={job.branch} />
                     </Field>
                     <Field label="Pull request" help="The pull request GitHub linked to this workflow run, if any." className="sm:col-span-2">
                         {pullRequest ? (
@@ -75,16 +76,7 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, runLink = true
                         )}
                     </Field>
                     <Field label="Commit" help="The commit the run checked out, shown as its first seven characters.">
-                        <a
-                            href={`https://github.com/${job.repository}/commit/${job.headSha}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title={job.headSha}
-                            className="inline-flex items-center gap-1.5 font-mono underline underline-offset-4"
-                        >
-                            {job.headSha.slice(0, 7)}
-                            <Icon name="arrow-up-right-from-square" size={11} />
-                        </a>
+                        <CommitLink repository={job.repository} sha={job.headSha} />
                     </Field>
                     <Field label="Trigger" help="The GitHub event that started the run, and the account behind it.">
                         <Truncated value={`${job.event} by ${job.actor}`} />

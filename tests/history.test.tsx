@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from '@tanstack/react-router';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { History } from '../app/components/dashboard/history';
+import { branchUrl } from '../app/lib/jobs';
 import { TooltipProvider } from '../app/components/ui/tooltip';
 import type { Change, Records } from '../app/lib/activity';
 
@@ -69,8 +70,16 @@ test('a job row opens its run with that job selected', () => {
 test('a pull request row opens the run chosen for it and shows its outcome', () => {
     const markup = render('pulls');
     expect(markup).toContain('href="/runs/5/9"');
-    expect(markup).toContain('#17 Add rate limiter');
+    expect(markup).toContain('Add rate limiter');
+    expect(markup).toContain('href="https://github.com/owner/repository/pull/17"');
+    expect(markup).toContain('href="https://github.com/owner/repository"');
+    expect(markup).toContain('href="https://github.com/owner/repository/commit/abcdef0123"');
+    expect(markup).not.toMatch(/<(a|button)\b(?:(?!<\/\1>).)*<(a|button)\b/);
     expect(markup).toContain('2 workflows');
     expect(markup).toContain('Failed');
     expect(markup).not.toContain('finished-job');
+});
+
+test('branch links encode each path segment and keep the slashes', () => {
+    expect(branchUrl('owner/repository', 'feat/100%#1 ?x')).toBe('https://github.com/owner/repository/tree/feat/100%25%231%20%3Fx');
 });

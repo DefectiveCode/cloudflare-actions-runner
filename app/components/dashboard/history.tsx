@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
 import { Segmented } from '~/components/app/segmented';
 import {
     createColumnHelper,
@@ -34,7 +35,7 @@ import {
     type Records,
     type Snapshot,
 } from '~/lib/activity';
-import { clock, duration, pullRequestUrl, quantity, runtime, shortDate } from '~/lib/jobs';
+import { clock, commitUrl, duration, pullRequestUrl, quantity, runtime, shortDate } from '~/lib/jobs';
 import { historyViews, type HistoryView } from '~/lib/search';
 import type { Job } from '~/lib/proof';
 
@@ -43,23 +44,30 @@ type Row = { job: Job; launch: Launch | undefined };
 const column = createColumnHelper<Row>();
 const allOutcomes = 'all';
 
-type RunLinkProps = { repoId: number; runId: number; jobId?: number; label: string; children: ReactNode };
+type RunCellProps = { repoId: number; runId: number; jobId?: number; prefix?: ReactNode; label: string; name?: string; children: ReactNode };
 
-function RunLink({ repoId, runId, jobId, label, children }: RunLinkProps): ReactNode {
+function RunCell({ repoId, runId, jobId, prefix, label, name, children }: RunCellProps): ReactNode {
     return (
-        <Button asChild variant="ghost" className="h-auto min-h-14 flex-col items-start gap-0.5 px-2 text-left">
-            <Link to="/runs/$repoId/$runId" params={{ repoId, runId }} search={{ job: jobId }}>
-                <span className="inline-flex items-center gap-1.5 font-semibold">
+        <div className="flex min-h-14 flex-col items-start justify-center gap-0.5 px-2">
+            <span className="flex flex-wrap items-center gap-x-2 font-semibold">
+                {prefix}
+                <Link
+                    to="/runs/$repoId/$runId"
+                    params={{ repoId, runId }}
+                    search={{ job: jobId }}
+                    aria-label={name}
+                    className="inline-flex min-h-8 items-center gap-1.5 underline-offset-4 hover:underline"
+                >
                     {label}
                     <Icon name="chevron-right" size={10} className="text-muted-foreground" />
-                </span>
-                {children}
-            </Link>
-        </Button>
+                </Link>
+            </span>
+            {children}
+        </div>
     );
 }
 
-function GitHubLink({ href, label }: { href: string; label: string }): ReactNode {
+function GitHubButton({ href, label }: { href: string; label: string }): ReactNode {
     return (
         <Button asChild variant="ghost" size="icon" className="size-11">
             <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label}>
@@ -206,15 +214,15 @@ function JobTable({ records, runs, snapshotAt, ...card }: JobTableProps): ReactN
                     const { job } = row.original;
                     const pullRequest = runs[runKey(job)].pullRequest;
                     return (
-                        <RunLink repoId={job.repoId} runId={job.runId} jobId={job.id} label={job.name}>
-                            <span className="text-muted-foreground font-mono text-xs">
-                                {job.repository} · {shortDate(job.createdAt)} {clock(job.createdAt)}
+                        <RunCell repoId={job.repoId} runId={job.runId} jobId={job.id} label={job.name}>
+                            <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 font-mono text-xs">
+                                <RepositoryLink repository={job.repository} /> · {shortDate(job.createdAt)} {clock(job.createdAt)}
                             </span>
-                            <span className="text-muted-foreground font-mono text-xs">
-                                {job.branch}
-                                {pullRequest && ` · #${pullRequest.number}`}
+                            <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 font-mono text-xs">
+                                <BranchLink repository={job.repository} branch={job.branch} />
+                                {pullRequest && <PullRequestLink repository={job.repository} number={pullRequest.number} />}
                             </span>
-                        </RunLink>
+                        </RunCell>
                     );
                 },
             }),
@@ -245,7 +253,7 @@ function JobTable({ records, runs, snapshotAt, ...card }: JobTableProps): ReactN
             column.display({
                 id: 'github',
                 header: 'GitHub',
-                cell: ({ row }) => <GitHubLink href={row.original.job.htmlUrl} label={`View ${row.original.job.name} on GitHub`} />,
+                cell: ({ row }) => <GitHubButton href={row.original.job.htmlUrl} label={`View ${row.original.job.name} on GitHub`} />,
             }),
         ],
         [runs, snapshotAt]
@@ -261,14 +269,27 @@ const changeColumns = [
         cell: ({ row }) => {
             const { repoId, runId, pullRequest, branch, repository, sha, workflows, activeAt } = row.original;
             return (
-                <RunLink repoId={repoId} runId={runId} label={pullRequest ? `#${pullRequest.number} ${pullRequest.title}` : branch}>
-                    <span className="text-muted-foreground font-mono text-xs">
-                        {repository} · {sha.slice(0, 7)} · {quantity(workflows, 'workflow')}
+                <RunCell
+                    repoId={repoId}
+                    runId={runId}
+                    prefix={
+                        pullRequest ? (
+                            <PullRequestLink repository={repository} number={pullRequest.number} />
+                        ) : (
+                            <BranchLink repository={repository} branch={branch} />
+                        )
+                    }
+                    label={pullRequest ? pullRequest.title || 'Latest run' : 'Latest run'}
+                    name={pullRequest ? undefined : `Latest run on ${branch}`}
+                >
+                    <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 font-mono text-xs">
+                        <RepositoryLink repository={repository} /> · <CommitLink repository={repository} sha={sha} /> ·{' '}
+                        {quantity(workflows, 'workflow')}
                     </span>
                     <span className="text-muted-foreground font-mono text-xs">
                         Last activity {shortDate(activeAt)} {clock(activeAt)}
                     </span>
-                </RunLink>
+                </RunCell>
             );
         },
     }),
@@ -278,11 +299,11 @@ const changeColumns = [
         id: 'github',
         header: 'GitHub',
         cell: ({ row: { original } }) => (
-            <GitHubLink
+            <GitHubButton
                 href={
                     original.pullRequest
                         ? pullRequestUrl(original.repository, original.pullRequest.number)
-                        : `https://github.com/${original.repository}/commit/${original.sha}`
+                        : commitUrl(original.repository, original.sha)
                 }
                 label={
                     original.pullRequest ? `View pull request #${original.pullRequest.number} on GitHub` : `View ${original.branch} commit on GitHub`

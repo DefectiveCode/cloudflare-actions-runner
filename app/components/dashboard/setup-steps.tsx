@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { RepositoryLink } from '~/components/app/github-link';
 import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
@@ -211,7 +212,7 @@ export function RepositoriesStep({
                     <ul aria-label="Selected repositories" className="divide-y rounded-lg border font-mono text-sm">
                         {installation.repositories.map((repository) => (
                             <li key={repository} className="px-3 py-2.5 wrap-anywhere">
-                                {repository}
+                                <RepositoryLink repository={repository} />
                             </li>
                         ))}
                     </ul>

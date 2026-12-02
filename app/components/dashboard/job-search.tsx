@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { JobBadge } from '~/components/dashboard/job-badge';
@@ -10,6 +11,7 @@ import { Icon } from '~/components/ui/icon';
 import { clock, quantity, shortDate } from '~/lib/jobs';
 import { searchSchema, type Filter, type JobMatch } from '~/lib/search';
 import { searchQuery } from '~/lib/snapshot';
+import { cn } from '~/lib/utils';
 
 const subscribe = () => () => {};
 const isApple = () => /Mac|iPhone|iPad/.test(navigator.platform);
@@ -110,52 +112,67 @@ export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilt
                     {found && found.pullRequests.length > 0 && (
                         <CommandGroup heading="Pull requests">
                             {found.pullRequests.map(({ key, repository, branch, pullRequest, count, failed }) => (
-                                <CommandItem
-                                    key={key}
-                                    value={`pr:${key}`}
-                                    className={item}
-                                    onSelect={() => filterHistory({ repo: repository, pr: pullRequest!.number })}
-                                >
-                                    <span className="font-medium wrap-anywhere">
-                                        #{pullRequest!.number} {pullRequest!.title}
-                                    </span>
-                                    <span className={detail}>
-                                        {repository} · {branch} · {quantity(count, 'job')} · {failed} failed
-                                    </span>
-                                </CommandItem>
+                                <div key={key}>
+                                    <CommandItem
+                                        value={`pr:${key}`}
+                                        className={item}
+                                        onSelect={() => filterHistory({ repo: repository, pr: pullRequest!.number })}
+                                    >
+                                        <span className="font-medium wrap-anywhere">
+                                            #{pullRequest!.number} {pullRequest!.title}
+                                        </span>
+                                        <span className={detail}>
+                                            {quantity(count, 'job')} · {failed} failed
+                                        </span>
+                                    </CommandItem>
+                                    <p className={cn(detail, 'flex flex-wrap items-center gap-x-1.5 px-2 pb-2')}>
+                                        <PullRequestLink repository={repository} number={pullRequest!.number} /> ·{' '}
+                                        <RepositoryLink repository={repository} /> · <BranchLink repository={repository} branch={branch} />
+                                    </p>
+                                </div>
                             ))}
                         </CommandGroup>
                     )}
                     {found && found.branches.length > 0 && (
                         <CommandGroup heading="Branches">
                             {found.branches.map(({ key, repository, branch, count, last }) => (
-                                <CommandItem
-                                    key={key}
-                                    value={`branch:${key}`}
-                                    className={item}
-                                    onSelect={() => filterHistory({ repo: repository, branch })}
-                                >
-                                    <span className="font-medium wrap-anywhere">{branch}</span>
-                                    <span className={detail}>
-                                        {repository} · {quantity(count, 'job')} · last: {last}
-                                    </span>
-                                </CommandItem>
+                                <div key={key}>
+                                    <CommandItem
+                                        value={`branch:${key}`}
+                                        className={item}
+                                        onSelect={() => filterHistory({ repo: repository, branch })}
+                                    >
+                                        <span className="font-medium wrap-anywhere">{branch}</span>
+                                        <span className={detail}>
+                                            {quantity(count, 'job')} · last: {last}
+                                        </span>
+                                    </CommandItem>
+                                    <p className={cn(detail, 'flex flex-wrap items-center gap-x-1.5 px-2 pb-2')}>
+                                        <RepositoryLink repository={repository} /> · <BranchLink repository={repository} branch={branch} />
+                                    </p>
+                                </div>
                             ))}
                         </CommandGroup>
                     )}
                     {found && found.jobs.length > 0 && (
                         <CommandGroup heading="Jobs">
                             {found.jobs.map((match) => (
-                                <CommandItem key={match.job.id} value={`job:${match.job.id}`} className={item} onSelect={() => openJob(match)}>
-                                    <span className="flex flex-wrap items-center gap-2">
-                                        <span className="font-medium">{match.job.name}</span>
-                                        <JobBadge result={match.result} />
-                                    </span>
-                                    <span className={detail}>
-                                        {match.job.repository} · {match.job.branch} · {match.job.headSha.slice(0, 7)} ·{' '}
-                                        {shortDate(match.job.createdAt)} {clock(match.job.createdAt)}
-                                    </span>
-                                </CommandItem>
+                                <div key={match.job.id}>
+                                    <CommandItem value={`job:${match.job.id}`} className={item} onSelect={() => openJob(match)}>
+                                        <span className="flex flex-wrap items-center gap-2">
+                                            <span className="font-medium">{match.job.name}</span>
+                                            <JobBadge result={match.result} />
+                                        </span>
+                                        <span className={detail}>
+                                            {shortDate(match.job.createdAt)} {clock(match.job.createdAt)}
+                                        </span>
+                                    </CommandItem>
+                                    <p className={cn(detail, 'flex flex-wrap items-center gap-x-1.5 px-2 pb-2')}>
+                                        <RepositoryLink repository={match.job.repository} /> ·{' '}
+                                        <BranchLink repository={match.job.repository} branch={match.job.branch} /> ·{' '}
+                                        <CommitLink repository={match.job.repository} sha={match.job.headSha} />
+                                    </p>
+                                </div>
                             ))}
                         </CommandGroup>
                     )}

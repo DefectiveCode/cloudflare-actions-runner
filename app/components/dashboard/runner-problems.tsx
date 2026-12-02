@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { RepositoryLink } from '~/components/app/github-link';
 import { DetailDialog, Section } from '~/components/dashboard/detail-dialog';
 import { Field, Help, Truncated } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
@@ -22,7 +23,7 @@ function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job
                             <Icon name="chevron-right" size={10} className="text-muted-foreground" />
                         </span>
                         <span className="text-muted-foreground block text-xs font-normal wrap-anywhere">
-                            {launch.repository} · {shortDate(launch.launchedAt)} {clock(launch.launchedAt)}
+                            {shortDate(launch.launchedAt)} {clock(launch.launchedAt)}
                         </span>
                     </span>
                     <span className="shrink-0 text-xs tabular-nums">{money(cost(launch, snapshotAt))}</span>
@@ -43,7 +44,7 @@ function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job
                         <Truncated value={launch.profile} />
                     </Field>
                     <Field label="Repository" help="The repository whose job caused this runner to launch.">
-                        <Truncated value={launch.repository} />
+                        <RepositoryLink repository={launch.repository} />
                     </Field>
                     {job && (
                         <Field label="Job" help="The job this runner was given.">
@@ -107,6 +108,9 @@ export function RunnerProblems({ records, jobs, snapshotAt }: { records: Records
                         {problems.map((launch) => (
                             <li key={launch.id}>
                                 <ProblemDialog launch={launch} job={jobs.find((job) => job.id === launch.jobId)} snapshotAt={snapshotAt} />
+                                <p className="text-muted-foreground px-2 pb-2 text-xs">
+                                    <RepositoryLink repository={launch.repository} />
+                                </p>
                             </li>
                         ))}
                     </ul>

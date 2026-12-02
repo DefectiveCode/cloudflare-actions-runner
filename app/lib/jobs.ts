@@ -19,6 +19,10 @@ export const ago = (value: string, now: string) => `${Math.floor(secondsBetween(
 
 export const runUrl = ({ repository, runId, attempt }: Pick<Job, 'repository' | 'runId' | 'attempt'>) =>
     `https://github.com/${repository}/actions/runs/${runId}/attempts/${attempt}`;
+export const repositoryUrl = (repository: string) => `https://github.com/${repository}`;
+export const branchUrl = (repository: string, branch: string) =>
+    `${repositoryUrl(repository)}/tree/${branch.split('/').map(encodeURIComponent).join('/')}`;
+export const commitUrl = (repository: string, sha: string) => `${repositoryUrl(repository)}/commit/${sha}`;
 export const pullRequestUrl = (repository: string, number: number) => `https://github.com/${repository}/pull/${number}`;
 
 export const shortRefs = (value: string) => value.replace(/(@[0-9a-f]{7})[0-9a-f]{33}\b/g, '$1');

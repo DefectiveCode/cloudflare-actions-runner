@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
+import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
 import { Link } from '@tanstack/react-router';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { JobDialog } from '~/components/dashboard/job-dialog';
@@ -9,7 +10,7 @@ import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Progress } from '~/components/ui/progress';
-import { duration, pullRequestUrl, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
+import { duration, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
 import {
@@ -134,22 +135,20 @@ function RunCard({ rows, pullRequest, ...row }: RunCardProps): ReactNode {
                     </Link>
                     <External href={runUrl(job)} label={`View ${job.workflowName} run on GitHub`} />
                 </h3>
-                <p className="text-muted-foreground text-xs wrap-anywhere">
-                    {job.repository} · {job.branch} · <span className="font-mono">{job.headSha.slice(0, 7)}</span>
+                <p className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 text-xs">
+                    <RepositoryLink repository={job.repository} /> · <BranchLink repository={job.repository} branch={job.branch} /> ·{' '}
+                    <CommitLink repository={job.repository} sha={job.headSha} />
                 </p>
                 {pullRequest && (
-                    <p className="flex items-center gap-2 text-xs">
+                    <p className="flex flex-wrap items-center gap-x-2 text-xs">
+                        <PullRequestLink repository={job.repository} number={pullRequest.number} />
                         <Link
                             to="/runs/$repoId/$runId"
                             params={{ repoId: job.repoId, runId: job.runId }}
-                            className="min-w-0 wrap-anywhere underline underline-offset-4"
+                            className="min-w-0 wrap-anywhere underline-offset-4 hover:underline"
                         >
-                            #{pullRequest.number} {pullRequest.title}
+                            {pullRequest.title}
                         </Link>
-                        <External
-                            href={pullRequestUrl(job.repository, pullRequest.number)}
-                            label={`View pull request #${pullRequest.number} on GitHub`}
-                        />
                     </p>
                 )}
             </div>

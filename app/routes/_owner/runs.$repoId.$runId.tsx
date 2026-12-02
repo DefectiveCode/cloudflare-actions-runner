@@ -1,4 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react';
+import { BranchLink, CommitLink, RepositoryLink } from '~/components/app/github-link';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { z } from 'zod';
@@ -93,8 +94,9 @@ function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | un
                     {stateLabel(run)}
                     <span className="text-muted-foreground wrap-anywhere">· {run.title}</span>
                 </p>
-                <p className="text-muted-foreground text-xs wrap-anywhere">
-                    {repository} · {run.branch} · <span className="font-mono">{run.sha.slice(0, 7)}</span>
+                <p className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 text-xs">
+                    <RepositoryLink repository={repository} /> · <BranchLink repository={repository} branch={run.branch} /> ·{' '}
+                    <CommitLink repository={repository} sha={run.sha} />
                 </p>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
                     <Artifacts repoId={repoId} runId={run.id} attempt={run.attempt} completed={run.status === 'completed'} />
