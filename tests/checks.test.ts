@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
 import type { Launch } from '../app/lib/activity';
-import { checkOutput, checkState } from '../app/lib/check';
+import { checkName, checkOutput, checkState } from '../app/lib/check';
 import type { Job } from '../app/lib/proof';
 import type { CheckRequest } from '../app/server/github';
 import type { AdmissionCoordinator } from './fixture';
@@ -50,7 +50,7 @@ test('one check follows a run: created on admission, started on the first claim,
         owner: 'DefectiveCode',
         repo: 'cloudflare-actions-runner',
         headSha: workflowJob.head_sha,
-        name: 'Defective Runners',
+        name: `Defective Runners / ${workflowJob.workflow_name}`,
         details_url: url,
         external_id: `${repository.id}:42`,
     });
@@ -182,6 +182,15 @@ test('only runner problems conclude as failure', () => {
     expect(conclusion([job(1, { conclusion: 'failure' })], [launch(1, 'lost')])).toBe('failure');
     expect(conclusion([unserved], [launch(null, 'unclaimed_timeout')], { givenUp: [1], finished: false })).toBe('failure');
     expect(checkState(source([job(1)], [launch(1, 'completed')], { finished: false })).status).toBe('in_progress');
+});
+
+test('each workflow gets its own check name, from its file when it has no name', () => {
+    const named = (workflowName: string, workflowPath = '.github/workflows/ci.yml@refs/heads/main') => checkName({ workflowName, workflowPath });
+    expect(named('CI')).toBe('Defective Runners / CI');
+    expect(named('Release')).toBe('Defective Runners / Release');
+    expect(named('')).toBe('Defective Runners / ci.yml');
+    expect(named('.github/workflows/lint.yml')).toBe('Defective Runners / lint.yml');
+    expect(named('', '')).toBe('Defective Runners');
 });
 
 test('job names cannot break the table and a huge run stays within GitHub’s limit', () => {

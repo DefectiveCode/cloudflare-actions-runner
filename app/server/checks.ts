@@ -81,7 +81,7 @@ export async function publishChecks(publisher: Publisher) {
                     repo,
                     checkRunId: sameAttempt && !reopened ? record.id : undefined,
                     headSha: run.headSha,
-                    name: checkName,
+                    name: checkName(run.jobs[0]),
                     details_url: url,
                     external_id: `${repoId}:${runId}`,
                     ...state,

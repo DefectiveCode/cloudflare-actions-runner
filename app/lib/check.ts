@@ -1,9 +1,14 @@
 import { claimedLaunches, isProblem, money, problemReasons, result, totalCost, type Launch } from './activity';
+import { productName } from './brand';
 import { claimedProblemReasons, profileText } from './cloudflare';
 import { duration, quantity, secondsBetween } from './jobs';
 import type { Job } from './proof';
 
-export const checkName = 'Defective Runners';
+export function checkName({ workflowName, workflowPath }: Pick<Job, 'workflowName' | 'workflowPath'>) {
+    const workflow = (workflowName || workflowPath).split('@')[0].replace(/^\.github\/workflows\//, '');
+    return workflow ? `${productName} / ${workflow}` : productName;
+}
+
 const summaryBudget = 60_000;
 
 export type CheckState = { status: 'queued' | 'in_progress' | 'completed'; conclusion?: 'success' | 'failure' };
