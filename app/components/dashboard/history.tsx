@@ -44,11 +44,11 @@ type Row = { job: Job; launch: Launch | undefined };
 const column = createColumnHelper<Row>();
 const allOutcomes = 'all';
 
-type RunCellProps = { repoId: number; runId: number; jobId?: number; prefix?: ReactNode; label: string; name?: string; children: ReactNode };
+type RunCellProps = { repoId: number; runId: number; jobId?: number; prefix?: ReactNode; label?: string; name?: string; children: ReactNode };
 
 function RunCell({ repoId, runId, jobId, prefix, label, name, children }: RunCellProps): ReactNode {
     return (
-        <div className="flex min-h-14 flex-col items-start justify-center gap-0.5 px-2">
+        <div className="flex min-h-14 flex-col items-start justify-center gap-0.5 px-2 [&_a:not([data-primary])]:relative [&_a:not([data-primary])]:z-10">
             <span className="flex flex-wrap items-center gap-x-2 font-semibold">
                 {prefix}
                 <Link
@@ -56,7 +56,8 @@ function RunCell({ repoId, runId, jobId, prefix, label, name, children }: RunCel
                     params={{ repoId, runId }}
                     search={{ job: jobId }}
                     aria-label={name}
-                    className="inline-flex min-h-8 items-center gap-1.5 underline-offset-4 hover:underline"
+                    data-primary
+                    className="inline-flex min-h-8 min-w-8 items-center gap-1.5 outline-none after:absolute after:inset-0"
                 >
                     {label}
                     <Icon name="chevron-right" size={10} className="text-muted-foreground" />
@@ -69,7 +70,7 @@ function RunCell({ repoId, runId, jobId, prefix, label, name, children }: RunCel
 
 function GitHubButton({ href, label }: { href: string; label: string }): ReactNode {
     return (
-        <Button asChild variant="ghost" size="icon" className="size-11">
+        <Button asChild variant="ghost" size="icon" className="relative z-10 size-11">
             <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label}>
                 <Icon name="github" size={18} />
             </a>
@@ -158,7 +159,10 @@ function TableCard<T>({ title, noun, data, columns, outcomes, filter, onClearFil
                     </TableHeader>
                     <TableBody>
                         {table.getRowModel().rows.map((row) => (
-                            <TableRow key={row.id}>
+                            <TableRow
+                                key={row.id}
+                                className="has-[[data-primary]:focus-visible]:outline-ring relative transform-[translate(0)] [clip-path:inset(0)] has-[[data-primary]:focus-visible]:outline-2 has-[[data-primary]:focus-visible]:-outline-offset-2"
+                            >
                                 {row.getVisibleCells().map((cell) => (
                                     <TableCell key={cell.id} className="px-3 first:ps-3 last:pe-5">
                                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -279,8 +283,8 @@ const changeColumns = [
                             <BranchLink repository={repository} branch={branch} />
                         )
                     }
-                    label={pullRequest ? pullRequest.title || 'Latest run' : 'Latest run'}
-                    name={pullRequest ? undefined : `Latest run on ${branch}`}
+                    label={pullRequest?.title}
+                    name={pullRequest?.title ? undefined : `Latest run on ${branch}`}
                 >
                     <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 font-mono text-xs">
                         <RepositoryLink repository={repository} /> · <CommitLink repository={repository} sha={sha} /> ·{' '}

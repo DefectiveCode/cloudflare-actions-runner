@@ -45,7 +45,6 @@ function JobPane({ job, repoId, snapshot, pullRequest }: Context & { job: GraphJ
                         pullRequest={pullRequest}
                         launch={claimedLaunches(snapshot!.launches).get(record.id)}
                         snapshotAt={snapshot!.snapshotAt}
-                        runLink={false}
                         trigger={
                             <Button variant="outline" size="sm">
                                 Details
@@ -144,7 +143,6 @@ export function JobPanel({ node, job, jobId, onSelect, onClose, ...context }: Jo
                                 pullRequest={context.pullRequest}
                                 launch={claimedLaunches(context.snapshot!.launches).get(earlier.id)}
                                 snapshotAt={context.snapshot!.snapshotAt}
-                                runLink={false}
                                 trigger={
                                     <Button variant="outline" size="sm">
                                         Details of {earlier.name}

@@ -87,3 +87,13 @@ test('a run card links to its job graph and keeps the GitHub run as an external 
     expect(markup).toContain('href="/runs/5/2"');
     expect(markup).toContain('href="https://github.com/owner/repository/actions/runs/2/attempts/1"');
 });
+
+test('the card has one primary link covering it, each job row is its own link to that job, and nothing nests', () => {
+    const markup = render(completedAt);
+    expect(markup.match(/ data-primary="/g)).toHaveLength(2);
+    expect(markup).toMatch(/<a [^>]*data-primary[^>]*after:inset-0[^>]*href="\/runs\/5\/2"|<a [^>]*after:inset-0[^>]*href="\/runs\/5\/2"/);
+    expect(markup).toContain('href="/runs/5/2?job=2"');
+    expect(markup).toContain('href="/runs/5/1?job=1"');
+    expect(markup).not.toContain('aria-haspopup="dialog"');
+    expect(markup).not.toMatch(/<(a|button)\b(?:(?!<\/\1>).)*<(a|button)\b/);
+});

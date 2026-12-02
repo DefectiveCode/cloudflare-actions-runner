@@ -48,7 +48,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
         <Shell
             actions={
                 <>
-                    <JobSearch snapshotAt={snapshotAt} onFilter={() => onPeriodChange(`${historyPeriod}`)} />
+                    <JobSearch onFilter={() => onPeriodChange(`${historyPeriod}`)} />
                     <LimitsDialog limits={data.limits} />
                 </>
             }

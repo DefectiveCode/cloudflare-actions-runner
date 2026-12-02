@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { BranchLink, CommitLink, RepositoryLink } from '~/components/app/github-link';
-import { Link } from '@tanstack/react-router';
 import { DetailDialog, Section, type DetailControl } from '~/components/dashboard/detail-dialog';
 import { JobBadge } from '~/components/dashboard/job-badge';
 import { Field, Help, Truncated } from '~/components/dashboard/job-field';
@@ -12,15 +11,9 @@ import { instanceSpec } from '~/lib/cloudflare';
 import { duration, outcome, pullRequestUrl, runtime, secondsBetween, shortRefs, started, utc, wait } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 
-type JobDialogProps = DetailControl & {
-    job: Job;
-    pullRequest: PullRequest | undefined;
-    launch: Launch | undefined;
-    snapshotAt: string;
-    runLink?: boolean;
-};
+type JobDialogProps = DetailControl & { job: Job; pullRequest: PullRequest | undefined; launch: Launch | undefined; snapshotAt: string };
 
-export function JobDialog({ job, pullRequest, launch, snapshotAt, runLink = true, ...control }: JobDialogProps): ReactNode {
+export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: JobDialogProps): ReactNode {
     const run = runtime(job, snapshotAt);
     const start = started(job) ? job.startedAt : null;
     const canceled = conclusions[job.conclusion!] === 'Canceled';
@@ -162,28 +155,12 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, runLink = true
                     <p className="text-muted-foreground text-sm">{start ? 'No steps recorded.' : 'No workflow steps ran.'}</p>
                 )}
             </Section>
-            <div className="flex flex-wrap gap-2">
-                {runLink && job.status === 'completed' && (
-                    <Button asChild variant="outline" className="min-h-11">
-                        <Link to="/runs/$repoId/$runId" params={{ repoId: job.repoId, runId: job.runId }} search={{ job: job.id }}>
-                            View logs
-                        </Link>
-                    </Button>
-                )}
-                {runLink && (
-                    <Button asChild variant="outline" className="min-h-11">
-                        <Link to="/runs/$repoId/$runId" params={{ repoId: job.repoId, runId: job.runId }}>
-                            View workflow run
-                        </Link>
-                    </Button>
-                )}
-                <Button asChild className="min-h-11">
-                    <a href={job.htmlUrl} target="_blank" rel="noopener noreferrer">
-                        {job.status === 'completed' ? 'View job on GitHub' : 'View live log on GitHub'}{' '}
-                        <Icon name="arrow-up-right-from-square" size={14} />
-                    </a>
-                </Button>
-            </div>
+            <Button asChild className="min-h-11 justify-self-start">
+                <a href={job.htmlUrl} target="_blank" rel="noopener noreferrer">
+                    {job.status === 'completed' ? 'View job on GitHub' : 'View live log on GitHub'}{' '}
+                    <Icon name="arrow-up-right-from-square" size={14} />
+                </a>
+            </Button>
         </DetailDialog>
     );
 }

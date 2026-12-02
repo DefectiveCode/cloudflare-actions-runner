@@ -3,7 +3,6 @@ import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/compo
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { JobBadge } from '~/components/dashboard/job-badge';
-import { JobDialog } from '~/components/dashboard/job-dialog';
 import { Button } from '~/components/ui/button';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandLoading } from '~/components/ui/command';
 import { DialogClose } from '~/components/ui/dialog';
@@ -18,14 +17,12 @@ const isApple = () => /Mac|iPhone|iPad/.test(navigator.platform);
 const item = 'min-h-11 flex-col items-start gap-0.5 py-2';
 const detail = 'text-muted-foreground text-xs wrap-anywhere';
 
-export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilter: () => void }): ReactNode {
+export function JobSearch({ onFilter }: { onFilter: () => void }): ReactNode {
     const navigate = useNavigate();
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [selected, setSelected] = useState('');
-    const [picked, setPicked] = useState<JobMatch | null>(null);
     const trigger = useRef<HTMLButtonElement>(null);
-    const handedOff = useRef(false);
     const apple = useSyncExternalStore(subscribe, isApple, () => true);
     const { data: found, isPending, isError } = useQuery({ ...searchQuery(query), enabled: open });
     const focusTrigger = (event: Event) => {
@@ -34,7 +31,6 @@ export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilt
     };
     function toggle(next: boolean): void {
         if (next) {
-            handedOff.current = false;
             setQuery('');
             setSelected('');
         }
@@ -51,10 +47,9 @@ export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilt
         window.addEventListener('keydown', shortcut);
         return () => window.removeEventListener('keydown', shortcut);
     }, [open]);
-    function openJob(match: JobMatch): void {
-        handedOff.current = true;
+    function openJob({ job }: JobMatch): void {
         setOpen(false);
-        setPicked(match);
+        void navigate({ to: '/runs/$repoId/$runId', params: { repoId: job.repoId, runId: job.runId }, search: { job: job.id } });
     }
     function filterHistory(filter: Filter): void {
         setOpen(false);
@@ -83,13 +78,7 @@ export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilt
                 commandProps={{ shouldFilter: false, value: selected, onValueChange: setSelected, label: 'Search jobs' }}
                 contentProps={{
                     className: 'overflow-hidden p-0 gap-0 sm:max-w-2xl',
-                    onCloseAutoFocus: (event) => {
-                        if (handedOff.current) {
-                            event.preventDefault();
-                            return;
-                        }
-                        focusTrigger(event);
-                    },
+                    onCloseAutoFocus: focusTrigger,
                 }}
             >
                 <CommandInput
@@ -186,18 +175,6 @@ export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilt
                     </DialogClose>
                 </div>
             </CommandDialog>
-            {picked && (
-                <JobDialog
-                    key={picked.job.id}
-                    job={picked.job}
-                    pullRequest={picked.pullRequest}
-                    launch={picked.launch}
-                    snapshotAt={snapshotAt}
-                    open
-                    onOpenChange={(next) => !next && setPicked(null)}
-                    onCloseAutoFocus={focusTrigger}
-                />
-            )}
         </>
     );
 }

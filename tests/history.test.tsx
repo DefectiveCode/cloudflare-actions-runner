@@ -83,3 +83,13 @@ test('a pull request row opens the run chosen for it and shows its outcome', () 
 test('branch links encode each path segment and keep the slashes', () => {
     expect(branchUrl('owner/repository', 'feat/100%#1 ?x')).toBe('https://github.com/owner/repository/tree/feat/100%25%231%20%3Fx');
 });
+
+test('each row has one primary link stretched over it, a branch row shows only the chevron, and GitHub links sit above', () => {
+    for (const view of ['jobs', 'pulls'] as const) {
+        const markup = render(view);
+        expect(markup.match(/ data-primary="/g)).toHaveLength(1);
+        expect(markup).toContain('after:inset-0');
+        expect(markup).toContain('[clip-path:inset(0)]');
+        expect(markup).not.toContain('Latest run<');
+    }
+});
