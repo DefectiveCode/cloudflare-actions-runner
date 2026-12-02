@@ -21,6 +21,7 @@ export function fakeGitHub() {
 
     const state: {
         deleted: boolean;
+        checks?: number;
         requested?: object;
         granted?: object;
         uninstalled?: boolean;
@@ -49,6 +50,11 @@ export function fakeGitHub() {
         }
         if (pathname === '/app/installations/99/access_tokens') {
             return Response.json({ token: 'installation-token', expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 });
+        }
+        if (pathname.includes('/check-runs')) {
+            if (state.checks === 403) return Response.json({ message: 'Resource not accessible by integration' }, { status: 403 });
+            if (state.checks) return Response.json({ message: 'You have exceeded a secondary rate limit' }, { status: state.checks });
+            return Response.json({ id: 88 }, { status: request.method === 'POST' ? 201 : 200 });
         }
         if (request.method === 'DELETE' && pathname === '/app/installations/99') {
             if (!request.headers.get('Authorization')?.startsWith('bearer ey')) return Response.json({ message: 'jwt required' }, { status: 401 });

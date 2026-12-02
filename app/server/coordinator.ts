@@ -8,6 +8,7 @@ import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
 import { appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { changedMessage, sessionCookie, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
+import { finishCheck, pruneChecks, publishChecks } from './checks';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
 import { readEstimates, readSnapshot, readWorkflows, searchRecords } from './queries';
 import type { Env } from './env';
@@ -107,6 +108,7 @@ export type WorkflowJob = Pick<
 
 export type WorkflowRun = Pick<RunPayload, 'id' | 'run_attempt' | 'head_branch' | 'head_sha' | 'event' | 'actor' | 'path' | 'pull_requests'> & {
     display_title?: string;
+    status?: string;
 };
 
 export type QueuedJobs = { repository: Repository; jobs: WorkflowJob[] };
@@ -146,6 +148,8 @@ export class Coordinator extends DurableObject<Env> {
     protected github: GitHubClient = disconnected;
     protected launching = new Map<string, Promise<void>>();
     protected passing?: Promise<void>;
+    protected publishing?: Promise<void>;
+    protected unpublished = false;
     protected draining?: Promise<Uninstalled>;
     protected changed = throttle(() => this.broadcast(), broadcastWindowMs, { edges: ['trailing'] });
     protected signalled = new Map<string, RunSignal>();
@@ -163,6 +167,7 @@ export class Coordinator extends DurableObject<Env> {
         super(ctx, env);
         this.createTables();
         this.github = this.storedClient();
+        if (!ctx.storage.kv.get('checks_since')) ctx.storage.kv.put('checks_since', Date.now());
         if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
     }
 
@@ -293,7 +298,8 @@ export class Coordinator extends DurableObject<Env> {
         this.changed();
     }
 
-    async recordJob(delivery: string, repository: Repository, job: WorkflowJob) {
+    async recordJob(delivery: string, repository: Repository, job: WorkflowJob, origin?: string) {
+        if (origin) this.ctx.storage.kv.put('origin', origin);
         this.signalRun(repository.id, job.run_id);
         if (!hasRunnerLabel(job)) return;
         const recorded = this.once(delivery, () => {
@@ -304,7 +310,9 @@ export class Coordinator extends DurableObject<Env> {
         await this.reconcile();
     }
 
-    async recordRun(delivery: string, repository: Repository, run: WorkflowRun) {
+    async recordRun(delivery: string, repository: Repository, run: WorkflowRun, origin?: string) {
+        if (origin) this.ctx.storage.kv.put('origin', origin);
+        if (run.status === 'completed') finishCheck(this.ctx.storage, repository.id, run.id, run.run_attempt);
         const recorded = this.once(delivery, () => {
             this.upsertRepository(repository);
             this.upsertRun(repository.id, run);
@@ -566,7 +574,7 @@ export class Coordinator extends DurableObject<Env> {
     protected async drain(): Promise<Uninstalled> {
         const { kv, sql } = this.ctx.storage;
         kv.put('uninstalling', true);
-        await Promise.allSettled([this.passing, ...this.launching.values()]);
+        await Promise.allSettled([this.passing, this.publishing, ...this.launching.values()]);
         const live = sql.exec<{ name: string; stop_by: number }>('SELECT name, stop_by FROM launches WHERE stopped_at IS NULL').toArray();
         await settleOrThrow(live.map(({ name, stop_by }) => this.within(this.env.RUNNERS.getByName(name).stop(stop_by))));
         if (this.app()?.installation_id) {
@@ -593,6 +601,7 @@ export class Coordinator extends DurableObject<Env> {
         const decisions = this.persistDecisions();
         await this.arm();
         await this.maintain(decisions);
+        pruneChecks(this.ctx.storage);
         if (tickDue)
             await this.backfillQueued(() => this.within(this.github.queuedJobs())).catch((error) => console.error('Backfill skipped', error));
         await this.reconcile();
@@ -657,10 +666,32 @@ export class Coordinator extends DurableObject<Env> {
             this.changed();
             this.signalQueuedRuns(admitted.map(({ label }) => label));
         }
+        this.publish();
         await this.arm();
         await settle(launches);
         if (admitted.length) this.changed();
         await this.arm();
+    }
+
+    protected publish() {
+        this.unpublished = true;
+        this.publishing ??= (async () => {
+            while (this.unpublished && !this.ctx.storage.kv.get('uninstalling')) {
+                this.unpublished = false;
+                await publishChecks({
+                    storage: this.ctx.storage,
+                    github: this.github,
+                    retries: this.currentSettings().retries,
+                    retryDelayMs,
+                    within: (call) => this.within(call),
+                });
+            }
+        })()
+            .catch((error) => console.error('Checks were not published', error))
+            .finally(() => {
+                this.publishing = undefined;
+                if (this.unpublished && !this.ctx.storage.kv.get('uninstalling')) this.publish();
+            });
     }
 
     protected async arm() {

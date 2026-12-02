@@ -12,7 +12,19 @@ export type JitRequest = RepositoryName & { name: string; labels: string[] };
 
 export type Deletion = 'deleted' | 'absent';
 
+export type CheckRequest = RepositoryName & {
+    checkRunId: number | undefined;
+    headSha: string;
+    name: string;
+    details_url: string;
+    external_id: string;
+    status: 'queued' | 'in_progress' | 'completed';
+    conclusion?: 'success' | 'failure';
+    output: { title: string; summary: string };
+};
+
 export interface GitHubClient {
+    publishCheck(request: CheckRequest): Promise<number | undefined>;
     readonly connected: boolean;
     jitConfig(request: JitRequest): Promise<{ runnerId: number; encodedJitConfig: string }>;
     deleteRunner(request: RepositoryName & { runnerId: number }): Promise<Deletion>;
@@ -47,6 +59,7 @@ export const disconnected: GitHubClient = {
     queuedJobs: refuse,
     uninstall: refuse,
     access: refuse,
+    publishCheck: refuse,
 };
 
 const deletion = (request: Promise<unknown>) =>
@@ -156,6 +169,21 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
         },
         uninstall: () => deletion(app.octokit.request('DELETE /app/installations/{installation_id}', { installation_id: installationId })),
         queuedJobs,
+        async publishCheck({ owner, repo, checkRunId, headSha, ...fields }: CheckRequest) {
+            const client = await octokit();
+            const sent =
+                checkRunId === undefined
+                    ? client.request('POST /repos/{owner}/{repo}/check-runs', { owner, repo, head_sha: headSha, ...fields })
+                    : client.request('PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}', { owner, repo, check_run_id: checkRunId, ...fields });
+            return sent.then(
+                ({ data }) => Number(data.id),
+                (error) => {
+                    if (error instanceof RequestError && error.status === 403 && /not accessible by integration/i.test(error.message))
+                        return undefined;
+                    throw error;
+                }
+            );
+        },
         async access(): Promise<InstalledAccess> {
             const [{ data: own }, { data: installation }] = await Promise.all([
                 app.octokit.request('GET /app'),

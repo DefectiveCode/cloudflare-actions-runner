@@ -14,15 +14,16 @@ export async function webhook(request: Request, env: Env) {
     const coordinator = installation(env);
     const app = await coordinator.webhookApp();
     if (!app || !body) return new Response(null, { status: 401 });
+    const { origin } = new URL(request.url);
     const webhooks = new Webhooks({ secret: app.secret });
     if (!(await webhooks.verify(body, signature))) return new Response(null, { status: 401 });
 
     const installed = (payload: { installation?: { id: number } }) => payload.installation?.id === app.installationId;
     webhooks.on('workflow_run', async ({ payload }) => {
-        if (installed(payload)) await coordinator.recordRun(id, payload.repository, payload.workflow_run);
+        if (installed(payload)) await coordinator.recordRun(id, payload.repository, payload.workflow_run, origin);
     });
     webhooks.on('workflow_job', async ({ payload }) => {
-        if (installed(payload)) await coordinator.recordJob(id, payload.repository, payload.workflow_job);
+        if (installed(payload)) await coordinator.recordJob(id, payload.repository, payload.workflow_job, origin);
     });
     webhooks.on('installation_repositories', ({ payload }) => coordinator.refreshInstallation(payload.installation.id));
     webhooks.on('installation.deleted', ({ payload }) => coordinator.disconnectInstallation(payload.installation.id));

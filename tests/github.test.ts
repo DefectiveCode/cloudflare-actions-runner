@@ -93,6 +93,7 @@ test('app access separates granted, awaiting acceptance and never requested', as
     expect(installationUrl).toBe('https://github.com/organizations/DefectiveCode/settings/installations/99');
     expect(checks.map(({ name, state }) => [name, state])).toEqual([
         ['Administration', 'ok'],
+        ['Checks', 'missing'],
         ['Actions', 'ok'],
         ['Contents', 'pending'],
         ['Metadata', 'ok'],
@@ -101,4 +102,27 @@ test('app access separates granted, awaiting acceptance and never requested', as
     ]);
     github.state.granted = { permissions: { administration: 'read' }, events: [] };
     expect((await access()).checks[0]).toEqual({ name: 'Administration', needs: 'write', state: 'pending' });
+});
+
+test('a check run is created, then updated, and only a missing permission is reported as refused', async () => {
+    const { github, publishCheck } = client();
+    const request = {
+        ...target,
+        checkRunId: undefined,
+        headSha: 'abc123',
+        name: 'Defective Runners',
+        details_url: 'https://runners.example/runs/1/42',
+        external_id: '1:42',
+        status: 'queued' as const,
+        output: { title: '1 job on Cloudflare', summary: 'summary' },
+    };
+    expect(await publishCheck(request)).toBe(88);
+    expect(await publishCheck({ ...request, checkRunId: 88, status: 'completed', conclusion: 'success' })).toBe(88);
+    const [created, updated] = github.calls.filter(({ call }) => call.includes('check-runs'));
+    expect(created).toMatchObject({ call: `POST /repos/${repository.full_name}/check-runs`, body: { head_sha: 'abc123', status: 'queued' } });
+    expect(updated).toMatchObject({ call: `PATCH /repos/${repository.full_name}/check-runs/88`, body: { conclusion: 'success' } });
+    github.state.checks = 403;
+    expect(await publishCheck(request)).toBeUndefined();
+    github.state.checks = 429;
+    expect(await publishCheck(request).catch((error) => error.status)).toBe(429);
 });

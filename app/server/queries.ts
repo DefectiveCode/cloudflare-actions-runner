@@ -94,6 +94,33 @@ function launchRecords(sql: SqlStorage, where: string, ...values: SqlStorageValu
         .toArray() as unknown as Snapshot['launches'][number][];
 }
 
+export function readRunCheck(sql: SqlStorage, repoId: number, runId: number, retries: number) {
+    const latest = 'jobs.attempt = (SELECT MAX(attempt) FROM jobs AS other WHERE other.repo_id = jobs.repo_id AND other.run_id = jobs.run_id)';
+    const { jobs } = records(sql, `jobs.repo_id = ? AND jobs.run_id = ? AND ${latest}`, repoId, runId);
+    if (!jobs.length) return null;
+    const label = `cloudflare=${runId}/`;
+    const launches = launchRecords(
+        sql,
+        'launches.repo_id = ? AND substr(launches.label, 1, ?) = ? AND launches.launched_at >= ?',
+        repoId,
+        label.length,
+        label,
+        Math.min(...jobs.map((job) => Date.parse(job.createdAt)))
+    );
+    if (!launches.length) return null;
+    const givenUp = sql
+        .exec<{ id: number }>(
+            `SELECT jobs.job_id AS id FROM jobs LEFT JOIN labels ON labels.repo_id = jobs.repo_id AND labels.label = jobs.label
+            WHERE jobs.repo_id = ? AND jobs.run_id = ? AND jobs.status = 'queued' AND (jobs.misses > ? OR labels.failures > ?)`,
+            repoId,
+            runId,
+            retries,
+            retries
+        )
+        .toArray();
+    return { jobs, launches, givenUp: new Set(givenUp.map(({ id }) => id)), attempt: jobs[0].attempt, headSha: jobs[0].headSha };
+}
+
 type ChangeJob = {
     repoId: number;
     repository: string;
