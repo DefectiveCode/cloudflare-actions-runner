@@ -6,9 +6,8 @@ import { LimitsForm } from '~/components/dashboard/limits-form';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { costHelp, money, rate } from '~/lib/activity';
-import { duration } from '~/lib/jobs';
 import { runnerLabel } from '~/lib/cloudflare';
-import { mockTestRun } from '~/lib/mock';
+import { quantity } from '~/lib/jobs';
 import { cn } from '~/lib/utils';
 import type { Installation } from '~/lib/activity';
 import type { Limits } from '~/lib/limits';
@@ -27,12 +26,6 @@ const stages = [
     ['running', 'Running'],
     ['succeeded', 'Succeeded'],
 ] as const;
-
-const runActions = {
-    none: { label: 'Run test workflow', next: 'queued' },
-    queued: { label: 'Simulate: runner picks up the job', next: 'running' },
-    running: { label: 'Simulate: job finishes', next: 'succeeded' },
-} as const;
 
 function Complete({ children }: { children: ReactNode }): ReactNode {
     return (
@@ -54,7 +47,9 @@ export function External({ href, children }: { href: string; children: ReactNode
     );
 }
 
-export function GitHubStep({ done, onCreate, onContinue }: { done: boolean; onCreate: () => void; onContinue: () => void }): ReactNode {
+const unavailable = 'Connecting GitHub is not available in this version yet.';
+
+export function GitHubStep({ done, onContinue }: { done: boolean; onContinue: () => void }): ReactNode {
     return (
         <>
             <p className="text-sm">
@@ -87,11 +82,11 @@ export function GitHubStep({ done, onCreate, onContinue }: { done: boolean; onCr
                 </>
             ) : (
                 <div className="space-y-2">
-                    <Button variant="brand" className="min-h-11" onClick={onCreate}>
+                    <Button variant="brand" className="min-h-11" disabled>
                         <Icon name="github" size={16} />
                         Create GitHub App
                     </Button>
-                    <p className="text-muted-foreground text-xs">Opens GitHub, then returns you here.</p>
+                    <p className="text-muted-foreground text-xs">{unavailable}</p>
                 </div>
             )}
         </>
@@ -101,12 +96,10 @@ export function GitHubStep({ done, onCreate, onContinue }: { done: boolean; onCr
 export function RepositoriesStep({
     installation,
     done,
-    onInstall,
     onContinue,
 }: {
     installation: Installation;
     done: boolean;
-    onInstall: () => void;
     onContinue: () => void;
 }): ReactNode {
     return (
@@ -114,7 +107,7 @@ export function RepositoriesStep({
             <p className="text-sm">Install your app on GitHub and pick which repositories can use these runners.</p>
             {done ? (
                 <>
-                    <Complete>Installed on {installation.repositories.length} repositories</Complete>
+                    <Complete>Installed on {quantity(installation.repositories.length, 'repository', 'repositories')}</Complete>
                     <ul aria-label="Selected repositories" className="divide-y rounded-lg border font-mono text-sm">
                         {installation.repositories.map((repository) => (
                             <li key={repository} className="px-3 py-2.5 wrap-anywhere">
@@ -133,11 +126,11 @@ export function RepositoriesStep({
                 </>
             ) : (
                 <div className="space-y-2">
-                    <Button variant="brand" className="min-h-11" onClick={onInstall}>
+                    <Button variant="brand" className="min-h-11" disabled>
                         <Icon name="github" size={16} />
                         Install on GitHub
                     </Button>
-                    <p className="text-muted-foreground text-xs">Opens GitHub, then returns you here.</p>
+                    <p className="text-muted-foreground text-xs">{unavailable}</p>
                 </div>
             )}
             <p className="text-muted-foreground border-t pt-4 text-xs">
@@ -170,18 +163,18 @@ export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () =>
     );
 }
 
-export function TestStep({ firstJob, onRun }: { firstJob: Onboarding['firstJob']; onRun: (next: Onboarding['firstJob']) => void }): ReactNode {
+export function TestStep({ firstJob }: { firstJob: Onboarding['firstJob'] }): ReactNode {
     const reached = stages.findIndex(([stage]) => stage === firstJob);
     const details = {
         none: 'No test job yet.',
         queued: 'GitHub queued the job. A container is starting for it.',
-        running: `${mockTestRun.runnerName} · ${duration(mockTestRun.elapsedSeconds)} elapsed`,
+        running: 'A runner is running the job.',
         succeeded: 'The job passed, the container stopped and the runner was removed.',
     };
     return (
         <>
             <p className="text-sm">
-                The test workflow uses this line. Add the same line to any job you want to run here.
+                Add this line to any job you want to run here.
                 <Help field="runs-on">The workflow setting that tells GitHub which runner a job needs.</Help>
             </p>
             <div className="bg-night flex flex-wrap items-center justify-end gap-2 rounded-lg p-3 text-white">
@@ -214,17 +207,13 @@ export function TestStep({ firstJob, onRun }: { firstJob: Onboarding['firstJob']
                 </ol>
                 <p className="text-muted-foreground text-sm wrap-anywhere">{details[firstJob]}</p>
             </div>
-            {firstJob === 'succeeded' ? (
+            {firstJob === 'succeeded' && (
                 <>
                     <Complete>Installation verified</Complete>
                     <Button asChild variant="brand" className="min-h-11">
                         <Link to="/">Go to dashboard</Link>
                     </Button>
                 </>
-            ) : (
-                <Button variant="brand" className="h-auto min-h-11 whitespace-normal" onClick={() => onRun(runActions[firstJob].next)}>
-                    {runActions[firstJob].label}
-                </Button>
             )}
         </>
     );

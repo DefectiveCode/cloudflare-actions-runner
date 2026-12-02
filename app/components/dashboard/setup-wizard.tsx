@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { HealthStrip } from '~/components/dashboard/health-strip';
 import { GitHubStep, LimitsStep, RepositoriesStep, TestStep } from '~/components/dashboard/setup-steps';
@@ -7,47 +6,21 @@ import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
-import { currentStep, newInstallation, onboardingCookie, onboardingHealth, setupSteps, type Onboarding, type StepId } from '~/lib/onboarding';
-import { snapshotQuery } from '~/lib/snapshot';
+import { currentStep, setupSteps, type StepId } from '~/lib/onboarding';
 import { cn } from '~/lib/utils';
 import type { Snapshot } from '~/lib/activity';
 
-function saveOnboarding(onboarding: Onboarding): void {
-    const value = new URLSearchParams(Object.entries(onboarding).map(([name, entry]) => [name, String(entry)]));
-    document.cookie = `${onboardingCookie}=${value}; path=/; max-age=2592000; samesite=lax`;
-}
-
 export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const { onboarding, installation, health, snapshotAt } = snapshot;
-    const queryClient = useQueryClient();
     const [selected, setSelected] = useState<StepId | null>(null);
     const current = currentStep(onboarding);
     const active = selected ?? setupSteps[current].id;
 
-    function advance(change: Partial<Onboarding>, stay: StepId | null = null): Promise<void> {
-        saveOnboarding({ ...onboarding, ...change });
-        setSelected(stay);
-        return queryClient.invalidateQueries({ queryKey: snapshotQuery().queryKey });
-    }
-
     const panels: Record<StepId, ReactNode> = {
-        github: (
-            <GitHubStep
-                done={onboarding.githubApp === 'registered'}
-                onCreate={() => advance({ githubApp: 'registered' })}
-                onContinue={() => setSelected(null)}
-            />
-        ),
-        repositories: (
-            <RepositoriesStep
-                installation={installation}
-                done={onboarding.repositories > 0}
-                onInstall={() => advance({ repositories: installation.repositories.length }, 'repositories')}
-                onContinue={() => setSelected(null)}
-            />
-        ),
-        limits: <LimitsStep limits={snapshot.limits} onSaved={() => advance({ limitsConfirmed: true })} />,
-        test: <TestStep firstJob={onboarding.firstJob} onRun={(firstJob) => advance({ firstJob }, 'test')} />,
+        github: <GitHubStep done={onboarding.githubApp === 'registered'} onContinue={() => setSelected(null)} />,
+        repositories: <RepositoriesStep installation={installation} done={onboarding.repositories > 0} onContinue={() => setSelected(null)} />,
+        limits: <LimitsStep limits={snapshot.limits} onSaved={() => setSelected(null)} />,
+        test: <TestStep firstJob={onboarding.firstJob} />,
     };
 
     return (
@@ -61,11 +34,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                     <Link to="/">Go to dashboard</Link>
                 </Button>
             </div>
-            <HealthStrip
-                health={{ status: onboardingHealth(onboarding), lastEventAt: onboarding.firstJob === 'none' ? null : health.lastEventAt }}
-                installation={{ ...installation, repositories: installation.repositories.slice(0, onboarding.repositories) }}
-                snapshotAt={snapshotAt}
-            />
+            <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
             <Tabs
                 value={active}
                 onValueChange={(step) => setSelected(step as StepId)}
@@ -114,11 +83,6 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                     </TabsContent>
                 ))}
             </Tabs>
-            <div className="flex flex-wrap gap-2">
-                <Button variant="ghost" className="text-muted-foreground min-h-11" onClick={() => advance(newInstallation)}>
-                    Restart mock setup
-                </Button>
-            </div>
         </>
     );
 }

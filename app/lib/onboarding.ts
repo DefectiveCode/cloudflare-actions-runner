@@ -1,18 +1,11 @@
-import { z } from 'zod';
 import type { Health } from './activity';
 
-export const onboardingSchema = z.object({
-    githubApp: z.enum(['none', 'registered']),
-    repositories: z.coerce.number().int().min(0),
-    limitsConfirmed: z.stringbool(),
-    firstJob: z.enum(['none', 'queued', 'running', 'succeeded']),
-});
-
-export type Onboarding = z.infer<typeof onboardingSchema>;
-
-export const newInstallation: Onboarding = { githubApp: 'none', repositories: 0, limitsConfirmed: false, firstJob: 'none' };
-
-export const onboardingCookie = 'cloudflare-actions-runner-onboarding';
+export type Onboarding = {
+    githubApp: 'none' | 'registered';
+    repositories: number;
+    limitsConfirmed: boolean;
+    firstJob: 'none' | 'queued' | 'running' | 'succeeded';
+};
 
 export const setupSteps = [
     { id: 'github', title: 'Connect GitHub', done: (state: Onboarding) => state.githubApp === 'registered' },

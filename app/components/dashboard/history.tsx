@@ -17,7 +17,19 @@ import { Icon } from '~/components/ui/icon';
 import { Label } from '~/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { claimedLaunches, cost, costHelp, money, result, results, runKey, type Launch, type Records, type Snapshot } from '~/lib/activity';
+import {
+    claimedLaunches,
+    cost,
+    costHelp,
+    historyPeriod,
+    money,
+    result,
+    results,
+    runKey,
+    type Launch,
+    type Records,
+    type Snapshot,
+} from '~/lib/activity';
 import { clock, duration, quantity, runtime, shortDate } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 
@@ -109,7 +121,7 @@ export function History({ records, runs, snapshotAt, filter, onClearFilter }: Hi
                             href={row.original.job.htmlUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            aria-label={`View ${row.original.job.name} on GitHub (mock link)`}
+                            aria-label={`View ${row.original.job.name} on GitHub`}
                         >
                             <Icon name="github" size={18} />
                         </a>
@@ -138,7 +150,11 @@ export function History({ records, runs, snapshotAt, filter, onClearFilter }: Hi
                     <h2 id="history-title" className="mt-2 text-xl leading-none font-semibold">
                         Recent jobs
                     </h2>
-                    {filter && <p className="text-muted-foreground mt-2 text-xs">Completed matches from all 30 days, not just the range above.</p>}
+                    {filter && (
+                        <p className="text-muted-foreground mt-2 text-xs">
+                            Completed matches from all {historyPeriod} days, not just the range above.
+                        </p>
+                    )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                     {filter && (
@@ -198,7 +214,11 @@ export function History({ records, runs, snapshotAt, filter, onClearFilter }: Hi
                     </TableBody>
                 </Table>
             ) : (
-                <p className="text-muted-foreground px-5 py-8 text-sm">No completed jobs match this selection.</p>
+                <p className="text-muted-foreground px-5 py-8 text-sm">
+                    {filter
+                        ? `No completed jobs in the last ${historyPeriod} days match this selection. Open older jobs from search.`
+                        : 'No completed jobs match this selection.'}
+                </p>
             )}
             <nav aria-label="History pages" className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5">
                 <p role="status" className="text-muted-foreground text-xs tabular-nums">

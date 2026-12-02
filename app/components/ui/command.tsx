@@ -66,6 +66,9 @@ function CommandList({ className, ...props }: ComponentProps<typeof CommandPrimi
 function CommandEmpty(props: ComponentProps<typeof CommandPrimitive.Empty>): ReactNode {
     return <CommandPrimitive.Empty data-slot="command-empty" className="py-6 text-center text-sm" {...props} />;
 }
+function CommandLoading(props: ComponentProps<typeof CommandPrimitive.Loading>): ReactNode {
+    return <CommandPrimitive.Loading data-slot="command-loading" className="py-6 text-center text-sm" {...props} />;
+}
 function CommandGroup({ className, ...props }: ComponentProps<typeof CommandPrimitive.Group>): ReactNode {
     return (
         <CommandPrimitive.Group
@@ -93,4 +96,4 @@ function CommandItem({ className, ...props }: ComponentProps<typeof CommandPrimi
 function CommandSeparator({ className, ...props }: ComponentProps<typeof CommandPrimitive.Separator>): ReactNode {
     return <CommandPrimitive.Separator data-slot="command-separator" className={cn('bg-border -mx-1 h-px', className)} {...props} />;
 }
-export { Command, CommandDialog, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem, CommandSeparator };
+export { Command, CommandDialog, CommandInput, CommandList, CommandEmpty, CommandLoading, CommandGroup, CommandItem, CommandSeparator };

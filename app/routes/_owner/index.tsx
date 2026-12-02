@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { Segmented } from '~/components/app/segmented';
@@ -11,38 +11,44 @@ import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { LiveRunners } from '~/components/dashboard/live-runners';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { Summary } from '~/components/dashboard/summary';
-import { periodRecords, type Snapshot } from '~/lib/activity';
+import { defaultPeriod, historyPeriod, periodLabel, periodRecords, periods, type Period, type Snapshot } from '~/lib/activity';
 import { utc } from '~/lib/jobs';
 import { filterLabel, filterRecords, filterSchema } from '~/lib/search';
 import { snapshotQuery } from '~/lib/snapshot';
 
 export const Route = createFileRoute('/_owner/')({
     validateSearch: filterSchema,
-    loader: async ({ context }) => {
-        await context.queryClient.ensureQueryData(snapshotQuery());
+    loaderDeps: ({ search }) => ({ days: filterLabel(search) ? historyPeriod : defaultPeriod }),
+    loader: async ({ context, deps }) => {
+        await context.queryClient.ensureQueryData(snapshotQuery(deps.days));
     },
     component: Home,
 });
 
+type PeriodOption = `${Period}`;
+
 function Home(): ReactNode {
-    const { data } = useSuspenseQuery(snapshotQuery());
-    return <Dashboard data={data} />;
+    const [period, setPeriod] = useState<PeriodOption>(`${defaultPeriod}`);
+    const filtered = filterLabel(Route.useSearch()) !== null;
+    const days = useDeferredValue(Number(period) as Period);
+    const { data } = useSuspenseQuery(snapshotQuery(useDeferredValue(filtered) ? historyPeriod : days));
+    return <Dashboard data={data} days={days} period={period} onPeriodChange={setPeriod} />;
 }
 
-function Dashboard({ data }: { data: Snapshot }): ReactNode {
+type DashboardProps = { data: Snapshot; days: Period; period: PeriodOption; onPeriodChange: (period: PeriodOption) => void };
+
+function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): ReactNode {
     const { snapshotAt, installation, health, jobs, runs } = data;
     const filter = Route.useSearch();
     const navigate = Route.useNavigate();
     const label = filterLabel(filter);
-    const [period, setPeriod] = useState<'1' | '7' | '30'>('7');
-    const days = Number(period);
     const records = useMemo(() => periodRecords(data, days), [data, days]);
     const history = useMemo(() => (label ? filterRecords(data, filter) : records), [data, filter, label, records]);
     return (
         <Shell
             actions={
                 <>
-                    <JobSearch snapshot={data} />
+                    <JobSearch snapshotAt={snapshotAt} onFilter={() => onPeriodChange(`${historyPeriod}`)} />
                     <LimitsDialog limits={data.limits} />
                 </>
             }
@@ -50,7 +56,7 @@ function Dashboard({ data }: { data: Snapshot }): ReactNode {
             <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2 pb-1">
                 <div>
                     <h1 className="text-4xl font-semibold tracking-tight">Runner overview</h1>
-                    <p className="text-muted-foreground mt-2 text-sm">Self-hosted runners for {installation.organization}.</p>
+                    <p className="text-muted-foreground mt-2 text-sm">Self-hosted runners for {installation.organization || 'your repositories'}.</p>
                 </div>
                 <time dateTime={snapshotAt} className="text-muted-foreground text-xs">
                     As of {utc(snapshotAt)}
@@ -63,12 +69,8 @@ function Dashboard({ data }: { data: Snapshot }): ReactNode {
                 <Segmented
                     label="UTC date range"
                     value={period}
-                    options={[
-                        ['1', 'Today'],
-                        ['7', '7 days'],
-                        ['30', '30 days'],
-                    ]}
-                    onChange={setPeriod}
+                    options={periods.map((option) => [`${option}`, periodLabel(option)] as const)}
+                    onChange={onPeriodChange}
                 />
             </div>
             <Summary records={records} snapshotAt={snapshotAt} />

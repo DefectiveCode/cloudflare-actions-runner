@@ -1,21 +1,22 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { JobBadge } from '~/components/dashboard/job-badge';
 import { JobDialog } from '~/components/dashboard/job-dialog';
 import { Button } from '~/components/ui/button';
-import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '~/components/ui/command';
+import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandLoading } from '~/components/ui/command';
 import { DialogClose } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
-import type { Snapshot } from '~/lib/activity';
 import { clock, quantity, shortDate } from '~/lib/jobs';
-import { search, searchIndex, type Filter, type JobMatch } from '~/lib/search';
+import { searchSchema, type Filter, type JobMatch } from '~/lib/search';
+import { searchQuery } from '~/lib/snapshot';
 
 const subscribe = () => () => {};
 const isApple = () => /Mac|iPhone|iPad/.test(navigator.platform);
 const item = 'min-h-11 flex-col items-start gap-0.5 py-2';
 const detail = 'text-muted-foreground text-xs wrap-anywhere';
 
-export function JobSearch({ snapshot }: { snapshot: Snapshot }): ReactNode {
+export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilter: () => void }): ReactNode {
     const navigate = useNavigate();
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
@@ -24,8 +25,7 @@ export function JobSearch({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const trigger = useRef<HTMLButtonElement>(null);
     const handedOff = useRef(false);
     const apple = useSyncExternalStore(subscribe, isApple, () => true);
-    const index = useMemo(() => searchIndex(snapshot), [snapshot]);
-    const found = search(index, query);
+    const { data: found, isPending, isError } = useQuery({ ...searchQuery(query), enabled: open });
     const focusTrigger = (event: Event) => {
         event.preventDefault();
         trigger.current?.focus({ preventScroll: true });
@@ -56,6 +56,7 @@ export function JobSearch({ snapshot }: { snapshot: Snapshot }): ReactNode {
     }
     function filterHistory(filter: Filter): void {
         setOpen(false);
+        onFilter();
         navigate({ to: '/', search: filter, hash: 'history' });
     }
     return (
@@ -96,10 +97,17 @@ export function JobSearch({ snapshot }: { snapshot: Snapshot }): ReactNode {
                         setSelected('');
                     }}
                     placeholder="Branch, #PR, repository, job or commit…"
+                    maxLength={searchSchema.shape.query.maxLength!}
                 />
                 <CommandList className="max-h-[min(24rem,60dvh)]">
-                    <CommandEmpty>No jobs match</CommandEmpty>
-                    {found.pullRequests.length > 0 && (
+                    {isPending && <CommandLoading label="Searching…">Searching…</CommandLoading>}
+                    {isError && (
+                        <p role="alert" className="text-destructive py-6 text-center text-sm">
+                            Search failed. Try again.
+                        </p>
+                    )}
+                    {found && <CommandEmpty>No jobs match</CommandEmpty>}
+                    {found && found.pullRequests.length > 0 && (
                         <CommandGroup heading="Pull requests">
                             {found.pullRequests.map(({ key, repository, branch, pullRequest, count, failed }) => (
                                 <CommandItem
@@ -118,7 +126,7 @@ export function JobSearch({ snapshot }: { snapshot: Snapshot }): ReactNode {
                             ))}
                         </CommandGroup>
                     )}
-                    {found.branches.length > 0 && (
+                    {found && found.branches.length > 0 && (
                         <CommandGroup heading="Branches">
                             {found.branches.map(({ key, repository, branch, count, last }) => (
                                 <CommandItem
@@ -135,7 +143,7 @@ export function JobSearch({ snapshot }: { snapshot: Snapshot }): ReactNode {
                             ))}
                         </CommandGroup>
                     )}
-                    {found.jobs.length > 0 && (
+                    {found && found.jobs.length > 0 && (
                         <CommandGroup heading="Jobs">
                             {found.jobs.map((match) => (
                                 <CommandItem key={match.job.id} value={`job:${match.job.id}`} className={item} onSelect={() => openJob(match)}>
@@ -167,7 +175,7 @@ export function JobSearch({ snapshot }: { snapshot: Snapshot }): ReactNode {
                     job={picked.job}
                     pullRequest={picked.pullRequest}
                     launch={picked.launch}
-                    snapshotAt={snapshot.snapshotAt}
+                    snapshotAt={snapshotAt}
                     open
                     onOpenChange={(next) => !next && setPicked(null)}
                     onCloseAutoFocus={focusTrigger}

@@ -3,10 +3,10 @@ import { createMiddleware, createServerFn } from '@tanstack/react-start';
 import { deleteCookie, getCookie, getRequestHeader, setCookie, setResponseStatus } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
 import { claimSchema, signInSchema } from './claim';
+import { sessionCookie } from './session';
 import { installation, sessionSeconds, type SignedIn } from '../server/coordinator';
 import type { Env } from '../server/runner';
 
-const sessionCookie = '__Host-runner_session';
 const cookieOptions = { path: '/', secure: true, httpOnly: true, sameSite: 'lax' } as const;
 
 const bindings = () => env as unknown as Env;

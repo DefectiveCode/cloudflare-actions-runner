@@ -9,7 +9,7 @@ export const started = (job: Job): job is Job & { startedAt: string; runnerId: n
 export const runtime = (job: Job, snapshotAt: string) => (started(job) ? secondsBetween(job.startedAt, job.completedAt ?? snapshotAt) : null);
 export const wait = (job: Job, snapshotAt: string) => secondsBetween(job.createdAt, (started(job) ? job.startedAt : job.completedAt) ?? snapshotAt);
 export const duration = (seconds: number) => (seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`);
-export const quantity = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+export const quantity = (count: number, noun: string, plural = `${noun}s`) => `${count} ${count === 1 ? noun : plural}`;
 export const ago = (value: string, now: string) => `${Math.floor(secondsBetween(value, now) / 60)} min ago`;
 
 export const pullRequestUrl = (repository: string, number: number) => `https://github.com/${repository}/pull/${number}`;
