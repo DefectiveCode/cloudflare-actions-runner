@@ -44,6 +44,7 @@ export function fakeGitHub() {
         beforeRepositories?: () => Promise<unknown>;
         beforeUser?: () => Promise<unknown>;
         beforeProfile?: () => Promise<unknown>;
+        beforeConversion?: () => Promise<unknown>;
         emails?: object[];
         emailStatus?: number;
         userAuthorization?: string | null;
@@ -78,6 +79,7 @@ export function fakeGitHub() {
 
         const conversion = conversions[pathname.match(/^\/app-manifests\/(.+)\/conversions$/)?.[1] ?? ''];
         if (conversion) {
+            await state.beforeConversion?.();
             return Response.json(
                 {
                     ...conversion,

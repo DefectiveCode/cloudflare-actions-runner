@@ -12,7 +12,7 @@ import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { authPath, changedMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
 import { createAuth, type Database } from './auth';
-import { claimId, digest, startClaim } from './claim';
+import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { account, invite, rateLimit, session, user, verification } from './auth-schema';
 import { finishCheck, pruneChecks, publishChecks } from './checks';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
@@ -280,6 +280,7 @@ export class Coordinator extends DurableObject<Env> {
         const previous = this.app();
         const replaceable = await this.appDeleted();
         const app = await this.within(convertManifest(code));
+        if (this.ctx.storage.kv.get('uninstalling') || !this.mayCreateApp(sessionId)) return null;
         if (replaceable) this.ctx.storage.sql.exec('DELETE FROM app WHERE app_id = ?', previous!.app_id);
         const stored = this.ctx.storage.sql
             .exec(
@@ -466,6 +467,10 @@ export class Coordinator extends DurableObject<Env> {
         return this.ctx.storage.sql
             .exec<StoredApp>('SELECT app_id, slug, owner, client_id, client_secret, private_key, webhook_secret, installation_id FROM app')
             .toArray()[0];
+    }
+
+    protected mayCreateApp(stateOwner: string) {
+        return isAdminSession(this.db, stateOwner) || (!isClaimed(this.db) && isLiveClaimId(this.db, stateOwner));
     }
 
     protected consumeState(sessionId: string, state: string, purpose: StatePurpose) {

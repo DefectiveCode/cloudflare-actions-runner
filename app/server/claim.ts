@@ -10,6 +10,13 @@ const liveClaim = (token: string) => and(eq(claims.hash, digest(token)), gt(clai
 export const claimId = (db: Database, token: string) =>
     db.select().from(claims).where(liveClaim(token)).all().length ? digest(token).toString('hex') : null;
 
+export const isLiveClaimId = (db: Database, id: string) =>
+    db
+        .select()
+        .from(claims)
+        .where(and(eq(claims.hash, Buffer.from(id, 'hex')), gt(claims.expiresAt, Date.now())))
+        .all().length > 0;
+
 export function startClaim(db: Database, code: string) {
     const [redeemed] = db
         .delete(setupCode)

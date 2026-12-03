@@ -449,3 +449,39 @@ test('the app asks to read email addresses, and health judges that account permi
     expect(email({ email_addresses: 'read' }, {})).toBe('ok');
     expect(email({}, {})).toBe('missing');
 });
+
+test('an app still converting on GitHub is dropped when its admin loses the right to create it', async () => {
+    for (const revoke of ['demoted', 'signed out', 'uninstalled'] as const) {
+        const { base, claim, join, userId, server, post, owner, github, sql, count } = await installation();
+        const first = await claim();
+        const second = await join(first, 'octocat', 'admin');
+        const secondId = await userId(second);
+        await sql.exec('DELETE FROM app');
+        github.state.beforeConversion = async () => {
+            github.state.beforeConversion = undefined;
+            if (revoke === 'demoted') expect((await server('changeMemberRole', first, 'POST', { id: secondId, role: 'viewer' })).status).toBe(200);
+            if (revoke === 'signed out') expect((await post('sign-out', { cookie: second })).status).toBe(200);
+            if (revoke === 'uninstalled') await owner.uninstall();
+        };
+
+        const [status] = await registerApp(base, second);
+
+        expect([revoke, status, await count('app')]).toEqual([revoke, 403, 0]);
+    }
+}, 90_000);
+
+test('an app still converting on GitHub is dropped when the claim that started it ends', async () => {
+    for (const revoke of ['replaced', 'expired'] as const) {
+        const { base, claiming, owner, github, sql, count } = await installation();
+        const held = await claiming();
+        github.state.beforeConversion = async () => {
+            github.state.beforeConversion = undefined;
+            if (revoke === 'expired') await sql.exec('UPDATE claim SET expires_at = 1');
+            if (revoke === 'replaced') await redeem(base, ((await owner.requestSetupCode('again')) as { code: string }).code);
+        };
+
+        const [status] = await registerApp(base, held);
+
+        expect([revoke, status, await count('app')]).toEqual([revoke, 403, 0]);
+    }
+}, 90_000);
