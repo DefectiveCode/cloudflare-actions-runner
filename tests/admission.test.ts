@@ -670,7 +670,7 @@ test('uninstalling stops containers, then removes registrations, then the instal
 
     await stub.refuseDelete(false);
     await stub.idle();
-    expect(await stub.uninstall()).toEqual({ app: { owner: 'DefectiveCode', slug: 'runner-test' } });
+    expect(await stub.uninstall()).toEqual({ app: { owner: 'DefectiveCode', slug: 'runner-test', personal: false } });
     const removed = await stub.removed();
     expect(removed.at(-1)).toBe('installation');
     expect(removed.slice(0, -1).every((entry) => entry.endsWith('with 0 containers running'))).toBe(true);

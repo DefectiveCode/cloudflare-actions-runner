@@ -48,6 +48,7 @@ type StoredApp = {
     app_id: number;
     slug: string;
     owner: string;
+    personal: number;
     client_id: string;
     client_secret: string;
     private_key: string;
@@ -59,7 +60,7 @@ type StatePurpose = 'register' | 'install';
 
 export type AppCreator = { stateOwner: string; claim: { github: boolean } | null } | 'forbidden' | null;
 
-export type Uninstalled = { app: { owner: string; slug: string } | null };
+export type Uninstalled = { app: { owner: string; slug: string; personal: boolean } | null };
 
 type JobPayload = EmitterWebhookEvent<'workflow_job'>['payload']['workflow_job'];
 
@@ -290,7 +291,7 @@ export class Coordinator extends DurableObject<Env> {
         const app = this.app();
         if (!app?.installation_id) return null;
         const access = await this.within(this.storedClient().access());
-        return { ...access, permissionsUrl: `${appSettingsUrl(app.owner, app.slug)}/permissions` };
+        return { ...access, permissionsUrl: `${appSettingsUrl({ ...app, personal: app.personal === 1 })}/permissions` };
     }
 
     async registerApp(sessionId: string, code: string, state: string) {
@@ -302,11 +303,12 @@ export class Coordinator extends DurableObject<Env> {
         if (replaceable) this.ctx.storage.sql.exec('DELETE FROM app WHERE app_id = ?', previous!.app_id);
         const stored = this.ctx.storage.sql
             .exec(
-                `INSERT INTO app (id, app_id, slug, owner, client_id, client_secret, private_key, webhook_secret) VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+                `INSERT INTO app (id, app_id, slug, owner, personal, client_id, client_secret, private_key, webhook_secret) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING RETURNING id`,
                 app.appId,
                 app.slug,
                 app.owner,
+                Number(app.personal),
                 app.clientId,
                 app.clientSecret,
                 app.privateKey,
@@ -446,7 +448,7 @@ export class Coordinator extends DurableObject<Env> {
 
     async registeredApp(): Promise<Uninstalled> {
         const app = this.app();
-        return { app: app ? { owner: app.owner, slug: app.slug } : null };
+        return { app: app ? { owner: app.owner, slug: app.slug, personal: app.personal === 1 } : null };
     }
 
     async uninstall() {
@@ -483,7 +485,7 @@ export class Coordinator extends DurableObject<Env> {
 
     protected app() {
         return this.ctx.storage.sql
-            .exec<StoredApp>('SELECT app_id, slug, owner, client_id, client_secret, private_key, webhook_secret, installation_id FROM app')
+            .exec<StoredApp>('SELECT app_id, slug, owner, personal, client_id, client_secret, private_key, webhook_secret, installation_id FROM app')
             .toArray()[0];
     }
 

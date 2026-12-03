@@ -634,3 +634,17 @@ test('an admin demoted between the check and the write changes nothing', async (
     expect(await owner.uninstallAs(sessionId)).toBeNull();
     expect(await state()).toEqual(before);
 }, 60_000);
+
+test('a personal app posts to the account settings and is stored as personal', async () => {
+    const { base, claiming, sql, server } = await installation();
+    const held = await claiming();
+    const manifest = await (await server('startManifest', held, 'POST', { name: 'runner-personal' })).text();
+    expect(manifest).toContain('https://github.com/settings/apps/new?state=');
+    expect(manifest).not.toContain('/organizations/');
+
+    await visit(base, `/github/created?code=personal-code&state=${stateIn(manifest)}`, held);
+    expect(await sql.exec('SELECT owner, personal FROM app')).toEqual([{ owner: 'octocat', personal: 1 }]);
+
+    const admin = (await authorize(base, 'octocat', held)).cookie!;
+    expect(await (await server('getRegisteredApp', admin, 'GET')).text()).toContain('personal');
+}, 60_000);

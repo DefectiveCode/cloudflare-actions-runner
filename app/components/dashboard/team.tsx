@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { Field } from '~/components/app/field';
+import { Person } from '~/components/app/person';
 import { Segmented } from '~/components/app/segmented';
 import {
     AlertDialog,
@@ -30,15 +31,6 @@ function Failure({ error }: { error: Error | null }): ReactNode {
             {error.message}
         </p>
     ) : null;
-}
-
-function Person({ name, image }: { name: string; image: string | null }): ReactNode {
-    return (
-        <div className="flex items-center gap-2.5">
-            {image ? <img src={image} alt="" width={28} height={28} className="size-7 rounded-full" /> : <Icon name="circle-user" size={28} />}
-            <p className="font-medium">{name}</p>
-        </div>
-    );
 }
 
 export function InviteForm(): ReactNode {
@@ -69,8 +61,8 @@ export function InviteForm(): ReactNode {
             </div>
             <Failure error={invite.error} />
             <p className="text-muted-foreground text-xs">
-                They sign in with GitHub. The GitHub App is private, so only members of the organization that owns it can sign in with it. Viewers see
-                everything and change nothing.
+                They sign in with GitHub. The GitHub App is private, so only members of the organization that owns it can sign in with it, and an app
+                on a personal account signs in only its owner. Viewers see everything and change nothing.
             </p>
         </form>
     );

@@ -8,7 +8,8 @@ export const privateKey = (type: 'pkcs1' | 'pkcs8') => keys.export({ type, forma
 export const storedSecret = 'stored-webhook-secret';
 export const replacementSecret = 'replacement-webhook-secret';
 
-const conversions: Record<string, { id: number; slug: string; webhook_secret: string }> = {
+const conversions: Record<string, { id: number; slug: string; webhook_secret: string; owner?: object }> = {
+    'personal-code': { id: 9, slug: 'runner-personal', webhook_secret: storedSecret, owner: { login: 'octocat', type: 'User' } },
     'good-code': { id: 7, slug: 'runner-test', webhook_secret: storedSecret },
     'second-code': { id: 8, slug: 'runner-second', webhook_secret: replacementSecret },
 };
@@ -82,10 +83,10 @@ export function fakeGitHub() {
             await state.beforeConversion?.();
             return Response.json(
                 {
+                    owner: { login: 'DefectiveCode', type: 'Organization' },
                     ...conversion,
                     client_id: 'client',
                     client_secret: 'oauth-client-secret',
-                    owner: { login: 'DefectiveCode' },
                     pem: privateKey('pkcs1'),
                 },
                 { status: 201 }

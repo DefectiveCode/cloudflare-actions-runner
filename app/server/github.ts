@@ -81,6 +81,7 @@ export async function convertManifest(code: string) {
         appId: data.id,
         slug: data.slug!,
         owner: (data.owner as { login: string }).login,
+        personal: (data.owner as { type?: string }).type === 'User',
         clientId: data.client_id!,
         clientSecret: data.client_secret!,
         privateKey: createPrivateKey(data.pem).export({ type: 'pkcs8', format: 'pem' }) as string,

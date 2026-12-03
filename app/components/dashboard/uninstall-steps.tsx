@@ -78,7 +78,7 @@ export function UninstallSteps({ app }: Uninstalled): ReactNode {
                         An app cannot delete itself. Open <strong>{app.slug}</strong> in {app.owner}, choose <strong>Advanced</strong>, then{' '}
                         <strong>Delete GitHub App</strong>.{cli && ' The gh command line cannot delete an app, so this step stays in GitHub.'}
                     </p>
-                    <External href={appSettingsUrl(app.owner, app.slug)}>Open the app's settings</External>
+                    <External href={appSettingsUrl(app)}>Open the app's settings</External>
                 </SectionCard>
             )}
             <SectionCard title="Delete the repository (optional)">

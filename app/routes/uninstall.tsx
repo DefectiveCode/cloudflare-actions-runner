@@ -22,7 +22,7 @@ const drain = [
     'Stops starting new runners.',
     'Stops every runner container. Jobs that are still running fail.',
     'Removes runner registrations still listed on GitHub.',
-    'Uninstalls the GitHub App from your organization.',
+    'Uninstalls the GitHub App from your account or organization.',
     'Erases everything stored by this installation, including job history, and signs everyone out.',
 ];
 

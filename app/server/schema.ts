@@ -8,6 +8,7 @@ export const app = sqliteTable(
         appId: integer('app_id').notNull(),
         slug: text().notNull(),
         owner: text().notNull(),
+        personal: integer({ mode: 'boolean' }).default(false).notNull(),
         clientId: text('client_id').notNull(),
         clientSecret: text('client_secret').notNull(),
         privateKey: text('private_key').notNull(),

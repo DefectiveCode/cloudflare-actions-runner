@@ -5,8 +5,7 @@ import { useServerFn } from '@tanstack/react-start';
 import { Field } from '~/components/app/field';
 import { GitHubSignIn } from '~/components/app/github-sign-in';
 import { Shell } from '~/components/app/shell';
-import { Help } from '~/components/dashboard/job-field';
-import { CreateAppForm } from '~/components/dashboard/setup-steps';
+import { CreateAppForm } from '~/components/dashboard/create-app-form';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
@@ -86,6 +85,7 @@ function SetupCodeForm(): ReactNode {
                 <Field
                     name="code"
                     label="Setup code"
+                    help="Proves you control this Cloudflare account: your Worker writes it to its logs. A code expires after 24 hours, and once you enter it you have up to 30 minutes to finish claiming."
                     hint={`Format: ${setupCodeExample}`}
                     error={error}
                     autoComplete="one-time-code"
@@ -128,17 +128,7 @@ export function ClaimInstallation({ claim, failure }: { claim: { github: boolean
         );
     }
     return (
-        <ClaimFrame
-            description={
-                <>
-                    This installation hasn't been claimed yet. To prove you own the Cloudflare account, paste the setup code your Worker wrote to its
-                    logs.
-                    <Help field="why a setup code is needed">
-                        Only people with access to your Cloudflare account can read the Worker's logs, so someone who finds this URL can't claim it.
-                    </Help>
-                </>
-            }
-        >
+        <ClaimFrame description="This installation hasn't been claimed yet. To prove you own the Cloudflare account, paste the setup code your Worker wrote to its logs.">
             <SetupCodeForm />
         </ClaimFrame>
     );

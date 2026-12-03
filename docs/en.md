@@ -8,7 +8,7 @@ Each queued job gets its own just-in-time runner, built from GitHub’s [officia
 
 - A Cloudflare account on the [Workers Paid plan](https://developers.cloudflare.com/workers/platform/pricing/), which includes [Containers](https://developers.cloudflare.com/containers/platform/pricing/).
 - A GitHub or GitLab account connected to Cloudflare. The Deploy button copies the source into a repository there and builds your Worker from it.
-- A GitHub **organization** where you can create and install a GitHub App. Personal accounts are not supported today.
+- A GitHub **organization**, or your personal account, where you can create and install a GitHub App. A [private app](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private) on a personal account signs in only its owner, so use an organization to invite others.
 
 # Installation
 
@@ -46,7 +46,7 @@ If every admin is locked out, set the Worker variable `RESET_OWNER` to `true` an
 
 Creating the app is part of claiming. Afterwards the setup guide at `/setup` walks through the next steps.
 
-1. Enter the login of the organization that will own the app, and an app name that is unused on GitHub.
+1. Choose **Personal account** or **Organization**. For an organization, enter its login and check that the name and picture shown are the right one. Enter an app name that is unused on GitHub.
 2. GitHub creates a private app from a [manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest). Its private key and webhook secret are stored in your Worker’s Durable Object. You need no personal access token and no repository webhook.
 
 The app asks for:
@@ -218,7 +218,7 @@ Open the account menu and choose **Uninstall**, then type `uninstall` to confirm
 1. Stops starting new runners.
 2. Stops every runner container. Jobs that are still running fail.
 3. Removes runner registrations still listed on GitHub.
-4. [Uninstalls the GitHub App](https://docs.github.com/en/rest/apps/apps#delete-an-installation-for-the-authenticated-app) from your organization.
+4. [Uninstalls the GitHub App](https://docs.github.com/en/rest/apps/apps#delete-an-installation-for-the-authenticated-app) from your account or organization.
 5. Erases everything it stored, including job history and every account, and signs everyone out.
 
 If a step fails, your stored data is kept and no new runners start. Wait a few minutes and choose **Uninstall** again.
@@ -251,7 +251,7 @@ The uninstall page shows these steps before you confirm and again afterwards. Th
     npx wrangler containers images delete <IMAGE>:<TAG>
     ```
 
-3. **Delete the GitHub App**, which cannot delete itself. Open `https://github.com/organizations/<organization>/settings/apps/<app-name>`, choose **Advanced**, then [**Delete GitHub App**](https://docs.github.com/en/apps/maintaining-github-apps/deleting-a-github-app).
+3. **Delete the GitHub App**, which cannot delete itself. Open `https://github.com/organizations/<organization>/settings/apps/<app-name>`, or `https://github.com/settings/apps/<app-name>` for a personal account, choose **Advanced**, then [**Delete GitHub App**](https://docs.github.com/en/apps/maintaining-github-apps/deleting-a-github-app).
 4. **Delete your copy of the repository** if you no longer want it.
 
 If you set up Cloudflare Access, delete its applications too.
