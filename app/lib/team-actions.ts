@@ -1,0 +1,45 @@
+import { queryOptions } from '@tanstack/react-query';
+import { createServerFn } from '@tanstack/react-start';
+import { setResponseStatus } from '@tanstack/react-start/server';
+import { env } from 'cloudflare:workers';
+import { requireAdmin } from './auth';
+import { inviteIdSchema, inviteSchema, memberSchema, refusals, roleChangeSchema, type Team, type TeamRefusal } from './team';
+import { installation } from '../server/coordinator';
+import type { Env } from '../server/env';
+
+const coordinator = () => installation(env as unknown as Env);
+
+function accept(refusal: TeamRefusal | null): void {
+    if (!refusal) return;
+    setResponseStatus(409);
+    throw new Error(refusals[refusal]);
+}
+
+export const getTeam = createServerFn({ method: 'GET' })
+    .middleware([requireAdmin])
+    .handler(async (): Promise<Team> => {
+        const { members, invites } = await coordinator().team();
+        return { members, invites };
+    });
+
+export const teamQuery = () => queryOptions({ queryKey: ['team'], queryFn: () => getTeam() });
+
+export const inviteMember = createServerFn({ method: 'POST' })
+    .middleware([requireAdmin])
+    .validator(inviteSchema)
+    .handler(async ({ data }) => accept(await coordinator().invite(data.login, data.role)));
+
+export const cancelInvite = createServerFn({ method: 'POST' })
+    .middleware([requireAdmin])
+    .validator(inviteIdSchema)
+    .handler(async ({ data }) => await coordinator().cancelInvite(data.githubId));
+
+export const changeMemberRole = createServerFn({ method: 'POST' })
+    .middleware([requireAdmin])
+    .validator(roleChangeSchema)
+    .handler(async ({ data }) => accept(await coordinator().changeRole(data.id, data.role)));
+
+export const removeTeamMember = createServerFn({ method: 'POST' })
+    .middleware([requireAdmin])
+    .validator(memberSchema)
+    .handler(async ({ data }) => accept(await coordinator().removeMember(data.id)));

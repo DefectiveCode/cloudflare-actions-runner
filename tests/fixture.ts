@@ -47,7 +47,7 @@ export class TestCoordinator extends Coordinator {
 
     async install(repositories: string[]) {
         this.ctx.storage.sql.exec(
-            "INSERT INTO app (id, app_id, slug, owner, client_id, private_key, webhook_secret, installation_id) VALUES (1, 1, 'runner-test', 'DefectiveCode', 'client', 'key', ?, ?)",
+            "INSERT INTO app (id, app_id, slug, owner, client_id, client_secret, private_key, webhook_secret, installation_id) VALUES (1, 1, 'runner-test', 'DefectiveCode', 'client', 'secret', 'key', ?, ?)",
             webhookSecret,
             installationId
         );

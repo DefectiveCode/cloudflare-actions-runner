@@ -2,66 +2,53 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { createHash } from 'node:crypto';
-import { toJSON } from 'seroval';
 import { releaseLimits } from '../app/lib/limits';
 import { onLiveMessage, runGraphKey } from '../app/lib/live-refresh';
 import { changedMessage, livePath, sessionCookie, sessionEnded, signedOutMessage } from '../app/lib/session';
+import { buildApp, call as invoke, deploy } from './app';
 import { fakeGitHub, replacementSecret, storedSecret } from './github-api';
 import { repository, webhookSecret, workflowJob } from './payloads';
-import { bundle, claim, coordinator, deliver, password, start, storage } from './runtime';
+import { authRequest, cookiesOf, coordinator, deliver, email, password, storage } from './runtime';
 
-const functions: Record<string, string> = {};
-let script: string;
 let runtime: Miniflare;
 let origin: URL;
 let cookie: string;
 
-function deploy({ bindings, ...options }: Record<string, unknown> = {}) {
-    return start(script, {
-        ...options,
-        assets: { directory: 'dist/client', binding: 'ASSETS', routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true } },
-        bindings: { CF_VERSION_METADATA: { id: 'first' }, ...(bindings as object) },
-        durableObjects: {
-            COORDINATOR: { className: 'Coordinator', useSQLite: true },
-        },
-    });
+const auth = (base: URL, path: string, options?: Parameters<typeof authRequest>[2]) => fetch(...authRequest(base.origin, path, options));
+
+const signUp = (base: URL, setupCode: string) => auth(base, 'sign-up/email', { body: { name: 'owner', email, password, setupCode } });
+
+async function claim(runtime: Miniflare) {
+    const owner = await coordinator(runtime);
+    const base = await runtime.ready;
+    const response = await signUp(base, (await owner.issueSetupCode()).code!);
+    expect(response.status).toBe(200);
+    return { owner, cookie: cookiesOf(response) };
 }
 
+const signIn = async (base: URL) => cookiesOf(await auth(base, 'sign-in/email', { body: { email, password } }));
+
+const call = (name: string, method: 'GET' | 'POST', headers: Record<string, string>, data?: unknown, base = origin) =>
+    invoke(base, name, method, headers, data);
+
 beforeAll(async () => {
-    const build = Bun.spawn(['bun', 'run', '--bun', 'vite', 'build'], { stdout: 'ignore', stderr: 'ignore' });
-    expect(await build.exited).toBe(0);
-    for await (const file of new Bun.Glob('dist/server/assets/worker-entry-*.js').scan()) {
-        for (const [, id, name] of (await Bun.file(file).text()).matchAll(/"([0-9a-f]{64})": \{\s+functionName: "(\w+)_createServerFn_handler"/g)) {
-            functions[name] = id;
-        }
-    }
-    script = await bundle('dist/server/index.js');
+    await buildApp();
     runtime = deploy();
     origin = await runtime.ready;
-    cookie = `${sessionCookie}=${(await claim(runtime)).token}`;
+    cookie = (await claim(runtime)).cookie;
 }, 180_000);
 afterAll(() => runtime.dispose());
 
-function call(name: string, method: 'GET' | 'POST', headers: Record<string, string>, data?: unknown, base = origin) {
-    const url = new URL(`/_serverFn/${functions[name]}`, base);
-    const payload = data ? JSON.stringify(toJSON({ data })) : undefined;
-    if (payload && method === 'GET') url.searchParams.set('payload', payload);
-    return fetch(url, {
-        method,
-        redirect: 'manual',
-        headers: { 'x-tsr-serverFn': 'true', Origin: base.origin, ...(data ? { 'Content-Type': 'application/json' } : {}), ...headers },
-        body: method === 'POST' ? payload : undefined,
-    });
-}
-
-test('claiming through the server function sets a host-only session cookie', async () => {
+test('claiming sets a host-only session cookie', async () => {
     const fresh = deploy();
     const base = await fresh.ready;
     const { code } = await (await coordinator(fresh)).issueSetupCode();
-    const response = await call('claimInstallation', 'POST', {}, { code, password, confirmation: password }, base);
+    const response = await signUp(base, code!);
     expect(response.status).toBe(200);
     const session = response.headers.get('Set-Cookie')!;
-    expect(session).toMatch(new RegExp(`^${sessionCookie}=[0-9a-f]{64}; Max-Age=604800; Path=/; HttpOnly; Secure; SameSite=Lax$`));
+    expect(session).toStartWith(`${sessionCookie}=`);
+    for (const attribute of ['Max-Age=604800', 'Path=/', 'HttpOnly', 'Secure', 'SameSite=Lax']) expect(session).toContain(attribute);
+    expect(session).not.toMatch(/Domain=/i);
     const dashboard = await fetch(new URL('/', base), { redirect: 'manual', headers: { Cookie: session.split(';')[0] } });
     expect(dashboard.status).toBe(200);
     await fresh.dispose();
@@ -80,16 +67,16 @@ test('a requested setup code is logged and leaves earlier codes usable', async (
     const { code: earlier } = await owner.issueSetupCode();
     expect((await call('requestSetupCode', 'POST', {}, undefined, base)).status).toBe(200);
     expect(await logged.promise).not.toBe(earlier);
-    expect(await owner.claim(earlier!, password, 'owner')).toHaveProperty('token');
+    expect((await signUp(base, earlier!)).status).toBe(200);
     await fresh.dispose();
 });
 
 test('signed-out pages and server functions are sent to sign-in', async () => {
-    for (const path of ['/', '/setup', '/health', '/builder']) {
+    for (const path of ['/', '/setup', '/health', '/builder', '/team', '/uninstall']) {
         const response = await fetch(new URL(path, origin), { redirect: 'manual', headers: { Cookie: `${sessionCookie}=forged` } });
         expect([path, response.status, response.headers.get('Location')]).toEqual([path, 307, '/sign-in']);
     }
-    expect(await (await call('verifyOwner', 'GET', {})).text()).toContain('/sign-in');
+    expect(await (await call('verifyMember', 'GET', {})).text()).toContain('/sign-in');
     expect(await (await call('getAppAccess', 'GET', {})).text()).toContain('/sign-in');
     await (await coordinator(runtime)).recordJob('read', repository, workflowJob as never);
     const completed = { ...workflowJob, status: 'completed', conclusion: 'success', completed_at: '2026-11-30T03:57:53Z' };
@@ -164,9 +151,13 @@ test('the owner saves any limits at or above the minimums', async () => {
 });
 
 test('a mutation from a foreign origin is refused and changes nothing', async () => {
-    expect((await call('signOut', 'POST', { Cookie: cookie, Origin: 'https://attacker.example' })).status).toBe(403);
+    const limits = await (await coordinator(runtime)).settings();
+    const foreign = { Cookie: cookie, Origin: 'https://attacker.example' };
+    expect((await call('saveLimits', 'POST', foreign, { ...limits, concurrent: 2 })).status).toBe(403);
+    expect((await auth(origin, 'sign-out', { cookie, headers: { Origin: 'https://attacker.example' } })).status).toBe(403);
+    expect(await (await coordinator(runtime)).settings()).toEqual(limits);
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(200);
-    const signedOut = await call('signOut', 'POST', { Cookie: cookie });
+    const signedOut = await auth(origin, 'sign-out', { cookie });
     expect(signedOut.status).toBe(200);
     expect(signedOut.headers.get('Set-Cookie')).toContain(`${sessionCookie}=;`);
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(307);
@@ -203,9 +194,9 @@ async function connect(runtime: Miniflare, base: URL, headers: Record<string, st
 async function twoSessions() {
     const fresh = deploy();
     const base = await fresh.ready;
-    const { owner, token } = await claim(fresh);
-    const { token: other } = (await owner.signIn(password, 'owner')) as { token: string };
-    const session = (value: string) => ({ Cookie: `${sessionCookie}=${value}`, Origin: base.origin });
+    const { owner, cookie: token } = await claim(fresh);
+    const other = await signIn(base);
+    const session = (value: string) => ({ Cookie: value, Origin: base.origin });
     return { fresh, base, owner, token, other, session };
 }
 
@@ -225,7 +216,7 @@ test.concurrent(
         await Promise.all([leaving.next(), staying.next()]);
         expect(leaving.messages).toEqual([changedMessage]);
 
-        expect((await call('signOut', 'POST', session(token), undefined, base)).status).toBe(200);
+        expect((await auth(base, 'sign-out', { cookie: token })).status).toBe(200);
         await leaving.next();
         await owner.recordJob('after-sign-out', repository, { ...workflowJob, id: 25 } as never);
         await staying.next();
@@ -244,9 +235,8 @@ test.concurrent(
         const { fresh, base, owner, token, other, session } = await twoSessions();
         const expiring = await connect(fresh, base, session(token));
         const staying = await connect(fresh, base, session(other));
-        await (
-            await storage(fresh)
-        ).exec('UPDATE sessions SET expires_at = 1 WHERE lower(hex(id)) = ?', createHash('sha256').update(token).digest('hex'));
+        const sessionToken = decodeURIComponent(token.split('=')[1]).split('.')[0];
+        await (await storage(fresh)).exec('UPDATE session SET expires_at = 1 WHERE token = ?', sessionToken);
         await Promise.all([24, 25, 26].map((id) => owner.recordJob(`burst-${id}`, repository, { ...workflowJob, id } as never)));
         await staying.next();
         expect(await expiring.closed).toBe(sessionEnded);
@@ -314,10 +304,10 @@ async function githubSetup() {
     const github = fakeGitHub();
     const fresh = deploy({ outboundService: (request: Request) => github.handle(request) });
     const base = await fresh.ready;
-    const { token } = await claim(fresh);
+    const { cookie: token } = await claim(fresh);
     const owner = await coordinator(fresh);
     const sql = await storage(fresh);
-    const signedIn = { Cookie: `${sessionCookie}=${token}` };
+    const signedIn = { Cookie: token };
     const app = { organization: 'DefectiveCode', name: 'runner-defectivecode' };
     const server = async (name: string, method: 'GET' | 'POST' = 'POST', data?: unknown) => (await call(name, method, signedIn, data, base)).text();
     const stateIn = (text: string) => text.match(/state=([0-9a-f]{64})/)![1];
@@ -325,6 +315,7 @@ async function githubSetup() {
         const text = await server('startManifest', 'POST', app);
         expect(text).toContain('https://github.com/organizations/DefectiveCode/settings/apps/new?state=');
         expect(text).toContain(`${base.origin}/github/created`);
+        expect(text).toContain(`${base.origin}/api/auth/callback/github`);
         return stateIn(text);
     };
     const installState = async () => {
@@ -371,7 +362,7 @@ async function githubSetup() {
 }
 
 test('the app is registered once with a single-use state, and only its stored secret verifies webhooks', async () => {
-    const { github, fresh, base, owner, sql, app, registerState, visit, created, snapshot, ping, signedIn } = await githubSetup();
+    const { github, fresh, base, sql, app, registerState, visit, created, snapshot, ping, signedIn } = await githubSetup();
     expect(await ping(webhookSecret)).toBe(401);
     expect(await (await call('startManifest', 'POST', {}, app, base)).text()).toContain('/sign-in');
     expect(await (await call('startManifest', 'POST', signedIn, { ...app, organization: 'a/../b' }, base)).text()).toContain('invalid_format');
@@ -379,8 +370,7 @@ test('the app is registered once with a single-use state, and only its stored se
     const state = await registerState();
     const second = await registerState();
     expect((await visit(created(state), {})).slice(0, 2)).toEqual([303, '/sign-in']);
-    const { token: other } = (await owner.signIn(password, 'owner')) as { token: string };
-    expect((await visit(created(state), { Cookie: `${sessionCookie}=${other}` }))[0]).toBe(403);
+    expect((await visit(created(state), { Cookie: await signIn(base) }))[0]).toBe(403);
     expect((await visit(created('forged')))[0]).toBe(403);
     const expired = await registerState();
     await sql.exec('UPDATE github_states SET expires_at = 1 WHERE hash = ?', createHash('sha256').update(expired).digest());
@@ -396,7 +386,10 @@ test('the app is registered once with a single-use state, and only its stored se
     expect([status, message]).toEqual([409, expect.stringContaining('"runner-second"; delete it on GitHub')]);
     expect(await sql.exec('SELECT slug FROM app')).toEqual([{ slug: 'runner-test' }]);
     expect(await ping(replacementSecret)).toBe(401);
-    expect(await snapshot()).toContain('registered');
+    const registered = await snapshot();
+    expect(registered).toContain('registered');
+    expect(registered).not.toContain('oauth-client-secret');
+    expect(await sql.exec('SELECT client_id, client_secret FROM app')).toEqual([{ client_id: 'client', client_secret: 'oauth-client-secret' }]);
     await fresh.dispose();
 }, 60_000);
 
@@ -516,13 +509,16 @@ test('static assets are served by the Worker, behind the Access check', async ()
 test('uninstalling needs the typed word on the server', async () => {
     const fresh = deploy();
     const base = await fresh.ready;
-    const { token } = await claim(fresh);
-    const headers = { Cookie: `${sessionCookie}=${token}` };
+    const { cookie: token } = await claim(fresh);
+    const headers = { Cookie: token };
     const owner = await coordinator(fresh);
+    const signedIn = async () => (await owner.member(token, base.origin)) !== null;
 
     expect(await (await call('uninstall', 'POST', headers, { confirmation: 'Uninstall' }, base)).text()).toContain('Type uninstall to confirm.');
-    expect(await owner.session(token)).toBe(true);
+    expect(await signedIn()).toBe(true);
     expect((await call('uninstall', 'POST', headers, { confirmation: 'uninstall' }, base)).status).toBe(200);
-    expect(await owner.session(token)).toBe(false);
+    expect(await signedIn()).toBe(false);
+    const sql = await storage(fresh);
+    expect(await sql.exec('SELECT 1 FROM user UNION ALL SELECT 1 FROM session UNION ALL SELECT 1 FROM account')).toEqual([]);
     await fresh.dispose();
 });

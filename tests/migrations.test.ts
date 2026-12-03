@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { generateDrizzleJson } from 'drizzle-kit/payload/sqlite';
 import type { DurableObjectStorageHandle, Miniflare } from 'miniflare';
+import * as authSchema from '../app/server/auth-schema';
 import * as schema from '../app/server/schema';
 import { bundle, coordinator, start, storage } from './runtime';
 
@@ -50,7 +51,7 @@ const byEntity = (entities: Entity[]) => {
 };
 
 test('the latest committed snapshot is exactly what drizzle-kit builds from the schema', async () => {
-    const built = await generateDrizzleJson(schema);
+    const built = await generateDrizzleJson({ ...schema, ...authSchema });
 
     expect(byEntity(await committedDdl())).toEqual(byEntity(built.ddl as Entity[]));
 });
@@ -81,7 +82,7 @@ test('a migrated database has the columns, keys and checks of the committed snap
         column: `${table}.${name}`,
         type,
         notNull,
-        default: fallback,
+        default: typeof fallback === 'string' ? fallback.replace(/^\((.*)\)$/, '$1') : fallback,
         key:
             (of('pks')
                 .find((key) => key.table === table)

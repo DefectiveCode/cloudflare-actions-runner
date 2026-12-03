@@ -13,6 +13,19 @@ const conversions: Record<string, { id: number; slug: string; webhook_secret: st
     'second-code': { id: 8, slug: 'runner-second', webhook_secret: replacementSecret },
 };
 
+export const githubUsers: Record<string, { id: number; login: string }> = {
+    octocat: { id: 21031067, login: 'octocat' },
+    hubot: { id: 480938, login: 'hubot' },
+};
+
+const profile = ({ id, login }: { id: number; login: string }) => ({
+    id,
+    login,
+    type: 'User',
+    name: `${login} name`,
+    avatar_url: `https://avatars.example/${id}`,
+});
+
 const runs: Record<string, number> = { queued: 5, in_progress: 6 };
 
 export function fakeGitHub() {
@@ -33,7 +46,20 @@ export function fakeGitHub() {
         const { hostname, pathname, search, searchParams } = new URL(request.url);
         const text = await request.text();
         const call = `${request.method} ${pathname}${search}`;
-        calls.push(text ? { call, body: JSON.parse(text) } : { call });
+        calls.push(text ? { call, body: text.startsWith('{') ? JSON.parse(text) : text } : { call });
+
+        if (hostname === 'github.com' && pathname === '/login/oauth/access_token') {
+            const code = new URLSearchParams(text).get('code');
+            return Response.json({ access_token: `user-token-${code}`, token_type: 'bearer' });
+        }
+        if (pathname === '/user') {
+            const login = request.headers.get('Authorization')!.split('user-token-')[1];
+            return Response.json(profile(githubUsers[login]));
+        }
+        const username = pathname.match(/^\/users\/(.+)$/)?.[1]?.toLowerCase();
+        if (username) {
+            return githubUsers[username] ? Response.json(profile(githubUsers[username])) : Response.json({ message: 'Not Found' }, { status: 404 });
+        }
 
         const conversion = conversions[pathname.match(/^\/app-manifests\/(.+)\/conversions$/)?.[1] ?? ''];
         if (conversion) {
@@ -41,7 +67,7 @@ export function fakeGitHub() {
                 {
                     ...conversion,
                     client_id: 'client',
-                    client_secret: 'never-stored',
+                    client_secret: 'oauth-client-secret',
                     owner: { login: 'DefectiveCode' },
                     pem: privateKey('pkcs1'),
                 },

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { RepositoryLink } from '~/components/app/github-link';
+import { LinkGitHub } from '~/components/app/link-github';
 import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
@@ -142,6 +143,7 @@ export function GitHubStep({
             {done ? (
                 <>
                     <Complete>GitHub App created</Complete>
+                    <LinkGitHub />
                     <Button className="min-h-11" onClick={onContinue}>
                         Continue
                     </Button>

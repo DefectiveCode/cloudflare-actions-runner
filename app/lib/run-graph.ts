@@ -3,7 +3,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import type { Workflow } from './activity';
-import { requireOwner } from './auth';
+import { requireMember } from './auth';
 import type { Artifact, RunGraph } from './graph';
 import { runGraphKey, runSignalKey, runWorkflowsKey } from './live-refresh';
 import { fallbackRefetchMs } from './session';
@@ -20,7 +20,7 @@ export const runSchema = z.object({ repoId: id, runId: id });
 const graphSchema = runSchema.extend({ since: z.number().int().nonnegative() });
 
 export const getRunGraph = createServerFn({ method: 'GET' })
-    .middleware([requireOwner])
+    .middleware([requireMember])
     .validator(graphSchema)
     .handler(async ({ data }): Promise<RunGraph> => {
         const source = await installation(env as unknown as Env).runSource(data.repoId, data.runId);
@@ -32,7 +32,7 @@ export const getRunGraph = createServerFn({ method: 'GET' })
 const logSchema = z.object({ repoId: id, jobId: id });
 
 export const getJobLog = createServerFn({ method: 'GET' })
-    .middleware([requireOwner])
+    .middleware([requireMember])
     .validator(logSchema)
     .handler(async ({ data }): Promise<string> => {
         const source = await installation(env as unknown as Env).repositorySource(data.repoId);
@@ -50,7 +50,7 @@ export const jobLogQuery = (repoId: number, jobId: number) =>
     });
 
 export const getRunArtifacts = createServerFn({ method: 'GET' })
-    .middleware([requireOwner])
+    .middleware([requireMember])
     .validator(runSchema)
     .handler(async ({ data }): Promise<Artifact[]> => {
         const source = await installation(env as unknown as Env).repositorySource(data.repoId);
@@ -67,7 +67,7 @@ export const runArtifactsQuery = (repoId: number, runId: number, attempt: number
     });
 
 export const getRunWorkflows = createServerFn({ method: 'GET' })
-    .middleware([requireOwner])
+    .middleware([requireMember])
     .validator(runSchema)
     .handler(async ({ data }): Promise<Workflow[]> => await installation(env as unknown as Env).workflows(data.repoId, data.runId));
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { workerName } from './cloudflare';
+import { authPath } from './session';
 
 export const manifestCallbackPath = '/github/created';
 export const installedPath = '/github/installed';
@@ -51,6 +52,7 @@ export const appManifest = (origin: string, name: string) => ({
     url: origin,
     hook_attributes: { url: `${origin}${webhookPath}` },
     redirect_url: `${origin}${manifestCallbackPath}`,
+    callback_urls: [`${origin}${authPath}/callback/github`],
     setup_url: `${origin}${installedPath}`,
     setup_on_update: true,
     public: false,

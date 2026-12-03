@@ -4,6 +4,7 @@ CREATE TABLE `app` (
 	`slug` text NOT NULL,
 	`owner` text NOT NULL,
 	`client_id` text NOT NULL,
+	`client_secret` text NOT NULL,
 	`private_key` text NOT NULL,
 	`webhook_secret` text NOT NULL,
 	`installation_id` integer,
@@ -23,7 +24,7 @@ CREATE TABLE `deliveries` (
 --> statement-breakpoint
 CREATE TABLE `github_states` (
 	`hash` blob NOT NULL,
-	`session_id` blob NOT NULL,
+	`session_id` text NOT NULL,
 	`purpose` text NOT NULL,
 	`expires_at` integer NOT NULL,
 	CONSTRAINT `github_states_pk` PRIMARY KEY(`hash`)
@@ -81,15 +82,6 @@ CREATE TABLE `launches` (
 	CONSTRAINT `launches_repo_id_runner_id_unique` UNIQUE(`repo_id`,`runner_id`)
 );
 --> statement-breakpoint
-CREATE TABLE `owner` (
-	`id` integer PRIMARY KEY,
-	`hash` blob NOT NULL,
-	`salt` blob NOT NULL,
-	`iterations` integer NOT NULL,
-	`created_at` integer NOT NULL,
-	CONSTRAINT "owner_check_2" CHECK(id = 1)
-);
---> statement-breakpoint
 CREATE TABLE `repositories` (
 	`repo_id` integer PRIMARY KEY,
 	`full_name` text NOT NULL
@@ -114,17 +106,81 @@ CREATE TABLE `runs` (
 	CONSTRAINT `runs_pk` PRIMARY KEY(`repo_id`, `run_id`, `attempt`)
 );
 --> statement-breakpoint
-CREATE TABLE `sessions` (
-	`id` blob NOT NULL,
-	`created_at` integer NOT NULL,
-	`expires_at` integer NOT NULL,
-	CONSTRAINT `sessions_pk` PRIMARY KEY(`id`)
-);
---> statement-breakpoint
 CREATE TABLE `setup_code` (
 	`hash` blob NOT NULL,
 	`expires_at` integer NOT NULL,
 	CONSTRAINT `setup_code_pk` PRIMARY KEY(`hash`)
+);
+--> statement-breakpoint
+CREATE TABLE `account` (
+	`id` text NOT NULL,
+	`account_id` text NOT NULL,
+	`provider_id` text NOT NULL,
+	`user_id` text NOT NULL,
+	`access_token` text,
+	`refresh_token` text,
+	`id_token` text,
+	`access_token_expires_at` integer,
+	`refresh_token_expires_at` integer,
+	`scope` text,
+	`password` text,
+	`created_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+	`updated_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+	CONSTRAINT `account_pk` PRIMARY KEY(`id`),
+	CONSTRAINT `fk_account_user_id_user_id_fk` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `invite` (
+	`github_id` text NOT NULL,
+	`login` text NOT NULL,
+	`image` text,
+	`role` text NOT NULL,
+	`created_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+	CONSTRAINT `invite_pk` PRIMARY KEY(`github_id`)
+);
+--> statement-breakpoint
+CREATE TABLE `rate_limit` (
+	`id` text NOT NULL,
+	`key` text NOT NULL UNIQUE,
+	`count` integer NOT NULL,
+	`last_request` integer NOT NULL,
+	CONSTRAINT `rate_limit_pk` PRIMARY KEY(`id`)
+);
+--> statement-breakpoint
+CREATE TABLE `session` (
+	`id` text NOT NULL,
+	`token` text NOT NULL UNIQUE,
+	`user_id` text NOT NULL,
+	`expires_at` integer NOT NULL,
+	`ip_address` text,
+	`user_agent` text,
+	`created_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+	`updated_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+	CONSTRAINT `session_pk` PRIMARY KEY(`id`),
+	CONSTRAINT `fk_session_user_id_user_id_fk` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `user` (
+	`id` text NOT NULL,
+	`name` text NOT NULL,
+	`email` text NOT NULL UNIQUE,
+	`email_verified` integer DEFAULT false NOT NULL,
+	`image` text,
+	`role` text DEFAULT 'viewer' NOT NULL,
+	`last_seen_at` integer,
+	`created_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+	`updated_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+	CONSTRAINT `user_pk` PRIMARY KEY(`id`)
+);
+--> statement-breakpoint
+CREATE TABLE `verification` (
+	`id` text NOT NULL,
+	`identifier` text NOT NULL,
+	`value` text NOT NULL,
+	`expires_at` integer NOT NULL,
+	`created_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+	`updated_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+	CONSTRAINT `verification_pk` PRIMARY KEY(`id`)
 );
 --> statement-breakpoint
 CREATE INDEX `deliveries_received_at` ON `deliveries` (`received_at`);--> statement-breakpoint
@@ -132,4 +188,7 @@ CREATE INDEX `jobs_status_queued_at` ON `jobs` (`status`,`queued_at`);--> statem
 CREATE INDEX `jobs_runner` ON `jobs` (`repo_id`,`runner_id`);--> statement-breakpoint
 CREATE INDEX `jobs_history` ON `jobs` (`repo_id`,`name`,`status`,`completed_at`);--> statement-breakpoint
 CREATE INDEX `launches_stopped_at` ON `launches` (`stopped_at`);--> statement-breakpoint
-CREATE INDEX `launches_launched_at` ON `launches` (`launched_at`);
+CREATE INDEX `launches_launched_at` ON `launches` (`launched_at`);--> statement-breakpoint
+CREATE INDEX `account_user_id` ON `account` (`user_id`);--> statement-breakpoint
+CREATE INDEX `session_user_id` ON `session` (`user_id`);--> statement-breakpoint
+CREATE INDEX `verification_identifier` ON `verification` (`identifier`);

@@ -78,9 +78,20 @@ export async function convertManifest(code: string) {
         slug: data.slug!,
         owner: (data.owner as { login: string }).login,
         clientId: data.client_id!,
+        clientSecret: data.client_secret!,
         privateKey: createPrivateKey(data.pem).export({ type: 'pkcs8', format: 'pem' }) as string,
         webhookSecret: data.webhook_secret!,
     };
+}
+
+export async function findUser(login: string, client: Octokit = new TimedOctokit()) {
+    return client.request('GET /users/{username}', { username: login }).then(
+        ({ data }) => (data.type === 'User' ? { githubId: String(data.id), login: data.login, image: data.avatar_url } : null),
+        (error) => {
+            if (error instanceof RequestError && error.status === 404) return null;
+            throw error;
+        }
+    );
 }
 
 const appAuthenticated = memoize(

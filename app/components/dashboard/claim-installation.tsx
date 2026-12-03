@@ -1,61 +1,25 @@
-import { useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
+import { Field } from '~/components/app/field';
 import { Shell } from '~/components/app/shell';
 import { Help } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
-import { Input } from '~/components/ui/input';
-import { Label } from '~/components/ui/label';
-import { claimInstallation, requestSetupCode } from '~/lib/auth';
+import { requestSetupCode } from '~/lib/auth';
+import { authClient, authenticated } from '~/lib/auth-client';
 import { claimSchema, minimumPassword, setupCodeExample } from '~/lib/claim';
 import { workerLogsUrl, workerName } from '~/lib/cloudflare';
 import { cn } from '~/lib/utils';
 
 type Name = keyof typeof claimSchema.shape;
 
-function Field({
-    name,
-    label,
-    hint,
-    error,
-    className,
-    ...props
-}: { name: Name; label: string; hint?: string; error?: string } & ComponentProps<'input'>): ReactNode {
-    const described = [hint && `${name}-hint`, error && `${name}-error`].filter(Boolean).join(' ');
-    return (
-        <div className="space-y-1.5">
-            <Label htmlFor={name}>{label}</Label>
-            <Input
-                id={name}
-                name={name}
-                required
-                aria-invalid={Boolean(error)}
-                aria-describedby={described || undefined}
-                className={cn('h-11', className)}
-                {...props}
-            />
-            {hint && (
-                <p id={`${name}-hint`} className="text-muted-foreground text-xs">
-                    {hint}
-                </p>
-            )}
-            {error && (
-                <p id={`${name}-error`} role="alert" className="text-destructive text-sm">
-                    {error}
-                </p>
-            )}
-        </div>
-    );
-}
-
 export function ClaimInstallation(): ReactNode {
     const navigate = useNavigate();
     const [errors, setErrors] = useState<Partial<Record<Name, string[]>>>({});
 
-    const submitClaim = useServerFn(claimInstallation);
     const [failure, setFailure] = useState<string>();
     const [pending, setPending] = useState(false);
 
@@ -84,7 +48,9 @@ export function ClaimInstallation(): ReactNode {
         setErrors({});
         setFailure(undefined);
         setPending(true);
-        void submitClaim({ data: parsed.data }).then(
+        const { code, email, password } = parsed.data;
+        const account = { name: email.split('@')[0], email, password, setupCode: code };
+        void authenticated(authClient.signUp.email(account)).then(
             () => navigate({ to: '/setup' }),
             (error: Error) => {
                 setFailure(error.message);
@@ -145,6 +111,7 @@ export function ClaimInstallation(): ReactNode {
                             spellCheck={false}
                             className="font-mono"
                         />
+                        <Field name="email" type="email" label="Email" error={errors.email?.[0]} autoComplete="username" />
                         <Field
                             name="password"
                             type="password"
@@ -172,7 +139,7 @@ export function ClaimInstallation(): ReactNode {
                 </CardContent>
             </Card>
             <p className="text-muted-foreground max-w-2xl text-xs">
-                Lost your password? Set <code className="font-mono">RESET_OWNER=true</code> in the Worker's variables and redeploy to get a new setup
+                Locked out later? Set <code className="font-mono">RESET_OWNER=true</code> in the Worker's variables and redeploy to get a new setup
                 code.
             </p>
         </Shell>
