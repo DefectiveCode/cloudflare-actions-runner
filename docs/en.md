@@ -31,11 +31,11 @@ A new installation has no password.
 
 1. Open your Worker’s URL. The Worker writes a setup code to its logs.
 2. In the Cloudflare dashboard, open your Worker’s logs and copy the newest line starting with `Setup code:`.
-3. Paste the code and choose a password of at least 12 characters.
+3. Paste the code, enter your email address and choose a password of at least 12 characters. This account is the first admin.
 
 Only people who can read your Worker’s logs can claim it. **Write a new code to the logs** logs another code without cancelling earlier ones. A code expires after 24 hours, and claiming invalidates every code. Claim right after you deploy.
 
-To recover a lost password, set the Worker variable `RESET_OWNER` to `true` and redeploy. The owner and all sessions are cleared once per deployed version and a new setup code is logged. Remove the variable after claiming, or the next deploy resets the owner again.
+If every admin is locked out, set the Worker variable `RESET_OWNER` to `true` and redeploy. Every account, session and invite is removed once per deployed version and a new setup code is logged. Remove the variable after claiming, or the next deploy resets again.
 
 ## Connect GitHub
 
@@ -133,13 +133,26 @@ The hourly figures above and the amounts in the dashboard are upper-bound estima
 
 They count from container launch to stop and assume full CPU. They leave out your plan’s monthly fee and included allowances, Workers and Durable Object usage, logs and network egress. They are not an invoice; check your Cloudflare bill.
 
+## Team
+
+Once the GitHub App exists, people can sign in with GitHub. Link your own GitHub account from the setup guide or the account menu, then invite others by GitHub username on the **Team** page.
+
+| Role   | Can                                                                       |
+| ------ | ------------------------------------------------------------------------- |
+| Admin  | Everything, including runner limits, the team, GitHub setup and uninstall |
+| Viewer | Read the dashboard, runs, logs, artifacts, health and workflow builder    |
+
+The GitHub App is private, so [only members of the organization that owns it can authorize it](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private). The app’s callback URL uses the hostname you created it from, so sign in with GitHub on that hostname.
+
+Removing a member signs them out everywhere. The last admin cannot be removed or made a viewer.
+
 ## Stored history
 
 Jobs, runs and launches are kept indefinitely in one SQLite-backed Durable Object, which is [limited to 10 GB](https://developers.cloudflare.com/durable-objects/platform/limits/). Once it is full, writes fail. Nothing prunes old rows.
 
 # Cloudflare Access
 
-Optional. The dashboard already requires the owner password. [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) adds a sign-in that Cloudflare checks before a request reaches your Worker. It needs [Zero Trust](https://developers.cloudflare.com/cloudflare-one/setup/) enabled on your account.
+Optional. The dashboard already requires you to sign in. [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) adds a sign-in that Cloudflare checks before a request reaches your Worker. It needs [Zero Trust](https://developers.cloudflare.com/cloudflare-one/setup/) enabled on your account.
 
 ## Let GitHub through first
 
@@ -157,7 +170,7 @@ Add every hostname GitHub might use. The app sends webhooks to the hostname you 
 2. Select **Protect this Worker behind Access**, then **All traffic**.
 3. Choose who may sign in, and apply.
 
-This [covers the `workers.dev` hostname and Custom Domains](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#protect-one-worker). You still sign in with the owner password after Access.
+This [covers the `workers.dev` hostname and Custom Domains](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#protect-one-worker). You still sign in to the dashboard after Access.
 
 ## Live updates
 
@@ -201,7 +214,7 @@ Open the account menu and choose **Uninstall**, then type `uninstall` to confirm
 2. Stops every runner container. Jobs that are still running fail.
 3. Removes runner registrations still listed on GitHub.
 4. [Uninstalls the GitHub App](https://docs.github.com/en/rest/apps/apps#delete-an-installation-for-the-authenticated-app) from your organization.
-5. Erases everything it stored, including job history, and signs you out.
+5. Erases everything it stored, including job history and every account, and signs everyone out.
 
 If a step fails, your stored data is kept and no new runners start. Wait a few minutes and choose **Uninstall** again.
 
