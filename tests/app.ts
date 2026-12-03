@@ -32,7 +32,7 @@ export function deploy({ bindings, ...options }: Record<string, unknown> = {}) {
         assets: { directory: 'dist/client', binding: 'ASSETS', routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true } },
         bindings: { CF_VERSION_METADATA: { id: 'first' }, ...(bindings as object) },
         durableObjects: {
-            COORDINATOR: { className: 'Controller', useSQLite: true },
+            CONTROLLER: { className: 'Controller', useSQLite: true },
         },
     });
 }

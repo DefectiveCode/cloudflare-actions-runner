@@ -25,7 +25,7 @@ beforeAll(async () => {
     const boot = (bindings: Record<string, string>) =>
         start(script, {
             bindings,
-            durableObjects: { COORDINATOR: { className: 'TestCoordinator', useSQLite: true } },
+            durableObjects: { CONTROLLER: { className: 'TestCoordinator', useSQLite: true } },
             outboundService: (request: { url: string }) =>
                 request.url === `${teamDomain}/cdn-cgi/access/certs` ? Response.json(keys) : new Response(null, { status: 404 }),
         });

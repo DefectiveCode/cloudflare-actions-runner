@@ -15,7 +15,7 @@ const url = `${origin}/runs/${repository.id}/42`;
 beforeAll(async () => {
     runtime = start(await bundle('tests/fixture.ts'), {
         durableObjects: {
-            COORDINATOR: { className: 'AdmissionCoordinator', useSQLite: true },
+            CONTROLLER: { className: 'AdmissionCoordinator', useSQLite: true },
             RUNNERS: { className: 'TestContainer', useSQLite: true },
         },
     });

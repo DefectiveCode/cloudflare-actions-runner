@@ -27,7 +27,7 @@ import { bundle, coordinator, start, storage } from './runtime';
 let runtime: Miniflare;
 
 beforeAll(async () => {
-    runtime = start(await bundle('tests/fixture.ts'), { durableObjects: { COORDINATOR: { className: 'TestCoordinator', useSQLite: true } } });
+    runtime = start(await bundle('tests/fixture.ts'), { durableObjects: { CONTROLLER: { className: 'TestCoordinator', useSQLite: true } } });
     await runtime.ready;
 });
 afterAll(() => runtime.dispose());

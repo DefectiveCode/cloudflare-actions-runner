@@ -10,7 +10,7 @@ let runtime: Miniflare;
 async function boot() {
     const booted = start(await bundle('tests/fixture.ts'), {
         durableObjects: {
-            COORDINATOR: { className: 'AdmissionCoordinator', useSQLite: true },
+            CONTROLLER: { className: 'AdmissionCoordinator', useSQLite: true },
             RUNNERS: { className: 'TestContainer', useSQLite: true },
         },
     });

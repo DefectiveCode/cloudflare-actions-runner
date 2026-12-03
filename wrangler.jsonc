@@ -19,7 +19,7 @@
     ],
     "durable_objects": {
         "bindings": [
-            { "name": "COORDINATOR", "class_name": "Controller" },
+            { "name": "CONTROLLER", "class_name": "Controller" },
             { "name": "RUNNERS", "class_name": "Runner" },
         ],
     },

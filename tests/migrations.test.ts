@@ -10,7 +10,7 @@ let runtime: Miniflare;
 beforeAll(async () => {
     runtime = start(await bundle('tests/fixture.ts'), {
         bindings: { CF_VERSION_METADATA: { id: 'reset' }, RESET_OWNER: 'true' },
-        durableObjects: { COORDINATOR: { className: 'Controller', useSQLite: true } },
+        durableObjects: { CONTROLLER: { className: 'Controller', useSQLite: true } },
     });
 });
 

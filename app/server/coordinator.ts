@@ -117,7 +117,7 @@ export type WorkflowRun = Pick<RunPayload, 'id' | 'run_attempt' | 'head_branch' 
 
 export type QueuedJobs = { repository: Repository; jobs: WorkflowJob[] };
 
-export const installation = (env: Env) => env.COORDINATOR.getByName('installation');
+export const installation = (env: Env) => env.CONTROLLER.getByName('installation');
 
 export const hasRunnerLabel = ({ labels, run_id }: { labels: string[]; run_id: number }) =>
     labels.length === 1 && parseLabel(labels[0])?.runId === String(run_id);

@@ -27,7 +27,7 @@ export function start(script: string, options: Record<string, unknown>) {
 }
 
 export async function coordinator(runtime: Miniflare, name = 'installation') {
-    return (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName(name) as unknown as Coordinator;
+    return (await runtime.getDurableObjectNamespace('CONTROLLER')).getByName(name) as unknown as Coordinator;
 }
 
 export function storage(runtime: Miniflare, className = 'Controller', name = 'installation') {
