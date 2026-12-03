@@ -1,13 +1,13 @@
 import { expect } from 'bun:test';
 import type { Miniflare } from 'miniflare';
 import { toJSON } from 'seroval';
-import { bundle, coordinator, start } from './runtime';
-
-export const email = 'owner@example.com';
-export const password = 'correct horse battery';
+import { claimCookie, sessionCookie } from '../app/lib/session';
+import { fakeGitHub, privateKey, storedSecret } from './github-api';
+import { bundle, coordinator, start, storage } from './runtime';
 
 const functions: Record<string, string> = {};
 let script: string;
+let clients = 0;
 
 export async function buildApp() {
     const build = Bun.spawn(['bun', 'run', '--bun', 'vite', 'build'], { stdout: 'ignore', stderr: 'ignore' });
@@ -21,7 +21,9 @@ export async function buildApp() {
 }
 
 export function deploy({ bindings, ...options }: Record<string, unknown> = {}) {
+    const github = fakeGitHub();
     return start(script, {
+        outboundService: (request: Request) => github.handle(request),
         ...options,
         assets: { directory: 'dist/client', binding: 'ASSETS', routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true } },
         bindings: { CF_VERSION_METADATA: { id: 'first' }, ...(bindings as object) },
@@ -45,25 +47,21 @@ export function call(base: URL, name: string, method: 'GET' | 'POST', headers: R
 
 type AuthOptions = { method?: 'GET' | 'POST'; body?: object; cookie?: string; headers?: Record<string, string> };
 
-export function authRequest(origin: string, path: string, { method = 'POST', body, cookie, headers }: AuthOptions = {}): [string, RequestInit] {
-    return [
-        `${origin}/api/auth/${path}`,
-        {
-            method,
-            redirect: 'manual',
-            headers: {
-                'Content-Type': 'application/json',
-                Origin: origin,
-                'cf-connecting-ip': '203.0.113.7',
-                ...(cookie ? { Cookie: cookie } : {}),
-                ...headers,
-            },
-            body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
+export function auth(base: URL, path: string, { method = 'POST', body, cookie, headers }: AuthOptions = {}) {
+    const client = ++clients;
+    return fetch(new URL(`/api/auth/${path}`, base), {
+        method,
+        redirect: 'manual',
+        headers: {
+            'Content-Type': 'application/json',
+            Origin: base.origin,
+            'cf-connecting-ip': `198.18.${client >> 8}.${client % 256}`,
+            ...(cookie ? { Cookie: cookie } : {}),
+            ...headers,
         },
-    ];
+        body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
+    });
 }
-
-export const auth = (base: URL, path: string, options?: AuthOptions) => fetch(...authRequest(base.origin, path, options));
 
 export const cookiesOf = (response: Response) =>
     response.headers
@@ -71,18 +69,35 @@ export const cookiesOf = (response: Response) =>
         .map((cookie) => cookie.split(';')[0])
         .join('; ');
 
-export const signUp = (base: URL, setupCode: string | undefined, address = email, headers?: Record<string, string>) =>
-    auth(base, 'sign-up/email', { body: { name: 'owner', email: address, password, setupCode }, headers });
+const cookieNamed = (response: Response, name: string) =>
+    response.headers
+        .getSetCookie()
+        .find((cookie) => cookie.startsWith(`${name}=`) && !cookie.includes('Max-Age=0'))
+        ?.split(';')[0];
 
-export const signIn = (base: URL, secret = password, headers?: Record<string, string>) =>
-    auth(base, 'sign-in/email', { body: { email, password: secret }, headers });
+export async function startGitHubSignIn(base: URL, login: string, cookie?: string) {
+    const started = await auth(base, 'sign-in/social', { cookie, body: { provider: 'github', callbackURL: '/', errorCallbackURL: '/sign-in' } });
+    const url = new URL(((await started.json()) as { url: string }).url);
+    const state = url.searchParams.get('state')!;
+    const jar = [cookie, cookiesOf(started)].filter(Boolean).join('; ');
+    const finish = async (value = state, cookies = jar) => {
+        const returned = await fetch(new URL(`/api/auth/callback/github?code=${login}&state=${value}`, base), {
+            redirect: 'manual',
+            headers: { Cookie: cookies },
+        });
+        return { location: returned.headers.get('Location')!, cookie: cookieNamed(returned, sessionCookie) };
+    };
+    return { url, finish };
+}
 
-export async function claim(runtime: Miniflare) {
-    const owner = await coordinator(runtime);
-    const base = await runtime.ready;
-    const response = await signUp(base, (await owner.issueSetupCode()).code!);
-    expect(response.status).toBe(200);
-    return { owner, base, cookie: cookiesOf(response) };
+export async function authorize(base: URL, login: string, cookie?: string) {
+    const { url, finish } = await startGitHubSignIn(base, login, cookie);
+    return { url, ...(await finish()) };
+}
+
+export async function redeem(base: URL, code: string, headers: Record<string, string> = {}) {
+    const response = await call(base, 'redeemSetupCode', 'POST', headers, { code });
+    return { response, cookie: cookieNamed(response, claimCookie)! };
 }
 
 export const stateIn = (text: string) => text.match(/state=([0-9a-f]{64})/)![1];
@@ -97,3 +112,18 @@ export async function visit(base: URL, path: string, cookie?: string) {
 
 export const registerApp = async (base: URL, cookie: string) =>
     visit(base, `/github/created?code=good-code&state=${stateIn(await startManifest(base, cookie))}`, cookie);
+
+export async function claim(runtime: Miniflare) {
+    const owner = await coordinator(runtime);
+    const base = await runtime.ready;
+    const claiming = (await redeem(base, (await owner.issueSetupCode()).code!)).cookie;
+    await (
+        await storage(runtime)
+    ).exec(
+        "INSERT INTO app (id, app_id, slug, owner, client_id, client_secret, private_key, webhook_secret) VALUES (1, 7, 'runner-test', 'DefectiveCode', 'client', 'oauth-client-secret', ?, ?)",
+        privateKey('pkcs8'),
+        storedSecret
+    );
+    const { cookie } = await authorize(base, 'owner', claiming);
+    return { owner, base, cookie: cookie!, claiming };
+}

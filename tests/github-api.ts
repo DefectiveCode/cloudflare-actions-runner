@@ -14,6 +14,7 @@ const conversions: Record<string, { id: number; slug: string; webhook_secret: st
 };
 
 export const githubUsers: Record<string, { id: number; login: string }> = {
+    owner: { id: 1000001, login: 'owner' },
     octocat: { id: 21031067, login: 'octocat' },
     hubot: { id: 480938, login: 'hubot' },
 };
@@ -41,6 +42,7 @@ export function fakeGitHub() {
         failing?: string;
         beforeRepositories?: () => Promise<unknown>;
         beforeUser?: () => Promise<unknown>;
+        beforeProfile?: () => Promise<unknown>;
         userAuthorization?: string | null;
     } = { deleted: false };
 
@@ -55,6 +57,7 @@ export function fakeGitHub() {
             return Response.json({ access_token: `user-token-${code}`, token_type: 'bearer' });
         }
         if (pathname === '/user') {
+            await state.beforeProfile?.();
             const login = request.headers.get('Authorization')!.split('user-token-')[1];
             return Response.json(profile(githubUsers[login]));
         }

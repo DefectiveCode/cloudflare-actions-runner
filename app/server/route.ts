@@ -1,7 +1,8 @@
 import { redirect } from '@tanstack/react-router';
+import { parseCookies } from 'better-auth/cookies';
 import { installedPath, manifestCallbackPath, webhookPath } from '../lib/github-app';
 import { artifactPattern } from '../lib/graph';
-import { authPath, livePath, signInPath } from '../lib/session';
+import { authPath, claimCookie, livePath, signInPath } from '../lib/session';
 import { accessRefusal } from './access';
 import { artifactLocation } from './actions';
 import { installation } from './coordinator';
@@ -28,26 +29,33 @@ async function artifact(request: Request, env: Env, [, repoId, artifactId]: RegE
     return new Response(null, { status: 302, headers: { Location: location, 'Cache-Control': 'no-store' } });
 }
 
+async function appCreator(request: Request, env: Env) {
+    const signedIn = await member(request, env);
+    if (signedIn) return signedIn.role === 'admin' ? { stateOwner: signedIn.sessionId, claiming: false } : 'forbidden';
+    const claim = await installation(env).claimant(parseCookies(request.headers.get('Cookie') ?? '').get(claimCookie) ?? '');
+    return claim && { stateOwner: claim.id, claiming: true };
+}
+
 async function github(request: Request, env: Env) {
     const { pathname, searchParams } = new URL(request.url);
     const coordinator = installation(env);
-    const signedIn = await member(request, env);
-    if (!signedIn) return seeOther(signInPath);
-    if (signedIn.role !== 'admin') return refuse('Only an admin can change the GitHub App.', 403);
-    const { sessionId } = signedIn;
+    const creator = await appCreator(request, env);
+    if (creator === 'forbidden') return refuse('Only an admin can change the GitHub App.', 403);
+    if (!creator || (creator.claiming && pathname === installedPath)) return seeOther(signInPath);
+    const { stateOwner, claiming } = creator;
     const state = searchParams.get('state') ?? '';
     const expired = () => refuse('This GitHub setup link was already used or has expired. Start again from the setup guide.', 403);
 
     if (pathname === installedPath) {
-        const installed = await coordinator.installApp(sessionId, Number(searchParams.get('installation_id')), state);
+        const installed = await coordinator.installApp(stateOwner, Number(searchParams.get('installation_id')), state);
         return installed ? seeOther('/setup') : expired();
     }
-    const registered = await coordinator.registerApp(sessionId, searchParams.get('code') ?? '', state);
+    const registered = await coordinator.registerApp(stateOwner, searchParams.get('code') ?? '', state);
     if (!registered) return expired();
     if (!registered.stored) {
         return refuse(`A GitHub App is already connected to this installation. GitHub also created "${registered.slug}"; delete it on GitHub.`, 409);
     }
-    return seeOther(await coordinator.installationUrl(sessionId));
+    return seeOther(claiming ? signInPath : await coordinator.installationUrl(stateOwner));
 }
 
 export async function route(request: Request, env: Env, fallback: (request: Request) => Response | Promise<Response>) {

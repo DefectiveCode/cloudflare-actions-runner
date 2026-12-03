@@ -16,6 +16,12 @@ CREATE TABLE `attempts` (
 	`at` integer NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE `claim` (
+	`hash` blob NOT NULL,
+	`expires_at` integer NOT NULL,
+	CONSTRAINT `claim_pk` PRIMARY KEY(`hash`)
+);
+--> statement-breakpoint
 CREATE TABLE `deliveries` (
 	`id` text NOT NULL,
 	`received_at` integer NOT NULL,

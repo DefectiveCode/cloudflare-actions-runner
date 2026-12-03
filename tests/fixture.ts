@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { Runner } from '../app/server/container';
 import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
 import type { CheckRequest, GitHubClient, JitRequest } from '../app/server/github';
@@ -342,44 +341,3 @@ export class TestContainer extends Runner {
 export default {
     fetch: (request: Request, env: Env) => route(request, env, () => new Response('fallback', { status: 404 })),
 };
-
-export class RacingCoordinator extends Coordinator {
-    protected accepted = 0;
-    protected follower?: { code: string; request: [string, RequestInit] };
-    protected following?: Promise<Response>;
-    protected followerAccepted = Promise.withResolvers<void>();
-
-    protected consumeSetupCode(code: string) {
-        if (!super.consumeSetupCode(code)) return false;
-        if (++this.accepted === 2) this.followerAccepted.resolve();
-        const follower = this.follower;
-        this.follower = undefined;
-        if (follower) {
-            this.ctx.storage.sql.exec(
-                'INSERT INTO setup_code (hash, expires_at) VALUES (?, ?)',
-                createHash('sha256').update(follower.code).digest(),
-                Date.now() + 60_000
-            );
-            this.following = this.fetch(new Request(...follower.request));
-        }
-        return true;
-    }
-
-    async raceClaims(leader: [string, RequestInit], code: string, request: [string, RequestInit]) {
-        this.follower = { code, request };
-        const derive = crypto.subtle.deriveBits;
-        let held = false;
-        crypto.subtle.deriveBits = async (...parameters: Parameters<typeof derive>) => {
-            if (!held) {
-                held = true;
-                await this.followerAccepted.promise;
-            }
-            return derive.apply(crypto.subtle, parameters);
-        };
-        const first = await this.fetch(new Request(...leader)).finally(() => {
-            crypto.subtle.deriveBits = derive;
-        });
-        const second = await this.following!;
-        return { statuses: [first.status, second.status].sort(), accepted: this.accepted };
-    }
-}

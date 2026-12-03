@@ -4,7 +4,7 @@ import { getRequestUrl } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import { defaultPeriod, historyPeriod, periodSchema, type Board, type BoardQuery, type Period, type Snapshot } from './activity';
-import { requireAdmin, requireMember } from './auth';
+import { requireAdmin, requireAppCreator, requireMember } from './auth';
 import { boardKey, limitsKey, runRecordsKey, searchKey, snapshotKey } from './live-refresh';
 import { appManifest, appSchema, registrationUrl, type AppAccess } from './github-app';
 import { limitsSchema, type Limits } from './limits';
@@ -56,10 +56,10 @@ export const saveLimits = createServerFn({ method: 'POST' })
     .handler(({ data }) => coordinator().saveSettings(data));
 
 export const startManifest = createServerFn({ method: 'POST' })
-    .middleware([requireAdmin])
+    .middleware([requireAppCreator])
     .validator(appSchema)
     .handler(async ({ data, context }) => {
-        const state = await coordinator().createState(context.member.sessionId, 'register');
+        const state = await coordinator().createState(context.stateOwner, 'register');
         return {
             action: registrationUrl(data.organization, state),
             manifest: JSON.stringify(appManifest(getRequestUrl().origin, data.name)),

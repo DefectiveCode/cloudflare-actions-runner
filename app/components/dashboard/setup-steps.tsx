@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { RepositoryLink } from '~/components/app/github-link';
-import { LinkGitHub } from '~/components/app/link-github';
 import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
@@ -48,7 +47,7 @@ function postManifest({ action, manifest }: { action: string; manifest: string }
     form.submit();
 }
 
-function CreateAppForm({ organization, label }: { organization: string; label: string }): ReactNode {
+export function CreateAppForm({ organization, label }: { organization: string; label: string }): ReactNode {
     const [name, setName] = useState('');
     const start = useServerFn(startManifest);
     const mutation = useMutation({
@@ -143,7 +142,6 @@ export function GitHubStep({
             {done ? (
                 <>
                     <Complete>GitHub App created</Complete>
-                    <LinkGitHub />
                     <Button className="min-h-11" onClick={onContinue}>
                         Continue
                     </Button>

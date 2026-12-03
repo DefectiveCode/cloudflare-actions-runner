@@ -33,14 +33,11 @@ function Failure({ error }: { error: Error | null }): ReactNode {
     ) : null;
 }
 
-function Person({ name, image, detail }: { name: string; image: string | null; detail: string | null }): ReactNode {
+function Person({ name, image }: { name: string; image: string | null }): ReactNode {
     return (
         <div className="flex items-center gap-2.5">
             {image ? <img src={image} alt="" width={28} height={28} className="size-7 rounded-full" /> : <Icon name="circle-user" size={28} />}
-            <div>
-                <p className="font-medium">{name}</p>
-                {detail && <p className="text-muted-foreground text-xs">{detail}</p>}
-            </div>
+            <p className="font-medium">{name}</p>
         </div>
     );
 }
@@ -117,7 +114,7 @@ function MemberRow({ member }: { member: TeamMember }): ReactNode {
     return (
         <TableRow>
             <TableCell>
-                <Person name={member.name} image={member.image} detail={member.github ? 'GitHub' : member.email} />
+                <Person name={member.name} image={member.image} />
             </TableCell>
             <TableCell>
                 <Select value={member.role} onValueChange={(role) => change.mutate(role as Role)}>
@@ -170,7 +167,7 @@ function InviteRow({ invite }: { invite: Invite }): ReactNode {
     return (
         <TableRow>
             <TableCell>
-                <Person name={invite.login} image={invite.image} detail={null} />
+                <Person name={invite.login} image={invite.image} />
             </TableCell>
             <TableCell>{roleNames[invite.role]}</TableCell>
             <TableCell className="text-right">

@@ -22,6 +22,15 @@ export const attempts = sqliteTable('attempts', {
     at: integer().notNull(),
 });
 
+export const claims = sqliteTable(
+    'claim',
+    {
+        hash: blob({ mode: 'buffer' }).notNull(),
+        expiresAt: integer('expires_at').notNull(),
+    },
+    (table) => [primaryKey({ columns: [table.hash], name: 'claim_pk' })]
+);
+
 export const deliveries = sqliteTable(
     'deliveries',
     {

@@ -1,4 +1,5 @@
 export const sessionCookie = '__Host-runner_session';
+export const claimCookie = '__Host-runner_claim';
 export const livePath = '/live';
 export const authPath = '/api/auth';
 export const signInPath = '/sign-in';

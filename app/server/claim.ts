@@ -1,0 +1,32 @@
+import { and, eq, gt } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import type { Database } from './auth';
+import { claims, setupCode } from './schema';
+
+export const digest = (value: string) => createHash('sha256').update(value).digest();
+
+const liveClaim = (token: string) => and(eq(claims.hash, digest(token)), gt(claims.expiresAt, Date.now()));
+
+export const claimId = (db: Database, token: string) =>
+    db.select().from(claims).where(liveClaim(token)).all().length ? digest(token).toString('hex') : null;
+
+export function startClaim(db: Database, code: string) {
+    const [redeemed] = db
+        .delete(setupCode)
+        .where(and(eq(setupCode.hash, digest(code.toUpperCase())), gt(setupCode.expiresAt, Date.now())))
+        .returning()
+        .all();
+    if (!redeemed) return null;
+    const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
+    db.delete(claims).run();
+    db.insert(claims)
+        .values({ hash: digest(token), expiresAt: redeemed.expiresAt })
+        .run();
+    return { token, expiresAt: redeemed.expiresAt };
+}
+
+export function takeClaim(db: Database, token: string) {
+    if (!db.delete(claims).where(liveClaim(token)).returning().all().length) return false;
+    db.delete(setupCode).run();
+    return true;
+}

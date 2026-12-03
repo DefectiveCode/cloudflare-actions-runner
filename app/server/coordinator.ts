@@ -4,7 +4,6 @@ import { and, eq, gt, sql as query } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
 import { throttle } from 'es-toolkit';
-import { createHash, timingSafeEqual } from 'node:crypto';
 import migrations from '../../drizzle/migrations';
 import { parseLabel, retryableReasons, type Profile, type StopReason } from '../lib/cloudflare';
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
@@ -13,12 +12,13 @@ import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { authPath, changedMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
 import { createAuth, type Database } from './auth';
+import { claimId, digest, startClaim } from './claim';
 import { account, invite, rateLimit, session, user, verification } from './auth-schema';
 import { finishCheck, pruneChecks, publishChecks } from './checks';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
 import { readEstimates, readSnapshot, readWorkflows, searchRecords } from './queries';
-import { attempts, githubStates, setupCode } from './schema';
-import { cancelInvite, changeRole, describeMember, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
+import { attempts, claims, githubStates, setupCode } from './schema';
+import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite, touchMember } from './team';
 import type { Env } from './env';
 
 const codeAlphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -132,8 +132,6 @@ async function settleOrThrow(work: Promise<unknown>[]) {
     if (failure) throw failure.reason;
 }
 
-const digest = (value: string) => createHash('sha256').update(value).digest();
-
 function createSetupCode() {
     const characters = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => codeAlphabet[byte % codeAlphabet.length]).join('');
     return characters.match(/.{4}/g)!.join('-');
@@ -193,11 +191,27 @@ export class Coordinator extends DurableObject<Env> {
         const found = await this.authFor(origin).api.getSession({ headers: new Headers({ cookie }) });
         if (!found) return null;
         const [{ id, name, image, role, lastSeenAt }] = this.db.select().from(user).where(eq(user.id, found.user.id)).all();
-        return { id, name, image, role, sessionId: found.session.id, ...describeMember(this.db, id, lastSeenAt) };
+        touchMember(this.db, id, lastSeenAt);
+        return { id, name, image, role, sessionId: found.session.id };
     }
 
     async signInOptions(): Promise<SignInOptions> {
         return { github: this.app() !== undefined };
+    }
+
+    async claimant(token: string) {
+        const id = claimId(this.db, token);
+        if (!id || isClaimed(this.db)) return null;
+        return { id, github: this.app() !== undefined && !(await this.appDeleted()) };
+    }
+
+    async redeemSetupCode(code: string, client: string): Promise<{ token: string; expiresAt: number } | { error: 'refused' | 'limited' }> {
+        const key = `claim:${client}`;
+        if (!this.attempt(key)) return { error: 'limited' };
+        const claim = this.ctx.storage.transactionSync(() => (isClaimed(this.db) ? null : startClaim(this.db, code)));
+        if (!claim) return { error: 'refused' };
+        this.ctx.storage.sql.exec('DELETE FROM attempts WHERE key = ?', key);
+        return claim;
     }
 
     async team() {
@@ -488,7 +502,6 @@ export class Coordinator extends DurableObject<Env> {
                 baseURL: origin,
                 secret: this.authSecret(),
                 github: app && { clientId: app.client_id, clientSecret: app.client_secret },
-                consumeSetupCode: (code) => this.consumeSetupCode(code),
             });
             this.authCache = { origin, auth };
         }
@@ -501,21 +514,6 @@ export class Coordinator extends DurableObject<Env> {
         const created = crypto.getRandomValues(new Uint8Array(32)).toHex();
         this.ctx.storage.kv.put('auth_secret', created);
         return created;
-    }
-
-    protected consumeSetupCode(code: string) {
-        const submitted = digest(code.toUpperCase());
-        return this.ctx.storage.transactionSync(() => {
-            const matches = this.db
-                .select()
-                .from(setupCode)
-                .where(gt(setupCode.expiresAt, Date.now()))
-                .all()
-                .some(({ hash }) => timingSafeEqual(hash, submitted));
-            if (isClaimed(this.db) || !matches) return false;
-            this.db.delete(setupCode).run();
-            return true;
-        });
     }
 
     protected storedClient(): GitHubClient {
@@ -1148,7 +1146,7 @@ export class Coordinator extends DurableObject<Env> {
         const reset = storage.transactionSync(() => {
             const recorded = storage.sql.exec('INSERT INTO reset_versions (version) VALUES (?) ON CONFLICT DO NOTHING RETURNING version', version);
             if (!recorded.toArray().length) return false;
-            for (const table of [session, account, user, verification, invite, rateLimit, setupCode, attempts, githubStates])
+            for (const table of [session, account, user, verification, invite, rateLimit, setupCode, claims, attempts, githubStates])
                 this.db.delete(table).run();
             return true;
         });

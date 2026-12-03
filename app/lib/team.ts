@@ -14,16 +14,12 @@ export type Member = Readonly<{
     role: Role;
     name: string;
     image: string | null;
-    github: boolean;
-    password: boolean;
 }>;
 
 export type TeamMember = Readonly<{
     id: string;
     name: string;
-    email: string | null;
     image: string | null;
-    github: boolean;
     role: Role;
     lastSeenAt: string | null;
 }>;

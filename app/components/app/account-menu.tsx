@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { ChangePasswordDialog, SignOutOthersDialog } from '~/components/app/account-dialogs';
-import { useCanLinkGitHub, useLinkGitHub } from '~/components/app/link-github';
+import { SignOutOthersDialog } from '~/components/app/sign-out-others-dialog';
 import { Button } from '~/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Icon } from '~/components/ui/icon';
@@ -16,13 +15,7 @@ export function AccountMenu(): ReactNode {
     const queryClient = useQueryClient();
     const member = useMember();
     const admin = member?.role === 'admin';
-    const canLink = useCanLinkGitHub();
-    const link = useLinkGitHub();
-    const [dialog, setDialog] = useState<'password' | 'sessions' | null>(null);
-    const dialogProps = (name: 'password' | 'sessions') => ({
-        open: dialog === name,
-        onOpenChange: (open: boolean) => setDialog(open ? name : null),
-    });
+    const [revoking, setRevoking] = useState(false);
 
     async function leave(): Promise<void> {
         await authenticated(authClient.signOut());
@@ -68,31 +61,7 @@ export function AccountMenu(): ReactNode {
                         </>
                     )}
                     <DropdownMenuSeparator />
-                    {canLink && (
-                        <>
-                            <DropdownMenuItem
-                                className="min-h-10 data-[disabled]:opacity-50"
-                                disabled={link.isPending}
-                                onSelect={(event) => {
-                                    event.preventDefault();
-                                    link.mutate();
-                                }}
-                            >
-                                Link your GitHub account
-                            </DropdownMenuItem>
-                            {link.error && (
-                                <p role="alert" className="text-destructive max-w-52 px-2 py-1.5 text-sm">
-                                    {link.error.message}
-                                </p>
-                            )}
-                        </>
-                    )}
-                    {member?.password && (
-                        <DropdownMenuItem className="min-h-10" onSelect={() => setDialog('password')}>
-                            Change password
-                        </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem className="min-h-10" onSelect={() => setDialog('sessions')}>
+                    <DropdownMenuItem className="min-h-10" onSelect={() => setRevoking(true)}>
                         Sign out other sessions
                     </DropdownMenuItem>
                     <DropdownMenuItem className="min-h-10" onSelect={() => void leave()}>
@@ -100,8 +69,7 @@ export function AccountMenu(): ReactNode {
                     </DropdownMenuItem>
                 </DropdownMenuContent>
             </DropdownMenu>
-            <ChangePasswordDialog {...dialogProps('password')} />
-            <SignOutOthersDialog {...dialogProps('sessions')} />
+            <SignOutOthersDialog open={revoking} onOpenChange={setRevoking} />
         </>
     );
 }

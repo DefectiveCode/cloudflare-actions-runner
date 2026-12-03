@@ -5,19 +5,7 @@ import { createHash } from 'node:crypto';
 import { releaseLimits } from '../app/lib/limits';
 import { onLiveMessage, runGraphKey } from '../app/lib/live-refresh';
 import { changedMessage, livePath, sessionCookie, sessionEnded, signedOutMessage } from '../app/lib/session';
-import {
-    auth,
-    buildApp,
-    call as invoke,
-    claim,
-    cookiesOf,
-    deploy,
-    signIn as passwordSignIn,
-    signUp,
-    startManifest,
-    stateIn,
-    visit as open,
-} from './app';
+import { auth, authorize, buildApp, call as invoke, claim, deploy, redeem, startManifest, stateIn, visit as open } from './app';
 import { fakeGitHub, replacementSecret, storedSecret } from './github-api';
 import { repository, webhookSecret, workflowJob } from './payloads';
 import { coordinator, deliver, storage } from './runtime';
@@ -26,7 +14,7 @@ let runtime: Miniflare;
 let origin: URL;
 let cookie: string;
 
-const signIn = async (base: URL) => cookiesOf(await passwordSignIn(base));
+const signIn = async (base: URL) => (await authorize(base, 'owner')).cookie!;
 
 const call = (name: string, method: 'GET' | 'POST', headers: Record<string, string>, data?: unknown, base = origin) =>
     invoke(base, name, method, headers, data);
@@ -39,19 +27,21 @@ beforeAll(async () => {
 }, 180_000);
 afterAll(() => runtime.dispose());
 
-test('claiming sets a host-only session cookie', async () => {
+test('claiming sets host-only claim and session cookies', async () => {
     const fresh = deploy();
     const base = await fresh.ready;
     const { code } = await (await coordinator(fresh)).issueSetupCode();
-    const response = await signUp(base, code!);
-    expect(response.status).toBe(200);
-    const session = response.headers.get('Set-Cookie')!;
-    expect(session).toStartWith(`${sessionCookie}=`);
-    for (const attribute of ['Max-Age=604800', 'Path=/', 'HttpOnly', 'Secure', 'SameSite=Lax']) expect(session).toContain(attribute);
-    expect(session).not.toMatch(/Domain=/i);
-    const dashboard = await fetch(new URL('/', base), { redirect: 'manual', headers: { Cookie: session.split(';')[0] } });
-    expect(dashboard.status).toBe(200);
+    const { response } = await redeem(base, code!);
+    const claimSet = response.headers.get('Set-Cookie')!;
+    expect(claimSet).toStartWith('__Host-runner_claim=');
+    for (const attribute of ['Expires=', 'Path=/', 'HttpOnly', 'Secure', 'SameSite=Lax']) expect(claimSet).toContain(attribute);
     await fresh.dispose();
+
+    const second = deploy();
+    const { cookie: session, base: origin } = await claim(second);
+    expect(session).toStartWith(`${sessionCookie}=`);
+    expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: session } })).status).toBe(200);
+    await second.dispose();
 });
 
 test('a requested setup code is logged and leaves earlier codes usable', async () => {
@@ -67,7 +57,7 @@ test('a requested setup code is logged and leaves earlier codes usable', async (
     const { code: earlier } = await owner.issueSetupCode();
     expect((await call('requestSetupCode', 'POST', {}, undefined, base)).status).toBe(200);
     expect(await logged.promise).not.toBe(earlier);
-    expect((await signUp(base, earlier!)).status).toBe(200);
+    expect((await redeem(base, earlier!)).response.status).toBe(200);
     await fresh.dispose();
 });
 
@@ -307,6 +297,8 @@ async function githubSetup() {
     const { cookie: token } = await claim(fresh);
     const owner = await coordinator(fresh);
     const sql = await storage(fresh);
+    await sql.exec('DELETE FROM app');
+    github.calls.length = 0;
     const signedIn = { Cookie: token };
     const app = { organization: 'DefectiveCode', name: 'runner-defectivecode' };
     const server = async (name: string, method: 'GET' | 'POST' = 'POST', data?: unknown) => (await call(name, method, signedIn, data, base)).text();
@@ -363,10 +355,12 @@ test('the app is registered once with a single-use state, and only its stored se
     expect(await (await call('startManifest', 'POST', {}, app, base)).text()).toContain('/sign-in');
     expect(await (await call('startManifest', 'POST', signedIn, { ...app, organization: 'a/../b' }, base)).text()).toContain('invalid_format');
 
+    const other = await signIn(base);
+    github.calls.length = 0;
     const state = await registerState();
     const second = await registerState();
     expect((await visit(created(state), '')).slice(0, 2)).toEqual([303, '/sign-in']);
-    expect((await visit(created(state), await signIn(base)))[0]).toBe(403);
+    expect((await visit(created(state), other))[0]).toBe(403);
     expect((await visit(created('forged')))[0]).toBe(403);
     const expired = await registerState();
     await sql.exec('UPDATE github_states SET expires_at = 1 WHERE hash = ?', createHash('sha256').update(expired).digest());

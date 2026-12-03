@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "21871d1e-1eb0-40f3-ae6d-9c011c66b23d",
+  "id": "9c1907e9-7f52-4545-80bd-719ee2cb5ca1",
   "prevIds": [
     "00000000-0000-0000-0000-000000000000"
   ],
@@ -12,6 +12,10 @@
     },
     {
       "name": "attempts",
+      "entityType": "tables"
+    },
+    {
+      "name": "claim",
       "entityType": "tables"
     },
     {
@@ -177,6 +181,26 @@
     {
       "table": "attempts",
       "name": "at",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "claim",
+      "name": "hash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "claim",
+      "name": "expires_at",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -1409,6 +1433,15 @@
       "onDelete": "CASCADE",
       "nameExplicit": false,
       "entityType": "fks"
+    },
+    {
+      "table": "claim",
+      "name": "claim_pk",
+      "columns": [
+        "hash"
+      ],
+      "nameExplicit": true,
+      "entityType": "pks"
     },
     {
       "table": "deliveries",
