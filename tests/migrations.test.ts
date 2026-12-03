@@ -36,8 +36,13 @@ type Entity = {
     type?: string;
     notNull?: boolean;
     default?: string | null;
-    columns?: string[];
+    columns?: (string | { value: string })[];
     value?: string;
+    isUnique?: boolean;
+    tableTo?: string;
+    columnsTo?: string[];
+    onDelete?: string;
+    onUpdate?: string;
 };
 
 async function committedDdl() {
@@ -86,7 +91,7 @@ test('a migrated database has the columns, keys and checks of the committed snap
         key:
             (of('pks')
                 .find((key) => key.table === table)
-                ?.columns!.indexOf(name) ?? -1) + 1,
+                ?.columns!.indexOf(name!) ?? -1) + 1,
     }));
     const byColumn = (a: { column: string }, b: { column: string }) => a.column.localeCompare(b.column);
 
@@ -95,6 +100,71 @@ test('a migrated database has the columns, keys and checks of the committed snap
         of('checks')
             .map(({ table, value }) => `${table}:CHECK(${value!.replace(/\s/g, '')})`)
             .sort()
+    );
+});
+
+const sorted = (rows: object[]) => rows.map((row) => JSON.stringify(row)).sort();
+
+test('a migrated database has the indexes, unique constraints and foreign keys of the committed snapshot', async () => {
+    const { sql } = await migrated('constraints');
+    const tables = (await definitions(sql)).filter(({ type }) => type === 'table').map(({ name }) => name);
+    const indexed = await Promise.all(
+        tables.map(async (table) => {
+            const indexes = await sql.exec<{ name: string; unique: number; origin: string }>(
+                `SELECT name, "unique", origin FROM pragma_index_list('${table}') WHERE origin <> 'pk'`
+            );
+            return Promise.all(
+                indexes.map(async ({ name, unique, origin }) => {
+                    const columns = await sql.exec<{ name: string }>(`SELECT name FROM pragma_index_info('${name}') ORDER BY seqno`);
+                    return { table, name, unique: unique === 1, origin, columns: columns.map((column) => column.name) };
+                })
+            );
+        })
+    );
+    const foreign = await Promise.all(
+        tables.map(async (table) => {
+            const rows = await sql.exec<{ id: number; table: string; from: string; to: string; on_update: string; on_delete: string }>(
+                `SELECT id, "table", "from", "to", on_update, on_delete FROM pragma_foreign_key_list('${table}') ORDER BY id, seq`
+            );
+            return Object.values(Object.groupBy(rows, ({ id }) => id)).map((key) => ({
+                table,
+                columns: key!.map(({ from }) => from),
+                tableTo: key![0].table,
+                columnsTo: key!.map(({ to }) => to),
+                onUpdate: key![0].on_update,
+                onDelete: key![0].on_delete,
+            }));
+        })
+    );
+    const committed = await committedDdl();
+    const of = (entityType: string) => committed.filter((entity) => entity.entityType === entityType);
+
+    expect(
+        sorted(indexed.flat().flatMap(({ table, name, unique, origin, columns }) => (origin === 'c' ? [{ table, name, unique, columns }] : [])))
+    ).toEqual(
+        sorted(
+            of('indexes').map(({ table, name, isUnique, columns }) => ({
+                table,
+                name,
+                unique: isUnique,
+                columns: columns!.map((column) => (column as { value: string }).value),
+            }))
+        )
+    );
+    expect(sorted(indexed.flat().flatMap(({ table, origin, columns }) => (origin === 'u' ? [{ table, columns }] : [])))).toEqual(
+        sorted(of('uniques').map(({ table, columns }) => ({ table, columns })))
+    );
+    expect(sorted(foreign.flat())).toEqual(
+        sorted(
+            of('fks').map(({ table, columns, tableTo, columnsTo, onUpdate, onDelete }) => ({
+                table,
+                columns,
+                tableTo,
+                columnsTo,
+                onUpdate,
+                onDelete,
+            }))
+        )
     );
 });
 
@@ -115,11 +185,14 @@ test('uninstall deletes the data and migrates again', async () => {
     expect(await sql.exec('SELECT version FROM reset_versions')).toEqual([{ version: 'reset' }]);
     await sql.exec("INSERT INTO repositories (repo_id, full_name) VALUES (7, 'acme/widgets')");
     const before = await definitions(sql);
+    const history = () => sql.exec('SELECT name, hash FROM __drizzle_migrations ORDER BY id');
+    const applied = await history();
+    expect(applied.length).toBeGreaterThan(0);
 
     await owner.uninstall();
 
     expect(await definitions(sql)).toEqual(before);
-    expect(await sql.exec('SELECT name FROM __drizzle_migrations')).toHaveLength(1);
+    expect(await history()).toEqual(applied);
     expect(await sql.exec('SELECT 1 FROM repositories')).toEqual([]);
     expect((await owner.issueSetupCode()).code).not.toBeNull();
 });
