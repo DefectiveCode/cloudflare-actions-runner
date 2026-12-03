@@ -285,3 +285,35 @@ test('RESET_OWNER removes every account and invite once per deployed version and
     expect(await restarted.member(replacement)).not.toBeNull();
     expect(await restarted.owner.issueSetupCode()).toEqual({ claimed: true, code: null });
 }, 90_000);
+
+test('wrong setup codes are limited per client address', async () => {
+    const { code, post } = await installation();
+    const issued = await code();
+    const attempt = (setupCode: string, address: string) =>
+        post('sign-up/email', {
+            body: { name: 'owner', email, password, setupCode },
+            headers: { 'cf-connecting-ip': address },
+        });
+    for (let guess = 0; guess < 5; guess++) expect((await attempt('AAAA-AAAA-AAAA', '198.51.100.9')).status).toBe(403);
+    expect((await attempt(issued, '198.51.100.9')).status).toBe(429);
+    expect((await attempt(issued, '198.51.100.10')).status).toBe(200);
+}, 60_000);
+
+test('rolling back to an already reset version keeps the current accounts', async () => {
+    const directory = await mkdtemp(`${tmpdir()}/auth-`);
+    directories.push(directory);
+    const version = async (id: string) => {
+        const running = await installation({
+            resourcePersistencePath: directory,
+            bindings: { RESET_OWNER: 'true', CF_VERSION_METADATA: { id } },
+        });
+        await running.owner.signInOptions();
+        return running;
+    };
+    await (await version('a')).runtime.dispose();
+    const later = await version('b');
+    const admin = await later.claim();
+    await later.runtime.dispose();
+
+    expect(await (await version('a')).member(admin)).toMatchObject({ role: 'admin' });
+}, 90_000);
