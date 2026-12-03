@@ -10,7 +10,7 @@ let runtime: Miniflare;
 beforeAll(async () => {
     runtime = start(await bundle('tests/fixture.ts'), {
         bindings: { CF_VERSION_METADATA: { id: 'reset' }, RESET_OWNER: 'true' },
-        durableObjects: { COORDINATOR: { className: 'Coordinator', useSQLite: true } },
+        durableObjects: { COORDINATOR: { className: 'Controller', useSQLite: true } },
     });
 });
 
@@ -19,7 +19,7 @@ afterAll(() => runtime.dispose());
 async function migrated(name: string) {
     const owner = await coordinator(runtime, name);
     await owner.issueSetupCode();
-    return { owner, sql: await storage(runtime, 'Coordinator', name) };
+    return { owner, sql: await storage(runtime, 'Controller', name) };
 }
 
 const userTables = "name NOT GLOB '_cf*' AND name NOT GLOB 'sqlite*' AND name NOT GLOB '__*'";

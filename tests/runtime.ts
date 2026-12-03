@@ -30,7 +30,7 @@ export async function coordinator(runtime: Miniflare, name = 'installation') {
     return (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName(name) as unknown as Coordinator;
 }
 
-export function storage(runtime: Miniflare, className = 'Coordinator', name = 'installation') {
+export function storage(runtime: Miniflare, className = 'Controller', name = 'installation') {
     return runtime.unsafeGetDurableObjectStorage('', className, { name });
 }
 

@@ -19,13 +19,14 @@
     ],
     "durable_objects": {
         "bindings": [
-            { "name": "COORDINATOR", "class_name": "Coordinator" },
+            { "name": "COORDINATOR", "class_name": "Controller" },
             { "name": "RUNNERS", "class_name": "Runner" },
         ],
     },
     "exports": {
         "RunnerProof": { "type": "durable-object", "state": "deleted" },
-        "Coordinator": { "type": "durable-object", "storage": "sqlite" },
+        "Coordinator": { "type": "durable-object", "state": "deleted" },
+        "Controller": { "type": "durable-object", "storage": "sqlite" },
         "RunnerContainer": { "type": "durable-object", "state": "deleted" },
         "Runner": { "type": "durable-object", "storage": "sqlite" },
     },

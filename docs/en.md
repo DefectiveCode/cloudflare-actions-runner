@@ -27,7 +27,7 @@ bun run deploy
 
 ## Pre-release installations
 
-An installation made from a pre-release build cannot be upgraded. Reset it first: [uninstall](#uninstalling) it or delete the Worker, then deploy again.
+An installation made from a pre-release build cannot be upgraded. Deploying this version over it permanently deletes its stored data, including run history and the GitHub App’s credentials. Claim it again, create a new GitHub App, and delete the old one on GitHub.
 
 ## Claim the installation
 

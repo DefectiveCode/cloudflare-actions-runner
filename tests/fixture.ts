@@ -5,7 +5,7 @@ import { route } from '../app/server/route';
 import type { Env } from '../app/server/env';
 import { installationId, repository, webhookSecret } from './payloads';
 
-export { Coordinator };
+export { Coordinator as Controller };
 
 export class TestCoordinator extends Coordinator {
     protected passes = 0;
