@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import type { Miniflare } from 'miniflare';
+import { appManifest, compareAccess } from '../app/lib/github-app';
 import { releaseLimits } from '../app/lib/limits';
 import { claimCookie, livePath, sessionEnded, signedOutMessage } from '../app/lib/session';
 import type { Role } from '../app/lib/team';
@@ -407,3 +408,44 @@ test('rolling back to an already reset version keeps the current accounts', asyn
 
     expect(await (await version('a')).member(admin)).toMatchObject({ role: 'admin' });
 }, 90_000);
+
+test('each sign-in stores the verified primary email without touching identity or role', async () => {
+    const { claim, invite, signIn, sql, github, member, count } = await installation();
+    const admin = await claim();
+    await invite(admin, 'octocat', 'viewer');
+    const stored = async () =>
+        (await sql.exec('SELECT email, contact_email, role FROM user WHERE name = ?', 'octocat'))[0] as Record<string, string | null>;
+    const identity = { email: `${githubUsers.octocat.id}@github.invalid`, role: 'viewer' };
+    const addresses = (primary: string, verified = true) => [
+        { email: 'secondary@example.com', primary: false, verified: true },
+        { email: primary, primary: true, verified },
+    ];
+    const signInWith = async (emails: object[], emailStatus?: number) => {
+        Object.assign(github.state, { emails, emailStatus });
+        const { cookie } = await signIn('octocat');
+        expect(await member(cookie!)).toMatchObject({ role: 'viewer' });
+        return stored();
+    };
+
+    expect(await signInWith(addresses('first@example.com'))).toEqual({ ...identity, contact_email: 'first@example.com' });
+    expect(await signInWith(addresses('second@example.com'))).toEqual({ ...identity, contact_email: 'second@example.com' });
+    expect(await signInWith([], 403)).toEqual({ ...identity, contact_email: 'second@example.com' });
+    expect(await signInWith(addresses('unverified@example.com', false))).toEqual({ ...identity, contact_email: null });
+    expect(await count('user')).toBe(2);
+}, 60_000);
+
+test('a first sign-in works on an app that cannot read email addresses', async () => {
+    const { claim, sql, github } = await installation();
+    github.state.emailStatus = 403;
+    await claim();
+    expect(await sql.exec('SELECT contact_email FROM user')).toEqual([{ contact_email: null }]);
+}, 60_000);
+
+test('the app asks to read email addresses, and health judges that account permission by the app alone', () => {
+    expect(appManifest('https://runners.example', 'runner').default_permissions.email_addresses).toBe('read');
+    const email = (app: Record<string, string>, installed: Record<string, string>) =>
+        compareAccess({ permissions: app }, { permissions: installed }).find(({ name }) => name === 'Email addresses')!.state;
+
+    expect(email({ email_addresses: 'read' }, {})).toBe('ok');
+    expect(email({}, {})).toBe('missing');
+});

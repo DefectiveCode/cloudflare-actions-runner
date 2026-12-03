@@ -52,6 +52,7 @@ The app asks for:
 - **Contents** (read), to read the workflow file and draw how a run’s jobs connect. An app created before this permission was added needs it granted in the app’s settings on GitHub, then accepted for the installation.
 - **Checks** (write), to post one “Defective Runners / <workflow>” check on the commit of each workflow run that used your runners, linking to its page here. It succeeds when the runners did their part and fails only for a runner problem. An app created before this permission was added needs it granted in the app’s settings on GitHub, then accepted for the installation; until then no check is posted.
 - **Metadata** (read), to list the repositories the app is installed on.
+- **Email addresses** (read, an account permission), to store the verified primary email of each member who signs in. Nothing sends email. An app created before this permission was added needs it granted in the app’s settings on GitHub; each member then approves it. Until then sign-in works and no email is stored.
 - **Workflow job** and **workflow run** events, to start runners and link jobs to their branch, commit and pull request.
 
 ## Choose repositories

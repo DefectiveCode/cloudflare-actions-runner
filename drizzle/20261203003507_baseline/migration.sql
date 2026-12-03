@@ -172,6 +172,7 @@ CREATE TABLE `user` (
 	`email` text NOT NULL UNIQUE,
 	`email_verified` integer DEFAULT false NOT NULL,
 	`image` text,
+	`contact_email` text,
 	`role` text DEFAULT 'viewer' NOT NULL,
 	`last_seen_at` integer,
 	`created_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,

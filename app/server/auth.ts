@@ -1,11 +1,13 @@
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { betterAuth } from 'better-auth';
 import { APIError } from 'better-auth/api';
+import type { GithubProfile } from 'better-auth/social-providers';
 import { eq } from 'drizzle-orm';
 import type { drizzle } from 'drizzle-orm/durable-sqlite';
 import { authPath, claimCookie, sessionCookie, signInPath } from '../lib/session';
 import * as schema from './auth-schema';
 import { takeClaim } from './claim';
+import { readSignedInUser } from './github';
 import { isClaimed } from './team';
 
 const sessionSeconds = 7 * 24 * 60 * 60;
@@ -21,11 +23,18 @@ const withoutTokens = { accessToken: null, refreshToken: null, idToken: null };
 
 const githubProvider = (credentials: GitHubCredentials) => ({
     ...credentials,
-    mapProfileToUser: ({ id, login }: { id: string | number; login: string }) => ({
-        name: login,
-        email: `${id}${placeholderDomain}`,
-        emailVerified: false,
-    }),
+    overrideUserInfoOnSignIn: true,
+    getUserInfo: async ({ accessToken }: { accessToken?: string }) => {
+        const { profile, contactEmail } = await readSignedInUser(accessToken!);
+        const user = {
+            name: profile.login,
+            email: `${profile.id}${placeholderDomain}`,
+            image: profile.avatar_url,
+            emailVerified: false,
+            ...(contactEmail === undefined ? {} : { contactEmail }),
+        };
+        return { user, data: profile as unknown as GithubProfile };
+    },
 });
 
 function admittedRole(db: Database, email: string, claimToken: string) {
@@ -43,7 +52,12 @@ export function createAuth({ db, baseURL, secret, github }: Options) {
         database: drizzleAdapter(db, { provider: 'sqlite', schema, transaction: false }),
         socialProviders: github ? { github: githubProvider(github) } : {},
         account: { updateAccountOnSignIn: false, accountLinking: { enabled: false } },
-        user: { additionalFields: { role: { type: 'string', input: false, defaultValue: 'viewer' } } },
+        user: {
+            additionalFields: {
+                role: { type: 'string', input: false, defaultValue: 'viewer' },
+                contactEmail: { type: 'string', required: false, returned: false },
+            },
+        },
         databaseHooks: {
             user: {
                 create: {

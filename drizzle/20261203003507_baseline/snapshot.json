@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "9c1907e9-7f52-4545-80bd-719ee2cb5ca1",
+  "id": "33168561-0a87-44c0-8b33-1b0ee7f27148",
   "prevIds": [
     "00000000-0000-0000-0000-000000000000"
   ],
@@ -1151,6 +1151,16 @@
     {
       "table": "user",
       "name": "image",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "user",
+      "name": "contact_email",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
