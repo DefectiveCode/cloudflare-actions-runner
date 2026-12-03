@@ -35,13 +35,6 @@ export const appPermissions = [
     { permission: 'actions', access: 'read', name: 'Actions', reason: 'Sees whether each job is queued, running or finished.' },
     { permission: 'contents', access: 'read', name: 'Contents', reason: 'Reads the workflow file to draw how a run\u2019s jobs connect.' },
     { permission: 'metadata', access: 'read', name: 'Metadata', reason: 'Lists the repositories the app is installed on. GitHub requires it.' },
-    {
-        permission: 'email_addresses',
-        access: 'read',
-        name: 'Email addresses',
-        reason: 'Stores the verified primary email of each member who signs in.',
-        account: true,
-    },
 ] as const;
 
 export const appEvents = [
@@ -82,12 +75,11 @@ export type AppAccess = InstalledAccess & { permissionsUrl: string };
 export function compareAccess(app: AppGrants, installation: AppGrants): AccessCheck[] {
     const state = (has: (grants: AppGrants) => boolean): AccessState => (has(installation) ? 'ok' : has(app) ? 'pending' : 'missing');
     return [
-        ...appPermissions.map((required) => {
-            const { permission, access, name } = required;
-            const granted = ({ permissions }: AppGrants) => accessLevels.indexOf(permissions?.[permission] ?? '') >= accessLevels.indexOf(access);
-            if (!('account' in required)) return { name, needs: access, state: state(granted) };
-            return { name, needs: access, state: granted(app) ? ('ok' as const) : ('missing' as const) };
-        }),
+        ...appPermissions.map(({ permission, access, name }) => ({
+            name,
+            needs: access,
+            state: state(({ permissions }) => accessLevels.indexOf(permissions?.[permission] ?? '') >= accessLevels.indexOf(access)),
+        })),
         ...appEvents.map(({ event, name }) => ({ name, needs: 'subscribed', state: state(({ events }) => !!events?.includes(event)) })),
     ];
 }

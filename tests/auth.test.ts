@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import type { Miniflare } from 'miniflare';
-import { appManifest, compareAccess } from '../app/lib/github-app';
+import { appManifest } from '../app/lib/github-app';
 import { releaseLimits } from '../app/lib/limits';
 import { claimCookie, livePath, sessionEnded, signedOutMessage } from '../app/lib/session';
 import type { Role } from '../app/lib/team';
@@ -462,13 +462,14 @@ test('a first sign-in works on an app that cannot read email addresses', async (
     expect(await sql.exec('SELECT contact_email FROM user')).toEqual([{ contact_email: null }]);
 }, 60_000);
 
-test('the app asks to read email addresses, and health judges that account permission by the app alone', () => {
-    expect(appManifest('https://runners.example', 'runner').default_permissions.email_addresses).toBe('read');
-    const email = (app: Record<string, string>, installed: Record<string, string>) =>
-        compareAccess({ permissions: app }, { permissions: installed }).find(({ name }) => name === 'Email addresses')!.state;
-
-    expect(email({ email_addresses: 'read' }, {})).toBe('ok');
-    expect(email({}, {})).toBe('missing');
+test('the manifest asks only for permissions GitHub accepts in a manifest', () => {
+    expect(Object.keys(appManifest('https://runners.example', 'runner').default_permissions)).toEqual([
+        'administration',
+        'checks',
+        'actions',
+        'contents',
+        'metadata',
+    ]);
 });
 
 test('an app still converting on GitHub is dropped when its admin loses the right to create it', async () => {

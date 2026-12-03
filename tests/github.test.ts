@@ -97,7 +97,6 @@ test('app access separates granted, awaiting acceptance and never requested', as
         ['Actions', 'ok'],
         ['Contents', 'pending'],
         ['Metadata', 'ok'],
-        ['Email addresses', 'missing'],
         ['Workflow job events', 'ok'],
         ['Workflow run events', 'missing'],
     ]);
