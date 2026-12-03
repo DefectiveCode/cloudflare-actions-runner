@@ -25,6 +25,10 @@ bun install --frozen-lockfile
 bun run deploy
 ```
 
+## Pre-release installations
+
+An installation made from a pre-release build cannot be upgraded. Reset it first: [uninstall](#uninstalling) it or delete the Worker, then deploy again.
+
 ## Claim the installation
 
 You sign in with GitHub. A new installation has no accounts.
@@ -34,7 +38,7 @@ You sign in with GitHub. A new installation has no accounts.
 3. Paste the code.
 4. Create the GitHub App, then **Sign in with GitHub**. The first account to sign in from this browser is the first admin.
 
-Only people who can read your Worker’s logs can claim it. **Write a new code to the logs** logs another code without cancelling earlier ones. A code expires after 24 hours, and claiming invalidates every code. Claim right after you deploy.
+Only people who can read your Worker’s logs can claim it. **Write a new code to the logs** logs another code without cancelling earlier ones. A code expires after 24 hours. Once you enter it you have 30 minutes, or what is left of the code’s 24 hours, to finish claiming. Claiming invalidates every code. Claim right after you deploy.
 
 If every admin is locked out, set the Worker variable `RESET_OWNER` to `true` and redeploy. Every account, session and invite is removed once per deployed version and a new setup code is logged. The GitHub App and run history stay, so the claim goes straight to **Sign in with GitHub**. If the app was deleted on GitHub, you create it again first. Remove the variable after claiming, or the next deploy resets again.
 
