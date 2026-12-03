@@ -18,7 +18,7 @@ import { finishCheck, pruneChecks, publishChecks } from './checks';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
 import { readEstimates, readSnapshot, readWorkflows, searchRecords } from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
-import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite, touchMember } from './team';
+import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
 import type { Env } from './env';
 
 const codeAlphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -190,8 +190,7 @@ export class Coordinator extends DurableObject<Env> {
     async member(cookie: string, origin: string): Promise<Member | null> {
         const found = await this.authFor(origin).api.getSession({ headers: new Headers({ cookie }) });
         if (!found) return null;
-        const [{ id, name, image, role, lastSeenAt }] = this.db.select().from(user).where(eq(user.id, found.user.id)).all();
-        touchMember(this.db, id, lastSeenAt);
+        const [{ id, name, image, role }] = this.db.select().from(user).where(eq(user.id, found.user.id)).all();
         return { id, name, image, role, sessionId: found.session.id };
     }
 

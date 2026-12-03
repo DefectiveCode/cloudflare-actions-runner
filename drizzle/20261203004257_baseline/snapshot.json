@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "33168561-0a87-44c0-8b33-1b0ee7f27148",
+  "id": "f0cc6fd6-56c6-40cd-99cd-465a2923d423",
   "prevIds": [
     "00000000-0000-0000-0000-000000000000"
   ],
@@ -1175,16 +1175,6 @@
       "notNull": true,
       "autoincrement": false,
       "default": "'viewer'",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "user",
-      "name": "last_seen_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
       "generated": null,
       "entityType": "columns"
     },

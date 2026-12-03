@@ -3,31 +3,16 @@ import type { Invite, Role, Team, TeamRefusal } from '../lib/team';
 import type { Database } from './auth';
 import { account, invite, session, user } from './auth-schema';
 
-const seenIntervalMs = 60 * 1000;
-
 export const isClaimed = (db: Database) => db.select({ id: user.id }).from(user).limit(1).all().length > 0;
 
-export function touchMember(db: Database, userId: string, lastSeenAt: Date | null | undefined) {
-    if (!lastSeenAt || lastSeenAt.getTime() < Date.now() - seenIntervalMs) {
-        db.update(user).set({ lastSeenAt: new Date() }).where(eq(user.id, userId)).run();
-    }
-}
-
 export function readTeam(db: Database): Team {
-    const members = db
-        .select({ id: user.id, name: user.name, image: user.image, role: user.role, lastSeenAt: user.lastSeenAt })
-        .from(user)
-        .orderBy(user.createdAt)
-        .all();
+    const members = db.select({ id: user.id, name: user.name, image: user.image, role: user.role }).from(user).orderBy(user.createdAt).all();
     const invites = db
         .select({ githubId: invite.githubId, login: invite.login, image: invite.image, role: invite.role })
         .from(invite)
         .orderBy(sql`lower(${invite.login})`)
         .all();
-    return {
-        members: members.map(({ lastSeenAt, ...member }) => ({ ...member, lastSeenAt: lastSeenAt?.toISOString() ?? null })),
-        invites,
-    };
+    return { members, invites };
 }
 
 export const isAdminSession = (db: Database, sessionId: string) =>

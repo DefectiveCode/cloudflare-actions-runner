@@ -174,7 +174,6 @@ CREATE TABLE `user` (
 	`image` text,
 	`contact_email` text,
 	`role` text DEFAULT 'viewer' NOT NULL,
-	`last_seen_at` integer,
 	`created_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
 	`updated_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
 	CONSTRAINT `user_pk` PRIMARY KEY(`id`)

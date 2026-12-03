@@ -21,7 +21,6 @@ export type TeamMember = Readonly<{
     name: string;
     image: string | null;
     role: Role;
-    lastSeenAt: string | null;
 }>;
 
 export type Invite = Readonly<{ githubId: string; login: string; image: string | null; role: Role }>;

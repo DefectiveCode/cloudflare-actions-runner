@@ -24,7 +24,6 @@ export const user = sqliteTable(
         image: text(),
         contactEmail: text('contact_email'),
         role: text({ enum: roles }).default('viewer').notNull(),
-        lastSeenAt: time('last_seen_at'),
         createdAt: createdAt(),
         updatedAt: updatedAt(),
     },

@@ -16,7 +16,6 @@ import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { utc } from '~/lib/jobs';
 import { inviteSchema, roleNames, roleOptions, roles, type Invite, type Role, type TeamMember } from '~/lib/team';
 import { cancelInvite, changeMemberRole, inviteMember, removeTeamMember, teamQuery } from '~/lib/team-actions';
 
@@ -131,7 +130,6 @@ function MemberRow({ member }: { member: TeamMember }): ReactNode {
                 </Select>
                 <Failure error={change.error} />
             </TableCell>
-            <TableCell>{member.lastSeenAt ? utc(member.lastSeenAt) : 'Never'}</TableCell>
             <TableCell className="text-right">
                 <RemoveMember member={member} />
             </TableCell>
@@ -146,7 +144,6 @@ export function Members({ members }: { members: readonly TeamMember[] }): ReactN
                 <TableRow>
                     <TableHead>Member</TableHead>
                     <TableHead>Role</TableHead>
-                    <TableHead>Last seen</TableHead>
                     <TableHead>
                         <span className="sr-only">Actions</span>
                     </TableHead>
