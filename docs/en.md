@@ -27,19 +27,20 @@ bun run deploy
 
 ## Claim the installation
 
-A new installation has no password.
+You sign in with GitHub. A new installation has no accounts.
 
 1. Open your Worker’s URL. The Worker writes a setup code to its logs.
 2. In the Cloudflare dashboard, open your Worker’s logs and copy the newest line starting with `Setup code:`.
-3. Paste the code, enter your email address and choose a password of at least 12 characters. This account is the first admin.
+3. Paste the code.
+4. Create the GitHub App, then **Sign in with GitHub**. The first account to sign in from this browser is the first admin.
 
 Only people who can read your Worker’s logs can claim it. **Write a new code to the logs** logs another code without cancelling earlier ones. A code expires after 24 hours, and claiming invalidates every code. Claim right after you deploy.
 
-If every admin is locked out, set the Worker variable `RESET_OWNER` to `true` and redeploy. Every account, session and invite is removed once per deployed version and a new setup code is logged. Remove the variable after claiming, or the next deploy resets again.
+If every admin is locked out, set the Worker variable `RESET_OWNER` to `true` and redeploy. Every account, session and invite is removed once per deployed version and a new setup code is logged. The GitHub App and run history stay, so the claim goes straight to **Sign in with GitHub**. If the app was deleted on GitHub, you create it again first. Remove the variable after claiming, or the next deploy resets again.
 
 ## Connect GitHub
 
-After claiming, the setup guide at `/setup` walks through the next steps.
+Creating the app is part of claiming. Afterwards the setup guide at `/setup` walks through the next steps.
 
 1. Enter the login of the organization that will own the app, and an app name that is unused on GitHub.
 2. GitHub creates a private app from a [manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest). Its private key and webhook secret are stored in your Worker’s Durable Object. You need no personal access token and no repository webhook.
@@ -135,7 +136,7 @@ They count from container launch to stop and assume full CPU. They leave out you
 
 ## Team
 
-Once the GitHub App exists, people can sign in with GitHub. Link your own GitHub account from the setup guide or the account menu, then invite others by GitHub username on the **Team** page.
+Everyone signs in with GitHub. Invite others by GitHub username on the **Team** page.
 
 | Role   | Can                                                                       |
 | ------ | ------------------------------------------------------------------------- |
