@@ -5,28 +5,28 @@ import { createHash } from 'node:crypto';
 import { releaseLimits } from '../app/lib/limits';
 import { onLiveMessage, runGraphKey } from '../app/lib/live-refresh';
 import { changedMessage, livePath, sessionCookie, sessionEnded, signedOutMessage } from '../app/lib/session';
-import { buildApp, call as invoke, deploy } from './app';
+import {
+    auth,
+    buildApp,
+    call as invoke,
+    claim,
+    cookiesOf,
+    deploy,
+    signIn as passwordSignIn,
+    signUp,
+    startManifest,
+    stateIn,
+    visit as open,
+} from './app';
 import { fakeGitHub, replacementSecret, storedSecret } from './github-api';
 import { repository, webhookSecret, workflowJob } from './payloads';
-import { authRequest, cookiesOf, coordinator, deliver, email, password, storage } from './runtime';
+import { coordinator, deliver, storage } from './runtime';
 
 let runtime: Miniflare;
 let origin: URL;
 let cookie: string;
 
-const auth = (base: URL, path: string, options?: Parameters<typeof authRequest>[2]) => fetch(...authRequest(base.origin, path, options));
-
-const signUp = (base: URL, setupCode: string) => auth(base, 'sign-up/email', { body: { name: 'owner', email, password, setupCode } });
-
-async function claim(runtime: Miniflare) {
-    const owner = await coordinator(runtime);
-    const base = await runtime.ready;
-    const response = await signUp(base, (await owner.issueSetupCode()).code!);
-    expect(response.status).toBe(200);
-    return { owner, cookie: cookiesOf(response) };
-}
-
-const signIn = async (base: URL) => cookiesOf(await auth(base, 'sign-in/email', { body: { email, password } }));
+const signIn = async (base: URL) => cookiesOf(await passwordSignIn(base));
 
 const call = (name: string, method: 'GET' | 'POST', headers: Record<string, string>, data?: unknown, base = origin) =>
     invoke(base, name, method, headers, data);
@@ -310,9 +310,8 @@ async function githubSetup() {
     const signedIn = { Cookie: token };
     const app = { organization: 'DefectiveCode', name: 'runner-defectivecode' };
     const server = async (name: string, method: 'GET' | 'POST' = 'POST', data?: unknown) => (await call(name, method, signedIn, data, base)).text();
-    const stateIn = (text: string) => text.match(/state=([0-9a-f]{64})/)![1];
     const registerState = async () => {
-        const text = await server('startManifest', 'POST', app);
+        const text = await startManifest(base, token);
         expect(text).toContain('https://github.com/organizations/DefectiveCode/settings/apps/new?state=');
         expect(text).toContain(`${base.origin}/github/created`);
         expect(text).toContain(`${base.origin}/api/auth/callback/github`);
@@ -323,10 +322,7 @@ async function githubSetup() {
         expect(text).toContain('/installations/new?state=');
         return stateIn(text);
     };
-    const visit = async (path: string, headers: Record<string, string> = signedIn) => {
-        const response = await fetch(new URL(path, base), { redirect: 'manual', headers });
-        return [response.status, response.headers.get('Location'), await response.text()] as const;
-    };
+    const visit = (path: string, cookie: string | undefined = token) => open(base, path, cookie);
     const created = (state: string, code = 'good-code') => `/github/created?code=${code}&state=${state}`;
     const installed = (state: string, id = 99) => `/github/installed?installation_id=${id}&setup_action=install&state=${state}`;
     const snapshot = () => server('getSnapshot', 'GET', { days: 7 });
@@ -369,8 +365,8 @@ test('the app is registered once with a single-use state, and only its stored se
 
     const state = await registerState();
     const second = await registerState();
-    expect((await visit(created(state), {})).slice(0, 2)).toEqual([303, '/sign-in']);
-    expect((await visit(created(state), { Cookie: await signIn(base) }))[0]).toBe(403);
+    expect((await visit(created(state), '')).slice(0, 2)).toEqual([303, '/sign-in']);
+    expect((await visit(created(state), await signIn(base)))[0]).toBe(403);
     expect((await visit(created('forged')))[0]).toBe(403);
     const expired = await registerState();
     await sql.exec('UPDATE github_states SET expires_at = 1 WHERE hash = ?', createHash('sha256').update(expired).digest());
@@ -473,8 +469,8 @@ test('health checks the installed app against GitHub and links to where it is fi
 
 test('artifacts and job logs are only reached through repositories in our own records', async () => {
     const { fresh, base, register, visit, installed, send, server } = await githubSetup();
-    const download = (repo: number, artifact: number, headers?: Record<string, string>) => visit(`/artifacts/${repo}/${artifact}`, headers);
-    expect((await download(repository.id, 11, {})).slice(0, 2)).toEqual([303, '/sign-in']);
+    const download = (repo: number, artifact: number, cookie?: string) => visit(`/artifacts/${repo}/${artifact}`, cookie);
+    expect((await download(repository.id, 11, '')).slice(0, 2)).toEqual([303, '/sign-in']);
     expect((await download(repository.id, 11))[0]).toBe(404);
 
     expect((await visit(installed(await register())))[0]).toBe(303);

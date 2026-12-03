@@ -12,8 +12,10 @@ export function useCanLinkGitHub(): boolean {
     return Boolean(available && member && !member.github);
 }
 
+export const useLinkGitHub = () => useMutation({ mutationFn: linkGitHub });
+
 export function LinkGitHub(): ReactNode {
-    const link = useMutation({ mutationFn: linkGitHub });
+    const link = useLinkGitHub();
     if (!useCanLinkGitHub()) return null;
     return (
         <div className="space-y-2">

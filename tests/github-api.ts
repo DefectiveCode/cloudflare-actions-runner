@@ -40,6 +40,8 @@ export function fakeGitHub() {
         uninstalled?: boolean;
         failing?: string;
         beforeRepositories?: () => Promise<unknown>;
+        beforeUser?: () => Promise<unknown>;
+        userAuthorization?: string | null;
     } = { deleted: false };
 
     async function handle(request: Request) {
@@ -58,6 +60,8 @@ export function fakeGitHub() {
         }
         const username = pathname.match(/^\/users\/(.+)$/)?.[1]?.toLowerCase();
         if (username) {
+            state.userAuthorization = request.headers.get('Authorization');
+            await state.beforeUser?.();
             return githubUsers[username] ? Response.json(profile(githubUsers[username])) : Response.json({ message: 'Not Found' }, { status: 404 });
         }
 

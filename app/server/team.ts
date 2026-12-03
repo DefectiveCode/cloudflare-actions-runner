@@ -1,4 +1,4 @@
-import { and, count, eq, sql } from 'drizzle-orm';
+import { and, count, eq, gt, sql } from 'drizzle-orm';
 import type { Invite, Role, Team, TeamRefusal } from '../lib/team';
 import type { Database } from './auth';
 import { account, invite, session, user } from './auth-schema';
@@ -49,6 +49,14 @@ export function readTeam(db: Database): Team {
     };
 }
 
+export const isAdminSession = (db: Database, sessionId: string) =>
+    db
+        .select({ id: session.id })
+        .from(session)
+        .innerJoin(user, eq(user.id, session.userId))
+        .where(and(eq(session.id, sessionId), gt(session.expiresAt, new Date()), eq(user.role, 'admin')))
+        .all().length > 0;
+
 export function saveInvite(db: Database, invited: Invite): TeamRefusal | null {
     const member = db
         .select({ id: account.id })
@@ -64,17 +72,17 @@ export function cancelInvite(db: Database, githubId: string) {
     db.delete(invite).where(eq(invite.githubId, githubId)).run();
 }
 
-function adminLossRefusal(db: Database, userId: string): TeamRefusal | null {
+function memberRefusal(db: Database, userId: string, keepsAdmin: boolean): TeamRefusal | null {
     const [target] = db.select({ role: user.role }).from(user).where(eq(user.id, userId)).all();
     if (!target) return 'missing';
-    if (target.role !== 'admin') return null;
+    if (keepsAdmin || target.role !== 'admin') return null;
     const [{ admins }] = db.select({ admins: count() }).from(user).where(eq(user.role, 'admin')).all();
     return admins > 1 ? null : 'last_admin';
 }
 
 export function changeRole(db: Database, userId: string, role: Role): TeamRefusal | null {
     return db.transaction(() => {
-        const refusal = role === 'admin' ? null : adminLossRefusal(db, userId);
+        const refusal = memberRefusal(db, userId, role === 'admin');
         if (!refusal) db.update(user).set({ role }).where(eq(user.id, userId)).run();
         return refusal;
     });
@@ -82,11 +90,8 @@ export function changeRole(db: Database, userId: string, role: Role): TeamRefusa
 
 export function removeMember(db: Database, userId: string): TeamRefusal | null {
     return db.transaction(() => {
-        const refusal = adminLossRefusal(db, userId);
-        if (refusal) return refusal;
-        db.delete(session).where(eq(session.userId, userId)).run();
-        db.delete(account).where(eq(account.userId, userId)).run();
-        db.delete(user).where(eq(user.id, userId)).run();
-        return null;
+        const refusal = memberRefusal(db, userId, false);
+        if (!refusal) db.delete(user).where(eq(user.id, userId)).run();
+        return refusal;
     });
 }

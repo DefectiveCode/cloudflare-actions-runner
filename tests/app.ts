@@ -1,6 +1,10 @@
 import { expect } from 'bun:test';
+import type { Miniflare } from 'miniflare';
 import { toJSON } from 'seroval';
-import { bundle, start } from './runtime';
+import { bundle, coordinator, start } from './runtime';
+
+export const email = 'owner@example.com';
+export const password = 'correct horse battery';
 
 const functions: Record<string, string> = {};
 let script: string;
@@ -38,3 +42,58 @@ export function call(base: URL, name: string, method: 'GET' | 'POST', headers: R
         body: method === 'POST' ? payload : undefined,
     });
 }
+
+type AuthOptions = { method?: 'GET' | 'POST'; body?: object; cookie?: string; headers?: Record<string, string> };
+
+export function authRequest(origin: string, path: string, { method = 'POST', body, cookie, headers }: AuthOptions = {}): [string, RequestInit] {
+    return [
+        `${origin}/api/auth/${path}`,
+        {
+            method,
+            redirect: 'manual',
+            headers: {
+                'Content-Type': 'application/json',
+                Origin: origin,
+                'cf-connecting-ip': '203.0.113.7',
+                ...(cookie ? { Cookie: cookie } : {}),
+                ...headers,
+            },
+            body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
+        },
+    ];
+}
+
+export const auth = (base: URL, path: string, options?: AuthOptions) => fetch(...authRequest(base.origin, path, options));
+
+export const cookiesOf = (response: Response) =>
+    response.headers
+        .getSetCookie()
+        .map((cookie) => cookie.split(';')[0])
+        .join('; ');
+
+export const signUp = (base: URL, setupCode: string | undefined, address = email, headers?: Record<string, string>) =>
+    auth(base, 'sign-up/email', { body: { name: 'owner', email: address, password, setupCode }, headers });
+
+export const signIn = (base: URL, secret = password, headers?: Record<string, string>) =>
+    auth(base, 'sign-in/email', { body: { email, password: secret }, headers });
+
+export async function claim(runtime: Miniflare) {
+    const owner = await coordinator(runtime);
+    const base = await runtime.ready;
+    const response = await signUp(base, (await owner.issueSetupCode()).code!);
+    expect(response.status).toBe(200);
+    return { owner, base, cookie: cookiesOf(response) };
+}
+
+export const stateIn = (text: string) => text.match(/state=([0-9a-f]{64})/)![1];
+
+export const startManifest = async (base: URL, cookie: string) =>
+    (await call(base, 'startManifest', 'POST', { Cookie: cookie }, { organization: 'DefectiveCode', name: 'runner-defectivecode' })).text();
+
+export async function visit(base: URL, path: string, cookie?: string) {
+    const response = await fetch(new URL(path, base), { redirect: 'manual', headers: cookie ? { Cookie: cookie } : {} });
+    return [response.status, response.headers.get('Location'), await response.text()] as const;
+}
+
+export const registerApp = async (base: URL, cookie: string) =>
+    visit(base, `/github/created?code=good-code&state=${stateIn(await startManifest(base, cookie))}`, cookie);

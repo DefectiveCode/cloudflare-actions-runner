@@ -32,13 +32,15 @@ export type Invite = Readonly<{ githubId: string; login: string; image: string |
 
 export type Team = Readonly<{ members: TeamMember[]; invites: Invite[] }>;
 
-export type TeamRefusal = 'last_admin' | 'already_member' | 'unknown_user' | 'missing';
+export type TeamRefusal = 'last_admin' | 'already_member' | 'unknown_user' | 'missing' | 'not_admin' | 'uninstalling';
 
 export const refusals: Record<TeamRefusal, string> = {
     last_admin: 'This is the last admin. Make someone else an admin first.',
     already_member: 'That GitHub account is already a member.',
     unknown_user: 'GitHub has no user with that username.',
     missing: 'That person is no longer a member.',
+    not_admin: 'Only an admin can do that.',
+    uninstalling: 'This installation is being uninstalled.',
 };
 
 export const inviteSchema = z.object({

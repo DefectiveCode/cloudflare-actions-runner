@@ -6,9 +6,23 @@ import type { Miniflare } from 'miniflare';
 import { releaseLimits } from '../app/lib/limits';
 import { livePath, sessionEnded, signedOutMessage } from '../app/lib/session';
 import type { Role } from '../app/lib/team';
-import { buildApp, call, deploy } from './app';
+import type { Coordinator } from '../app/server/coordinator';
+import {
+    auth,
+    authRequest,
+    buildApp,
+    call,
+    cookiesOf,
+    deploy,
+    email,
+    password,
+    registerApp,
+    signIn as passwordSignIn,
+    signUp as register,
+    visit,
+} from './app';
 import { fakeGitHub, githubUsers } from './github-api';
-import { authRequest, cookiesOf, coordinator, email, password, storage } from './runtime';
+import { bundle, coordinator, start, storage } from './runtime';
 
 const runtimes: Miniflare[] = [];
 const directories: string[] = [];
@@ -27,23 +41,16 @@ async function installation(options: Record<string, unknown> = {}) {
     const base = await runtime.ready;
     const owner = await coordinator(runtime);
     const sql = await storage(runtime);
-    const post = (path: string, options?: Parameters<typeof authRequest>[2]) => fetch(...authRequest(base.origin, path, options));
+    const post = (path: string, options?: Parameters<typeof auth>[2]) => auth(base, path, options);
     const code = async () => (await owner.issueSetupCode()).code!;
-    const signUp = (setupCode: string | undefined, address = email) =>
-        post('sign-up/email', { body: { name: 'owner', email: address, password, setupCode } });
-    const signIn = (secret = password, headers?: Record<string, string>) => post('sign-in/email', { body: { email, password: secret }, headers });
+    const signUp = (setupCode: string | undefined, address?: string) => register(base, setupCode, address);
+    const signIn = (secret?: string, headers?: Record<string, string>) => passwordSignIn(base, secret, headers);
     const member = (cookie: string) => owner.member(cookie, base.origin);
     const server = (name: string, cookie: string, method: 'GET' | 'POST' = 'POST', data?: unknown) =>
         call(base, name, method, { Cookie: cookie }, data);
-    const page = async (path: string, cookie: string) => {
-        const response = await fetch(new URL(path, base), { redirect: 'manual', headers: { Cookie: cookie } });
-        return [response.status, response.headers.get('Location'), await response.text()] as const;
-    };
+    const page = (path: string, cookie: string) => visit(base, path, cookie);
     const claim = async () => cookiesOf(await signUp(await code()));
-    const connectApp = async (admin: string) => {
-        const manifest = await (await server('startManifest', admin, 'POST', { organization: 'DefectiveCode', name: 'runner' })).text();
-        await page(`/github/created?code=good-code&state=${manifest.match(/state=([0-9a-f]{64})/)![1]}`, admin);
-    };
+    const connectApp = (admin: string) => registerApp(base, admin);
     const authorize = async (path: 'sign-in/social' | 'link-social', login: string, cookie?: string) => {
         const started = await post(path, { cookie, body: { provider: 'github', callbackURL: '/', errorCallbackURL: '/sign-in' } });
         const url = new URL(((await started.json()) as { url: string }).url);
@@ -194,8 +201,16 @@ test('viewers read everything and every mutation refuses them on the server', as
         expect([path, (await page(path, viewer))[0]]).toEqual([path, 403]);
     }
     for (const path of ['/setup', '/team', '/uninstall']) expect([path, ...(await page(path, viewer)).slice(0, 2)]).toEqual([path, 307, '/']);
-    for (const path of ['update-user', 'unlink-account', 'get-access-token']) {
-        expect((await post(path, { cookie: viewer, body: { name: 'admin', providerId: 'github' } })).status).toBe(404);
+    for (const [path, method] of [
+        ['update-user', 'POST'],
+        ['update-session', 'POST'],
+        ['unlink-account', 'POST'],
+        ['get-access-token', 'POST'],
+        ['refresh-token', 'POST'],
+        ['account-info', 'GET'],
+    ] as const) {
+        const response = await post(path, { method, cookie: viewer, body: { name: 'admin', providerId: 'github' } });
+        expect([path, response.status]).toEqual([path, 404]);
     }
     expect(await state()).toEqual(before);
 
@@ -220,6 +235,10 @@ test('the last admin stays, and removing a member revokes their sessions and soc
         expect([name, response.status, (await response.text()).includes('last admin')]).toEqual([name, 409, true]);
     }
     expect(await member(admin)).toMatchObject({ role: 'admin' });
+    for (const role of ['admin', 'viewer']) {
+        const response = await server('changeMemberRole', admin, 'POST', { id: 'gone', role });
+        expect([role, response.status, (await response.text()).includes('no longer a member')]).toEqual([role, 409, true]);
+    }
 
     const second = await join(admin, 'octocat', 'viewer');
     const id = await userId(second);
@@ -317,3 +336,97 @@ test('rolling back to an already reset version keeps the current accounts', asyn
 
     expect(await (await version('a')).member(admin)).toMatchObject({ role: 'admin' });
 }, 90_000);
+
+test('a setup code reissued while the first claim is still hashing cannot create a second admin', async () => {
+    const runtime = start(await bundle('tests/fixture.ts'), {
+        bindings: { CF_VERSION_METADATA: { id: 'first' } },
+        durableObjects: { COORDINATOR: { className: 'RacingCoordinator', useSQLite: true } },
+    });
+    runtimes.push(runtime);
+    const owner = (await coordinator(runtime)) as unknown as Coordinator & {
+        raceClaims(leader: [string, RequestInit], code: string, follower: [string, RequestInit]): Promise<{ statuses: number[]; accepted: number }>;
+    };
+    const first = (await owner.issueSetupCode()).code!;
+    const claimWith = (setupCode: string, address: string) =>
+        authRequest('http://runner.test', 'sign-up/email', {
+            body: { name: 'owner', email: address, password, setupCode },
+            headers: { 'cf-connecting-ip': address === email ? '198.51.100.1' : '198.51.100.2' },
+        });
+
+    const result = await owner.raceClaims(claimWith(first, email), 'BBBB-BBBB-BBBB', claimWith('BBBB-BBBB-BBBB', 'second@example.com'));
+
+    expect(result).toEqual({ statuses: [200, 403], accepted: 2 });
+    const sql = await storage(runtime, 'RacingCoordinator');
+    expect(await sql.exec('SELECT role FROM user')).toEqual([{ role: 'admin' }]);
+}, 60_000);
+
+test('a claim that fails after spending its code can be retried with a new one', async () => {
+    const { code, post, signUp, owner, count } = await installation();
+    const spent = await code();
+    const short = await post('sign-up/email', { body: { name: 'owner', email, password: 'short', setupCode: spent } });
+    expect(short.status).toBe(400);
+    expect(await count('user')).toBe(0);
+    expect((await signUp(spent)).status).toBe(403);
+    const replacement = (await owner.requestSetupCode('retry')) as { code: string };
+    expect((await signUp(replacement.code)).status).toBe(200);
+}, 60_000);
+
+test('an invite still looking up GitHub is dropped when its admin loses the right to send it', async () => {
+    for (const revoke of ['demoted', 'signed out', 'uninstalled'] as const) {
+        const { claim, connectApp, join, invite, userId, server, post, owner, github, count } = await installation();
+        const first = await claim();
+        await connectApp(first);
+        const second = await join(first, 'octocat', 'admin');
+        const secondId = await userId(second);
+        github.state.beforeUser = async () => {
+            github.state.beforeUser = undefined;
+            if (revoke === 'demoted') expect((await server('changeMemberRole', first, 'POST', { id: secondId, role: 'viewer' })).status).toBe(200);
+            if (revoke === 'signed out') expect((await post('sign-out', { cookie: second })).status).toBe(200);
+            if (revoke === 'uninstalled') await owner.uninstall();
+        };
+
+        const response = await invite(second, 'hubot', 'admin');
+
+        expect([revoke, response.status, await count('invite')]).toEqual([revoke, 403, 0]);
+    }
+}, 90_000);
+
+test('OAuth callbacks need the state they started with, once', async () => {
+    const { claim, connectApp, invite, post, base, count } = await installation();
+    const admin = await claim();
+    await connectApp(admin);
+    await invite(admin, 'octocat', 'viewer');
+    const started = await post('sign-in/social', { body: { provider: 'github', callbackURL: '/', errorCallbackURL: '/sign-in' } });
+    const state = new URL(((await started.json()) as { url: string }).url).searchParams.get('state')!;
+    const jar = cookiesOf(started);
+    const callback = async (value: string, cookie: string) => {
+        const url = new URL(`/api/auth/callback/github?code=octocat&state=${value}`, base);
+        const response = await fetch(url, { redirect: 'manual', headers: { Cookie: cookie } });
+        const signedIn = response.headers.getSetCookie().some((set) => set.startsWith('__Host-runner_session=') && !set.includes('Max-Age=0'));
+        return { location: response.headers.get('Location')!, signedIn };
+    };
+    const rejected = { location: expect.stringContaining('/sign-in?error='), signedIn: false };
+
+    expect(await callback('forged', jar)).toEqual(rejected);
+    expect(await callback(state, '')).toEqual(rejected);
+    expect(await count('session')).toBe(1);
+
+    const again = await post('sign-in/social', { body: { provider: 'github', callbackURL: '/', errorCallbackURL: '/sign-in' } });
+    const fresh = new URL(((await again.json()) as { url: string }).url).searchParams.get('state')!;
+    expect(await callback(fresh, cookiesOf(again))).toEqual({ location: '/', signedIn: true });
+    expect(await callback(fresh, cookiesOf(again))).toEqual(rejected);
+    expect(await count('session')).toBe(2);
+}, 60_000);
+
+test('an installed app looks invited users up with the installation token', async () => {
+    const { claim, connectApp, invite, server, page, github } = await installation();
+    const admin = await claim();
+    await invite(admin, 'octocat', 'viewer');
+    expect(github.state.userAuthorization).toBeNull();
+
+    await connectApp(admin);
+    const install = await (await server('startInstallation', admin)).text();
+    await page(`/github/installed?installation_id=99&state=${install.match(/state=([0-9a-f]{64})/)![1]}`, admin);
+    expect((await invite(admin, 'hubot', 'viewer')).status).toBe(200);
+    expect(github.state.userAuthorization).toBe('token installation-token');
+}, 60_000);

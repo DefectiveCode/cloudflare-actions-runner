@@ -23,7 +23,10 @@ export type CheckRequest = RepositoryName & {
     output: { title: string; summary: string };
 };
 
+export type GitHubUser = { githubId: string; login: string; image: string };
+
 export interface GitHubClient {
+    findUser(login: string): Promise<GitHubUser | null>;
     publishCheck(request: CheckRequest): Promise<number | undefined>;
     readonly connected: boolean;
     jitConfig(request: JitRequest): Promise<{ runnerId: number; encodedJitConfig: string }>;
@@ -60,6 +63,7 @@ export const disconnected: GitHubClient = {
     uninstall: refuse,
     access: refuse,
     publishCheck: refuse,
+    findUser: (login) => findUser(login),
 };
 
 const deletion = (request: Promise<unknown>) =>
@@ -84,7 +88,7 @@ export async function convertManifest(code: string) {
     };
 }
 
-export async function findUser(login: string, client: Octokit = new TimedOctokit()) {
+async function findUser(login: string, client: Octokit = new TimedOctokit()): Promise<GitHubUser | null> {
     return client.request('GET /users/{username}', { username: login }).then(
         ({ data }) => (data.type === 'User' ? { githubId: String(data.id), login: data.login, image: data.avatar_url } : null),
         (error) => {
@@ -178,6 +182,7 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
             const client = await octokit();
             return deletion(client.request('DELETE /repos/{owner}/{repo}/actions/runners/{runner_id}', { owner, repo, runner_id: runnerId }));
         },
+        findUser: async (login: string) => findUser(login, await octokit()),
         uninstall: () => deletion(app.octokit.request('DELETE /app/installations/{installation_id}', { installation_id: installationId })),
         queuedJobs,
         async publishCheck({ owner, repo, checkRunId, headSha, ...fields }: CheckRequest) {

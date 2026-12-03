@@ -2,11 +2,11 @@ import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ChangePasswordDialog, SignOutOthersDialog } from '~/components/app/account-dialogs';
-import { useCanLinkGitHub } from '~/components/app/link-github';
+import { useCanLinkGitHub, useLinkGitHub } from '~/components/app/link-github';
 import { Button } from '~/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Icon } from '~/components/ui/icon';
-import { authClient, authenticated, linkGitHub } from '~/lib/auth-client';
+import { authClient, authenticated } from '~/lib/auth-client';
 import { useMember } from '~/lib/member';
 import { signInPath } from '~/lib/session';
 import { roleNames } from '~/lib/team';
@@ -17,6 +17,7 @@ export function AccountMenu(): ReactNode {
     const member = useMember();
     const admin = member?.role === 'admin';
     const canLink = useCanLinkGitHub();
+    const link = useLinkGitHub();
     const [dialog, setDialog] = useState<'password' | 'sessions' | null>(null);
     const dialogProps = (name: 'password' | 'sessions') => ({
         open: dialog === name,
@@ -68,9 +69,23 @@ export function AccountMenu(): ReactNode {
                     )}
                     <DropdownMenuSeparator />
                     {canLink && (
-                        <DropdownMenuItem className="min-h-10" onSelect={() => void linkGitHub()}>
-                            Link your GitHub account
-                        </DropdownMenuItem>
+                        <>
+                            <DropdownMenuItem
+                                className="min-h-10 data-[disabled]:opacity-50"
+                                disabled={link.isPending}
+                                onSelect={(event) => {
+                                    event.preventDefault();
+                                    link.mutate();
+                                }}
+                            >
+                                Link your GitHub account
+                            </DropdownMenuItem>
+                            {link.error && (
+                                <p role="alert" className="text-destructive max-w-52 px-2 py-1.5 text-sm">
+                                    {link.error.message}
+                                </p>
+                            )}
+                        </>
                     )}
                     {member?.password && (
                         <DropdownMenuItem className="min-h-10" onSelect={() => setDialog('password')}>

@@ -15,10 +15,10 @@ import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
 import { createAuth, type Database } from './auth';
 import { account, invite, rateLimit, session, user, verification } from './auth-schema';
 import { finishCheck, pruneChecks, publishChecks } from './checks';
-import { connectGitHub, convertManifest, disconnected, findUser, isAppDeleted, type GitHubClient } from './github';
+import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
 import { readEstimates, readSnapshot, readWorkflows, searchRecords } from './queries';
 import { attempts, githubStates, setupCode } from './schema';
-import { cancelInvite, changeRole, describeMember, isClaimed, readTeam, removeMember, saveInvite } from './team';
+import { cancelInvite, changeRole, describeMember, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
 import type { Env } from './env';
 
 const codeAlphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -204,12 +204,10 @@ export class Coordinator extends DurableObject<Env> {
         return readTeam(this.db);
     }
 
-    async invite(login: string, role: Role): Promise<TeamRefusal | null> {
-        const app = this.app();
-        const client = app?.installation_id
-            ? await this.within(connectGitHub({ appId: app.app_id, privateKey: app.private_key, installationId: app.installation_id }).octokit())
-            : undefined;
-        const found = await this.within(findUser(login, client));
+    async invite(sessionId: string, login: string, role: Role): Promise<TeamRefusal | null> {
+        const found = await this.within(this.github.findUser(login));
+        if (this.ctx.storage.kv.get('uninstalling')) return 'uninstalling';
+        if (!isAdminSession(this.db, sessionId)) return 'not_admin';
         return found ? saveInvite(this.db, { ...found, role } satisfies Invite) : 'unknown_user';
     }
 

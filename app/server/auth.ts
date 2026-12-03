@@ -7,6 +7,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { maximumPassword, minimumPassword } from '../lib/claim';
 import { authPath, sessionCookie, signInPath } from '../lib/session';
 import * as schema from './auth-schema';
+import { isClaimed } from './team';
 
 const sessionSeconds = 7 * 24 * 60 * 60;
 
@@ -102,7 +103,11 @@ export function createAuth({ db, baseURL, secret, github, consumeSetupCode }: Op
         databaseHooks: {
             user: {
                 create: {
-                    before: async (user, context) => ({ data: context?.path === '/sign-up/email' ? { ...user, role: 'admin' } : user }),
+                    before: async (user, context) => {
+                        if (context?.path !== '/sign-up/email') return { data: user };
+                        if (isClaimed(db)) throw new APIError('FORBIDDEN', { message: 'This installation is already claimed.' });
+                        return { data: { ...user, role: 'admin' } };
+                    },
                 },
             },
             account: {

@@ -11,7 +11,7 @@ const coordinator = () => installation(env as unknown as Env);
 
 function accept(refusal: TeamRefusal | null): void {
     if (!refusal) return;
-    setResponseStatus(409);
+    setResponseStatus(refusal === 'not_admin' ? 403 : 409);
     throw new Error(refusals[refusal]);
 }
 
@@ -27,7 +27,7 @@ export const teamQuery = () => queryOptions({ queryKey: ['team'], queryFn: () =>
 export const inviteMember = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])
     .validator(inviteSchema)
-    .handler(async ({ data }) => accept(await coordinator().invite(data.login, data.role)));
+    .handler(async ({ data, context }) => accept(await coordinator().invite(context.member.sessionId, data.login, data.role)));
 
 export const cancelInvite = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])
