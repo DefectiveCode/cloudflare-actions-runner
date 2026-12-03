@@ -1,4 +1,5 @@
 import type { EmitterWebhookEvent } from '@octokit/webhooks';
+import { parseCookies } from 'better-auth/cookies';
 import { DurableObject } from 'cloudflare:workers';
 import { and, eq, gt, sql as query } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
@@ -9,11 +10,11 @@ import { parseLabel, retryableReasons, type Profile, type StopReason } from '../
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
 import { appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
-import { authPath, changedMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
+import { authPath, changedMessage, claimCookie, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
 import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
-import { account, invite, rateLimit, session, user, verification } from './auth-schema';
+import { invite, rateLimit, session, user, verification } from './auth-schema';
 import { finishCheck, pruneChecks, publishChecks } from './checks';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
 import { readEstimates, readSnapshot, readWorkflows, searchRecords } from './queries';
@@ -56,7 +57,7 @@ type StoredApp = {
 
 type StatePurpose = 'register' | 'install';
 
-export type SignInOptions = { github: boolean };
+export type AppCreator = { stateOwner: string; claim: { github: boolean } | null } | 'forbidden' | null;
 
 export type Uninstalled = { app: { owner: string; slug: string } | null };
 
@@ -190,18 +191,21 @@ export class Coordinator extends DurableObject<Env> {
     async member(cookie: string, origin: string): Promise<Member | null> {
         const found = await this.authFor(origin).api.getSession({ headers: new Headers({ cookie }) });
         if (!found) return null;
-        const [{ id, name, image, role }] = this.db.select().from(user).where(eq(user.id, found.user.id)).all();
-        return { id, name, image, role, sessionId: found.session.id };
+        const { id, name, image, role } = found.user;
+        return { id, name, image: image ?? null, role: role as Role, sessionId: found.session.id };
     }
 
-    async signInOptions(): Promise<SignInOptions> {
-        return { github: this.app() !== undefined };
-    }
-
-    async claimant(token: string) {
-        const id = claimId(this.db, token);
+    async claimant(cookie: string) {
+        const id = claimId(this.db, parseCookies(cookie).get(claimCookie) ?? '');
         if (!id || isClaimed(this.db)) return null;
         return { id, github: this.app() !== undefined && !(await this.appDeleted()) };
+    }
+
+    async appCreator(cookie: string, origin: string): Promise<AppCreator> {
+        const member = await this.member(cookie, origin);
+        if (member) return member.role === 'admin' ? { stateOwner: member.sessionId, claim: null } : 'forbidden';
+        const claim = await this.claimant(cookie);
+        return claim && { stateOwner: claim.id, claim: { github: claim.github } };
     }
 
     async redeemSetupCode(code: string, client: string): Promise<{ token: string; expiresAt: number } | { error: 'refused' | 'limited' }> {
@@ -224,18 +228,32 @@ export class Coordinator extends DurableObject<Env> {
         return found ? saveInvite(this.db, { ...found, role } satisfies Invite) : 'unknown_user';
     }
 
-    async cancelInvite(githubId: string) {
+    async cancelInvite(sessionId: string, githubId: string): Promise<TeamRefusal | null> {
+        if (!isAdminSession(this.db, sessionId)) return 'not_admin';
         cancelInvite(this.db, githubId);
+        return null;
     }
 
-    async changeRole(userId: string, role: Role) {
+    async changeRole(sessionId: string, userId: string, role: Role): Promise<TeamRefusal | null> {
+        if (!isAdminSession(this.db, sessionId)) return 'not_admin';
         return changeRole(this.db, userId, role);
     }
 
-    async removeMember(userId: string) {
+    async removeMember(sessionId: string, userId: string): Promise<TeamRefusal | null> {
+        if (!isAdminSession(this.db, sessionId)) return 'not_admin';
         const refusal = removeMember(this.db, userId);
         this.liveSockets();
         return refusal;
+    }
+
+    async saveLimits(sessionId: string, limits: Limits): Promise<TeamRefusal | null> {
+        if (!isAdminSession(this.db, sessionId)) return 'not_admin';
+        await this.saveSettings(limits);
+        return null;
+    }
+
+    async uninstallAs(sessionId: string): Promise<Uninstalled | null> {
+        return isAdminSession(this.db, sessionId) ? this.uninstall() : null;
     }
 
     async webhookApp() {
@@ -244,6 +262,7 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async createState(sessionId: string, purpose: StatePurpose) {
+        if (!this.maySetUpApp(sessionId)) return null;
         const state = crypto.getRandomValues(new Uint8Array(32)).toHex();
         const now = Date.now();
         this.ctx.storage.sql.exec('DELETE FROM github_states WHERE expires_at <= ?', now);
@@ -259,7 +278,7 @@ export class Coordinator extends DurableObject<Env> {
 
     async installationUrl(sessionId: string) {
         const state = await this.createState(sessionId, 'install');
-        return appInstallUrl(this.app()!.slug, state);
+        return state && appInstallUrl(this.app()!.slug, state);
     }
 
     async appDeleted() {
@@ -505,6 +524,7 @@ export class Coordinator extends DurableObject<Env> {
             const app = this.app();
             const auth = createAuth({
                 db: this.db,
+                atomically: (work) => this.ctx.storage.transaction(work),
                 baseURL: origin,
                 secret: this.authSecret(),
                 github: app && { clientId: app.client_id, clientSecret: app.client_secret },
@@ -1152,8 +1172,7 @@ export class Coordinator extends DurableObject<Env> {
         const reset = storage.transactionSync(() => {
             const recorded = storage.sql.exec('INSERT INTO reset_versions (version) VALUES (?) ON CONFLICT DO NOTHING RETURNING version', version);
             if (!recorded.toArray().length) return false;
-            for (const table of [session, account, user, verification, invite, rateLimit, setupCode, claims, attempts, githubStates])
-                this.db.delete(table).run();
+            for (const table of [user, verification, invite, rateLimit, setupCode, claims, attempts, githubStates]) this.db.delete(table).run();
             return true;
         });
         if (reset) this.closeSockets(this.ctx.getWebSockets());

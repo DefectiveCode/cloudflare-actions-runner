@@ -1,8 +1,7 @@
 import { redirect } from '@tanstack/react-router';
-import { parseCookies } from 'better-auth/cookies';
 import { installedPath, manifestCallbackPath, webhookPath } from '../lib/github-app';
 import { artifactPattern } from '../lib/graph';
-import { authPath, claimCookie, livePath, signInPath } from '../lib/session';
+import { authPath, livePath, signInPath } from '../lib/session';
 import { accessRefusal } from './access';
 import { artifactLocation } from './actions';
 import { installation } from './coordinator';
@@ -10,10 +9,9 @@ import type { Env } from './env';
 import { connectGitHub } from './github';
 import { webhook } from './webhook';
 
-function live(request: Request, env: Env) {
-    if (request.headers.get('Origin') !== new URL(request.url).origin) return new Response(null, { status: 403 });
-    return installation(env).fetch(request);
-}
+const sameOrigin = (request: Request) => request.headers.get('Origin') === new URL(request.url).origin;
+
+const fromThisOrigin = (request: Request, env: Env) => (sameOrigin(request) ? installation(env).fetch(request) : new Response(null, { status: 403 }));
 
 const seeOther = (href: string) => redirect({ href, statusCode: 303 });
 
@@ -29,20 +27,13 @@ async function artifact(request: Request, env: Env, [, repoId, artifactId]: RegE
     return new Response(null, { status: 302, headers: { Location: location, 'Cache-Control': 'no-store' } });
 }
 
-async function appCreator(request: Request, env: Env) {
-    const signedIn = await member(request, env);
-    if (signedIn) return signedIn.role === 'admin' ? { stateOwner: signedIn.sessionId, claiming: false } : 'forbidden';
-    const claim = await installation(env).claimant(parseCookies(request.headers.get('Cookie') ?? '').get(claimCookie) ?? '');
-    return claim && { stateOwner: claim.id, claiming: true };
-}
-
 async function github(request: Request, env: Env) {
     const { pathname, searchParams } = new URL(request.url);
     const coordinator = installation(env);
-    const creator = await appCreator(request, env);
+    const creator = await coordinator.appCreator(request.headers.get('Cookie') ?? '', new URL(request.url).origin);
     if (creator === 'forbidden') return refuse('Only an admin can change the GitHub App.', 403);
-    if (!creator || (creator.claiming && pathname === installedPath)) return seeOther(signInPath);
-    const { stateOwner, claiming } = creator;
+    if (!creator || (creator.claim && pathname === installedPath)) return seeOther(signInPath);
+    const { stateOwner, claim } = creator;
     const state = searchParams.get('state') ?? '';
     const expired = () => refuse('This GitHub setup link was already used or has expired. Start again from the setup guide.', 403);
 
@@ -55,7 +46,8 @@ async function github(request: Request, env: Env) {
     if (!registered.stored) {
         return refuse(`A GitHub App is already connected to this installation. GitHub also created "${registered.slug}"; delete it on GitHub.`, 409);
     }
-    return seeOther(claiming ? signInPath : await coordinator.installationUrl(stateOwner));
+    const next = claim ? signInPath : await coordinator.installationUrl(stateOwner);
+    return next ? seeOther(next) : expired();
 }
 
 export async function route(request: Request, env: Env, fallback: (request: Request) => Response | Promise<Response>) {
@@ -64,8 +56,8 @@ export async function route(request: Request, env: Env, fallback: (request: Requ
     const refusal = await accessRefusal(request, env);
     if (refusal) return refuse(refusal, 403);
     if ((pathname === manifestCallbackPath || pathname === installedPath) && request.method === 'GET') return github(request, env);
-    if (pathname.startsWith(`${authPath}/`)) return installation(env).fetch(request);
-    if (pathname === livePath && request.headers.get('Upgrade') === 'websocket') return live(request, env);
+    if (pathname.startsWith(`${authPath}/`)) return request.method === 'GET' ? installation(env).fetch(request) : fromThisOrigin(request, env);
+    if (pathname === livePath && request.headers.get('Upgrade') === 'websocket') return fromThisOrigin(request, env);
     const download = request.method === 'GET' && pathname.match(artifactPattern);
     if (download) return artifact(request, env, download);
     return fallback(request);

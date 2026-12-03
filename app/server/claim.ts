@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import type { Database } from './auth';
 import { claims, setupCode } from './schema';
 
+const claimLifetimeMs = 30 * 60 * 1000;
+
 export const digest = (value: string) => createHash('sha256').update(value).digest();
 
 const liveClaim = (token: string) => and(eq(claims.hash, digest(token)), gt(claims.expiresAt, Date.now()));
@@ -26,10 +28,11 @@ export function startClaim(db: Database, code: string) {
     if (!redeemed) return null;
     const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
     db.delete(claims).run();
+    const expiresAt = Math.min(redeemed.expiresAt, Date.now() + claimLifetimeMs);
     db.insert(claims)
-        .values({ hash: digest(token), expiresAt: redeemed.expiresAt })
+        .values({ hash: digest(token), expiresAt })
         .run();
-    return { token, expiresAt: redeemed.expiresAt };
+    return { token, expiresAt };
 }
 
 export function takeClaim(db: Database, token: string) {

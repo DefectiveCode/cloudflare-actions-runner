@@ -6,7 +6,20 @@ import { appManifest, compareAccess } from '../app/lib/github-app';
 import { releaseLimits } from '../app/lib/limits';
 import { claimCookie, livePath, sessionEnded, signedOutMessage } from '../app/lib/session';
 import type { Role } from '../app/lib/team';
-import { auth, authorize, buildApp, call, claim as claimInstallation, deploy, redeem, registerApp, startGitHubSignIn, stateIn, visit } from './app';
+import {
+    auth,
+    authorize,
+    buildApp,
+    call,
+    claim as claimInstallation,
+    deploy,
+    redeem,
+    registerApp,
+    startGitHubSignIn,
+    startManifest,
+    stateIn,
+    visit,
+} from './app';
 import { fakeGitHub, githubUsers } from './github-api';
 import { repository } from './payloads';
 import { coordinator, storage } from './runtime';
@@ -56,8 +69,9 @@ test('a claim session creates the GitHub App, and its first GitHub sign-in becom
     expect(held.response.status).toBe(200);
     expect((await redeem(base, issued)).response.status).toBe(401);
     const [{ expires_at }] = await sql.exec<{ expires_at: number }>('SELECT expires_at FROM claim');
-    expect(expires_at - Date.now()).toBeLessThanOrEqual(24 * 60 * 60 * 1000);
+    expect(expires_at - Date.now()).toBeLessThanOrEqual(30 * 60 * 1000);
 
+    expect(await startManifest(base, held.cookie)).toContain('https://github.com/organizations/DefectiveCode/settings/apps/new');
     expect((await registerApp(base, held.cookie)).slice(0, 2)).toEqual([303, '/sign-in']);
     expect(await count('app')).toBe(1);
     expect(await count('user')).toBe(0);
@@ -175,7 +189,7 @@ test('there is no email or password sign-in', async () => {
     const body = { name: 'someone', email: 'someone@example.com', password: 'correct horse battery' };
     for (const path of ['sign-up/email', 'sign-in/email']) {
         const response = await post(path, { body });
-        expect([path, response.ok, response.headers.getSetCookie()]).toEqual([path, false, []]);
+        expect([path, response.status, response.headers.getSetCookie()]).toEqual([path, 404, []]);
     }
     expect([await count('user'), await count('session')]).toEqual([1, 1]);
 }, 60_000);
@@ -244,6 +258,12 @@ test('viewers read everything and every mutation refuses them on the server', as
         ['update-user', 'POST'],
         ['update-session', 'POST'],
         ['link-social', 'POST'],
+        ['sign-up/email', 'POST'],
+        ['sign-in/email', 'POST'],
+        ['change-password', 'POST'],
+        ['verify-password', 'POST'],
+        ['request-password-reset', 'POST'],
+        ['reset-password', 'POST'],
         ['unlink-account', 'POST'],
         ['get-access-token', 'POST'],
         ['refresh-token', 'POST'],
@@ -380,7 +400,7 @@ test('RESET_OWNER removes accounts and invites, keeps the app and runner data, a
     }
     expect([await reset.count('app'), await reset.count('repositories')]).toEqual([1, 1]);
     const held = await reset.claiming();
-    expect(await reset.owner.claimant(held.split('=')[1])).toMatchObject({ github: true });
+    expect(await reset.owner.claimant(held)).toMatchObject({ github: true });
     const replacement = (await reset.signIn('hubot', held)).cookie!;
     expect(await reset.member(replacement)).toMatchObject({ role: 'admin' });
     await reset.runtime.dispose();
@@ -398,7 +418,7 @@ test('rolling back to an already reset version keeps the current accounts', asyn
             resourcePersistencePath: directory,
             bindings: { RESET_OWNER: 'true', CF_VERSION_METADATA: { id } },
         });
-        await running.owner.signInOptions();
+        await running.owner.settings();
         return running;
     };
     await (await version('a')).runtime.dispose();
@@ -429,7 +449,8 @@ test('each sign-in stores the verified primary email without touching identity o
 
     expect(await signInWith(addresses('first@example.com'))).toEqual({ ...identity, contact_email: 'first@example.com' });
     expect(await signInWith(addresses('second@example.com'))).toEqual({ ...identity, contact_email: 'second@example.com' });
-    expect(await signInWith([], 403)).toEqual({ ...identity, contact_email: 'second@example.com' });
+    expect(await signInWith([], 403)).toEqual({ ...identity, contact_email: null });
+    expect(await signInWith(addresses('third@example.com'))).toEqual({ ...identity, contact_email: 'third@example.com' });
     expect(await signInWith(addresses('unverified@example.com', false))).toEqual({ ...identity, contact_email: null });
     expect(await count('user')).toBe(2);
 }, 60_000);
@@ -505,3 +526,110 @@ test('an installation still listing repositories is not adopted once its admin l
         expect([revoke, status, await count('app WHERE installation_id IS NOT NULL')]).toEqual([revoke, 403, 0]);
     }
 }, 90_000);
+
+test('a claim lasts thirty minutes, or less when its code expires sooner', async () => {
+    const { base, code, sql } = await installation();
+    const minutes = async () => {
+        const [{ expires_at }] = await sql.exec<{ expires_at: number }>('SELECT expires_at FROM claim');
+        return (expires_at - Date.now()) / 60_000;
+    };
+
+    await redeem(base, await code());
+    expect(await minutes()).toBeGreaterThan(29);
+    expect(await minutes()).toBeLessThanOrEqual(30);
+
+    const { code: second } = (await (await coordinator(runtimes.at(-1)!)).requestSetupCode('soon')) as { code: string };
+    await sql.exec('UPDATE setup_code SET expires_at = ?', Date.now() + 60_000);
+    await redeem(base, second);
+    expect(await minutes()).toBeLessThanOrEqual(1);
+}, 60_000);
+
+test('the first admin must finish the sign-in their own claim started', async () => {
+    const { base, claiming, owner, count, users } = await installation();
+    const first = await claiming();
+    await registerApp(base, first);
+    const unclaimed = await startGitHubSignIn(base, 'octocat');
+    const replaced = await startGitHubSignIn(base, 'octocat', first);
+    const { code } = (await owner.requestSetupCode('again')) as { code: string };
+    const second = (await redeem(base, code)).cookie;
+    const withClaim = (started: Awaited<ReturnType<typeof startGitHubSignIn>>) =>
+        started.finish(undefined, [second, started.cookies].filter(Boolean).join('; '));
+
+    for (const started of [unclaimed, replaced]) {
+        const result = await withClaim(started);
+        expect([result.location, result.cookie]).toEqual([expect.stringContaining('error='), undefined]);
+    }
+    expect(await count('user')).toBe(0);
+    expect((await authorize(base, 'hubot', second)).cookie).toBeDefined();
+    expect(await users()).toEqual([{ name: 'hubot', role: 'admin' }]);
+}, 60_000);
+
+test('the OAuth state cookie is host-only', async () => {
+    const { base, claiming } = await installation();
+    await registerApp(base, await claiming());
+    const started = await auth(base, 'sign-in/social', { body: { provider: 'github', callbackURL: '/' } });
+    const cookies = started.headers.getSetCookie();
+
+    expect(cookies).toHaveLength(1);
+    expect(cookies[0]).toStartWith('__Host-runner_oauth_state=');
+    for (const attribute of ['Secure', 'HttpOnly', 'SameSite=Lax', 'Path=/']) expect(cookies[0]).toContain(attribute);
+    expect(cookies[0]).not.toMatch(/Domain=/i);
+}, 60_000);
+
+test('a first sign-in that fails part way keeps the claim and can be retried', async () => {
+    for (const table of ['user', 'account']) {
+        const { base, claiming, sql, signIn, count, users } = await installation();
+        const held = await claiming();
+        await registerApp(base, held);
+        await sql.exec(`CREATE TRIGGER broken BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'broken'); END`);
+
+        expect((await signIn('owner', held)).cookie).toBeUndefined();
+        expect([table, await count('user'), await count('account'), await count('claim')]).toEqual([table, 0, 0, 1]);
+
+        await sql.exec('DROP TRIGGER broken');
+        expect((await signIn('owner', held)).cookie).toBeDefined();
+        expect(await users()).toEqual([{ name: 'owner', role: 'admin' }]);
+    }
+}, 90_000);
+
+test('starting GitHub sign-in or redeeming a code needs this origin, with or without cookies', async () => {
+    const { base, claiming, count } = await installation();
+    await registerApp(base, await claiming());
+    const issued = ((await (await coordinator(runtimes.at(-1)!)).requestSetupCode('origin')) as { code: string }).code;
+    const claims = () => count('setup_code');
+    const before = await claims();
+
+    for (const origin of ['https://attacker.example', '']) {
+        const social = await auth(base, 'sign-in/social', { headers: { Origin: origin }, body: { provider: 'github', callbackURL: '/' } });
+        const redeemed = await redeem(base, issued, { Origin: origin });
+        expect([origin, social.status, social.headers.getSetCookie(), redeemed.response.status]).toEqual([origin, 403, [], 403]);
+    }
+    expect(await claims()).toBe(before);
+}, 60_000);
+
+test('an admin demoted between the check and the write changes nothing', async () => {
+    const { claim, join, member, server, owner, sql, count, userId } = await installation();
+    const first = await claim();
+    const second = await join(first, 'octocat', 'admin');
+    await server('inviteMember', first, 'POST', { login: 'hubot', role: 'viewer' });
+    const { sessionId, id: secondId } = (await member(second))!;
+    const firstId = await userId(first);
+    expect((await server('changeMemberRole', first, 'POST', { id: secondId, role: 'viewer' })).status).toBe(200);
+    const state = async () => [
+        await owner.settings(),
+        await sql.exec('SELECT id, role FROM user ORDER BY id'),
+        await sql.exec('SELECT github_id, role FROM invite'),
+        await count('github_states'),
+    ];
+    const before = await state();
+
+    expect(await owner.saveLimits(sessionId, { ...releaseLimits, concurrent: 9 })).toBe('not_admin');
+    expect(await owner.changeRole(sessionId, secondId, 'admin')).toBe('not_admin');
+    expect(await owner.removeMember(sessionId, firstId)).toBe('not_admin');
+    expect(await owner.cancelInvite(sessionId, String(githubUsers.hubot.id))).toBe('not_admin');
+    expect(await owner.invite(sessionId, 'hubot', 'admin')).toBe('not_admin');
+    expect(await owner.createState(sessionId, 'register')).toBeNull();
+    expect(await owner.installationUrl(sessionId)).toBeNull();
+    expect(await owner.uninstallAs(sessionId)).toBeNull();
+    expect(await state()).toEqual(before);
+}, 60_000);

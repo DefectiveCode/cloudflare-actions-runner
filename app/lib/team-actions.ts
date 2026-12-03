@@ -32,14 +32,14 @@ export const inviteMember = createServerFn({ method: 'POST' })
 export const cancelInvite = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])
     .validator(inviteIdSchema)
-    .handler(async ({ data }) => await coordinator().cancelInvite(data.githubId));
+    .handler(async ({ data, context }) => accept(await coordinator().cancelInvite(context.member.sessionId, data.githubId)));
 
 export const changeMemberRole = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])
     .validator(roleChangeSchema)
-    .handler(async ({ data }) => accept(await coordinator().changeRole(data.id, data.role)));
+    .handler(async ({ data, context }) => accept(await coordinator().changeRole(context.member.sessionId, data.id, data.role)));
 
 export const removeTeamMember = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])
     .validator(memberSchema)
-    .handler(async ({ data }) => accept(await coordinator().removeMember(data.id)));
+    .handler(async ({ data, context }) => accept(await coordinator().removeMember(context.member.sessionId, data.id)));

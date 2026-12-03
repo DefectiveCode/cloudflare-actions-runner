@@ -3,7 +3,7 @@ import type { Invite, Role, Team, TeamRefusal } from '../lib/team';
 import type { Database } from './auth';
 import { account, invite, session, user } from './auth-schema';
 
-export const isClaimed = (db: Database) => db.select({ id: user.id }).from(user).limit(1).all().length > 0;
+export const isClaimed = (db: Database) => db.select({ id: account.id }).from(account).limit(1).all().length > 0;
 
 export function readTeam(db: Database): Team {
     const members = db.select({ id: user.id, name: user.name, image: user.image, role: user.role }).from(user).orderBy(user.createdAt).all();

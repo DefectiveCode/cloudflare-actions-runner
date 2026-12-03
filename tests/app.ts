@@ -9,9 +9,13 @@ const functions: Record<string, string> = {};
 let script: string;
 let clients = 0;
 
-export async function buildApp() {
-    const build = Bun.spawn(['bun', 'run', '--bun', 'vite', 'build'], { stdout: 'ignore', stderr: 'ignore' });
-    expect(await build.exited).toBe(0);
+let built: Promise<void> | undefined;
+
+export const buildApp = () => (built ??= build());
+
+async function build() {
+    const vite = Bun.spawn(['bun', 'run', '--bun', 'vite', 'build'], { stdout: 'ignore', stderr: 'ignore' });
+    expect(await vite.exited).toBe(0);
     for await (const file of new Bun.Glob('dist/server/assets/worker-entry-*.js').scan()) {
         for (const [, id, name] of (await Bun.file(file).text()).matchAll(/"([0-9a-f]{64})": \{\s+functionName: "(\w+)_createServerFn_handler"/g)) {
             functions[name] = id;
@@ -87,7 +91,7 @@ export async function startGitHubSignIn(base: URL, login: string, cookie?: strin
         });
         return { location: returned.headers.get('Location')!, cookie: cookieNamed(returned, sessionCookie) };
     };
-    return { url, finish };
+    return { url, finish, cookies: cookiesOf(started) };
 }
 
 export async function authorize(base: URL, login: string, cookie?: string) {
@@ -125,5 +129,6 @@ export async function claim(runtime: Miniflare) {
         storedSecret
     );
     const { cookie } = await authorize(base, 'owner', claiming);
+    expect(cookie).toBeDefined();
     return { owner, base, cookie: cookie!, claiming };
 }

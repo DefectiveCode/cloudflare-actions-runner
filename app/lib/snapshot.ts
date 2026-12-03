@@ -4,7 +4,7 @@ import { getRequestUrl } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import { defaultPeriod, historyPeriod, periodSchema, type Board, type BoardQuery, type Period, type Snapshot } from './activity';
-import { requireAdmin, requireAppCreator, requireMember } from './auth';
+import { adminOnlyMessage, forbid, requireAdmin, requireAppCreator, requireMember } from './auth';
 import { boardKey, limitsKey, runRecordsKey, searchKey, snapshotKey } from './live-refresh';
 import { appManifest, appSchema, registrationUrl, type AppAccess } from './github-app';
 import { limitsSchema, type Limits } from './limits';
@@ -53,13 +53,16 @@ export const limitsQuery = () => queryOptions({ queryKey: limitsKey, queryFn: ()
 export const saveLimits = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])
     .validator(limitsSchema)
-    .handler(({ data }) => coordinator().saveSettings(data));
+    .handler(async ({ data, context }) => {
+        if (await coordinator().saveLimits(context.member.sessionId, data)) forbid(adminOnlyMessage);
+    });
 
 export const startManifest = createServerFn({ method: 'POST' })
     .middleware([requireAppCreator])
     .validator(appSchema)
     .handler(async ({ data, context }) => {
         const state = await coordinator().createState(context.stateOwner, 'register');
+        if (!state) forbid(adminOnlyMessage);
         return {
             action: registrationUrl(data.organization, state),
             manifest: JSON.stringify(appManifest(getRequestUrl().origin, data.name)),
@@ -68,7 +71,7 @@ export const startManifest = createServerFn({ method: 'POST' })
 
 export const startInstallation = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])
-    .handler(async ({ context }): Promise<string> => await coordinator().installationUrl(context.member.sessionId));
+    .handler(async ({ context }): Promise<string> => (await coordinator().installationUrl(context.member.sessionId)) ?? forbid(adminOnlyMessage));
 
 export const checkAppDeleted = createServerFn({ method: 'GET' })
     .middleware([requireMember])

@@ -104,7 +104,7 @@ export async function readSignedInUser(accessToken: string) {
     const contactEmail = await client.request('GET /user/emails', { per_page }).then(
         ({ data }) => data.find((address) => address.primary && address.verified)?.email ?? null,
         (error) => {
-            if (error instanceof RequestError && (error.status === 403 || error.status === 404)) return undefined;
+            if (error instanceof RequestError && (error.status === 403 || error.status === 404)) return null;
             throw error;
         }
     );

@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
 import { Field } from '~/components/app/field';
+import { GitHubSignIn } from '~/components/app/github-sign-in';
 import { Shell } from '~/components/app/shell';
 import { Help } from '~/components/dashboard/job-field';
 import { CreateAppForm } from '~/components/dashboard/setup-steps';
@@ -10,7 +11,6 @@ import { Button } from '~/components/ui/button';
 import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { redeemSetupCode, requestSetupCode } from '~/lib/auth';
-import { signInWithGitHub } from '~/lib/auth-client';
 import { claimSchema, setupCodeExample } from '~/lib/claim';
 import { workerLogsUrl, workerName } from '~/lib/cloudflare';
 
@@ -106,36 +106,24 @@ function SetupCodeForm(): ReactNode {
     );
 }
 
-function FirstSignIn({ failure }: { failure: string | undefined }): ReactNode {
-    const signIn = useMutation({ mutationFn: () => signInWithGitHub('/setup') });
-    const message = signIn.error?.message ?? failure;
-    return (
-        <>
-            <p className="text-sm">The first GitHub account to sign in from this browser becomes the admin.</p>
-            {message && (
-                <p role="alert" className="text-destructive text-sm">
-                    {message}
-                </p>
-            )}
-            <Button variant="brand" className="min-h-11" disabled={signIn.isPending} onClick={() => signIn.mutate()}>
-                <Icon name="github" size={16} />
-                Sign in with GitHub
-            </Button>
-        </>
-    );
-}
-
-export function ClaimInstallation({ claiming, github, failure }: { claiming: boolean; github: boolean; failure?: string }): ReactNode {
-    if (claiming) {
+export function ClaimInstallation({ claim, failure }: { claim: { github: boolean } | null; failure?: string }): ReactNode {
+    if (claim) {
         return (
             <ClaimFrame
                 description={
-                    github
+                    claim.github
                         ? 'The GitHub App exists. Sign in with GitHub to finish claiming.'
                         : 'Create the GitHub App that runs your jobs and signs you in.'
                 }
             >
-                {github ? <FirstSignIn failure={failure} /> : <CreateAppForm organization="" label="Create GitHub App" />}
+                {claim.github ? (
+                    <>
+                        <p className="text-sm">The first GitHub account to sign in from this browser becomes the admin.</p>
+                        <GitHubSignIn callbackURL="/setup" failure={failure} />
+                    </>
+                ) : (
+                    <CreateAppForm organization="" label="Create GitHub App" />
+                )}
             </ClaimFrame>
         );
     }
