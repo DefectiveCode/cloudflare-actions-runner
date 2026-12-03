@@ -6,7 +6,7 @@ import { appManifest, compareAccess } from '../app/lib/github-app';
 import { releaseLimits } from '../app/lib/limits';
 import { claimCookie, livePath, sessionEnded, signedOutMessage } from '../app/lib/session';
 import type { Role } from '../app/lib/team';
-import { auth, authorize, buildApp, call, claim as claimInstallation, deploy, redeem, registerApp, startGitHubSignIn, visit } from './app';
+import { auth, authorize, buildApp, call, claim as claimInstallation, deploy, redeem, registerApp, startGitHubSignIn, stateIn, visit } from './app';
 import { fakeGitHub, githubUsers } from './github-api';
 import { repository } from './payloads';
 import { coordinator, storage } from './runtime';
@@ -483,5 +483,25 @@ test('an app still converting on GitHub is dropped when the claim that started i
         const [status] = await registerApp(base, held);
 
         expect([revoke, status, await count('app')]).toEqual([revoke, 403, 0]);
+    }
+}, 90_000);
+
+test('an installation still listing repositories is not adopted once its admin loses the right to connect it', async () => {
+    for (const revoke of ['demoted', 'signed out', 'uninstalled'] as const) {
+        const { claim, join, userId, server, post, page, owner, github, count } = await installation();
+        const first = await claim();
+        const second = await join(first, 'octocat', 'admin');
+        const secondId = await userId(second);
+        const install = await (await server('startInstallation', second)).text();
+        github.state.beforeRepositories = async () => {
+            github.state.beforeRepositories = undefined;
+            if (revoke === 'demoted') expect((await server('changeMemberRole', first, 'POST', { id: secondId, role: 'viewer' })).status).toBe(200);
+            if (revoke === 'signed out') expect((await post('sign-out', { cookie: second })).status).toBe(200);
+            if (revoke === 'uninstalled') await owner.uninstall();
+        };
+
+        const [status] = await page(`/github/installed?installation_id=99&state=${stateIn(install)}`, second);
+
+        expect([revoke, status, await count('app WHERE installation_id IS NOT NULL')]).toEqual([revoke, 403, 0]);
     }
 }, 90_000);

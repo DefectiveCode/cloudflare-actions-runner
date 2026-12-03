@@ -279,7 +279,7 @@ export class Coordinator extends DurableObject<Env> {
         const previous = this.app();
         const replaceable = await this.appDeleted();
         const app = await this.within(convertManifest(code));
-        if (this.ctx.storage.kv.get('uninstalling') || !this.mayCreateApp(sessionId)) return null;
+        if (!this.maySetUpApp(sessionId)) return null;
         if (replaceable) this.ctx.storage.sql.exec('DELETE FROM app WHERE app_id = ?', previous!.app_id);
         const stored = this.ctx.storage.sql
             .exec(
@@ -306,7 +306,7 @@ export class Coordinator extends DurableObject<Env> {
         const app = this.app();
         if (app?.installation_id === installationId) return true;
         if (!app || !this.consumeState(sessionId, state, 'install')) return false;
-        return this.adoptInstallation(app, installationId, app.installation_id);
+        return this.adoptInstallation(app, installationId, app.installation_id, () => this.maySetUpApp(sessionId));
     }
 
     async refreshInstallation(installationId: number) {
@@ -468,7 +468,8 @@ export class Coordinator extends DurableObject<Env> {
             .toArray()[0];
     }
 
-    protected mayCreateApp(stateOwner: string) {
+    protected maySetUpApp(stateOwner: string) {
+        if (this.ctx.storage.kv.get('uninstalling')) return false;
         return isAdminSession(this.db, stateOwner) || (!isClaimed(this.db) && isLiveClaimId(this.db, stateOwner));
     }
 
@@ -483,9 +484,10 @@ export class Coordinator extends DurableObject<Env> {
         return consumed.toArray().length > 0;
     }
 
-    protected async adoptInstallation({ app_id, private_key }: StoredApp, installationId: number, expected: number | null) {
+    protected async adoptInstallation({ app_id, private_key }: StoredApp, installationId: number, expected: number | null, permitted = () => true) {
         const client = connectGitHub({ appId: app_id, privateKey: private_key, installationId });
         const repositories = await this.within(client.repositories());
+        if (!permitted()) return false;
         const adopted = this.ctx.storage.sql
             .exec('UPDATE app SET installation_id = ? WHERE app_id = ? AND installation_id IS ? RETURNING id', installationId, app_id, expected)
             .toArray();
