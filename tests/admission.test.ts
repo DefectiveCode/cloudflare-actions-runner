@@ -748,7 +748,8 @@ test('a failed release check keeps the last good result and waits at least an ho
     expect(await stub.releaseCheckCount()).toBe(2);
 });
 
-const forkRun = (id: number, headRepoId: number) => ({ id, run_attempt: 1, head_repository: { id: headRepoId }, pull_requests: [] }) as never;
+const forkRun = (id: number, headRepoId: number) =>
+    ({ id, run_attempt: 1, event: 'pull_request', head_repository: { id: headRepoId }, pull_requests: [] }) as never;
 
 test('a job waits for its run, and a forked pull request gets no runner until forks are allowed', async () => {
     const { stub, send, launches } = await installation('forks');
@@ -1010,4 +1011,29 @@ test('a queued run listed by GitHub is backfilled with its attempt and fork flag
         { run_id: 5, attempt: 1, fork: 0 },
         { run_id: 6, attempt: 1, fork: 0 },
     ]);
+});
+
+const runOf = (id: number, headRepoId: number | null, changes: object = {}) =>
+    ({
+        id,
+        run_attempt: 1,
+        event: 'pull_request',
+        head_repository: headRepoId === null ? null : { id: headRepoId },
+        pull_requests: [],
+        ...changes,
+    }) as never;
+
+test('only pull request events can be forks, and the latest attempt decides', async () => {
+    const { stub, send, launches } = await installation('fork-events');
+    await stub.awaitRuns();
+    await stub.saveSettings({ ...releaseLimits, concurrent: 9 });
+    await stub.recordRun('push', repository, runOf(1, null, { event: 'push' }));
+    await stub.recordRun('gone', repository, runOf(2, null));
+    await stub.recordRun('review', repository, runOf(3, 555, { event: 'pull_request_review' }));
+    await stub.recordRun('first', repository, runOf(4, repository.id));
+    await stub.recordRun('second', repository, runOf(4, 555, { run_attempt: 2 }));
+    for (const id of [1, 2, 3, 4]) await send(id, { run_id: id, labels: [`cloudflare=${id}/runner=lite`] });
+
+    expect((await launches()).map((row) => row.label)).toEqual(['cloudflare=1/runner=lite']);
+    expect((await stub.snapshot(1)).blocked).toEqual([2, 3, 4]);
 });

@@ -120,6 +120,9 @@ function launchRecords(sql: SqlStorage, where: string, ...values: SqlStorageValu
         .toArray() as unknown as Snapshot['launches'][number][];
 }
 
+export const latestFork = (repo: string, run: string) =>
+    `(SELECT fork FROM runs WHERE runs.repo_id = ${repo} AND runs.run_id = ${run} ORDER BY attempt DESC LIMIT 1)`;
+
 export function readSpending(sql: SqlStorage, cap: number | null, now: number) {
     if (cap === null) return null;
     const { startsAt, endsAt } = billingMonth(now);
@@ -442,7 +445,7 @@ export function readSnapshot(
             : sql
                   .exec<{ id: number }>(
                       `SELECT job_id AS id FROM jobs WHERE status = 'queued'
-                      AND EXISTS (SELECT 1 FROM runs WHERE runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.fork = 1)`
+                      AND ${latestFork('jobs.repo_id', 'jobs.run_id')} = 1`
                   )
                   .toArray()
                   .map(({ id }) => id),

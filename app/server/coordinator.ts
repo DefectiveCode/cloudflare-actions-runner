@@ -19,7 +19,7 @@ import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { invite, rateLimit, session, user, verification } from './auth-schema';
 import { noteCommit, pruneChecks, publishChecks } from './checks';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, rateLimitDelay, type GitHubClient } from './github';
-import { readEstimates, readRunCommit, readSnapshot, readSpending, readWorkflows, searchRecords } from './queries';
+import { latestFork, readEstimates, readRunCommit, readSnapshot, readSpending, readWorkflows, searchRecords } from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
 import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
 import type { Env } from './env';
@@ -43,6 +43,7 @@ const redeliveryHorizonMs = 3 * 24 * 60 * 60 * 1000;
 const redeliveriesPerPass = 50;
 const deliverySettleMs = 60 * 1000;
 const redeliveredEvents: string[] = [...appEvents.map(({ event }) => event), 'installation', 'installation_repositories'];
+const pullRequestEvents = ['pull_request', 'pull_request_target', 'pull_request_review', 'pull_request_review_comment'];
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
 WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
@@ -1119,7 +1120,7 @@ export class Coordinator extends DurableObject<Env> {
                 JOIN repositories ON repositories.repo_id = jobs.repo_id
                 LEFT JOIN labels ON labels.repo_id = jobs.repo_id AND labels.label = jobs.label
                 WHERE jobs.status = 'queued' AND jobs.misses <= ? AND (labels.next_launch_at IS NULL OR labels.next_launch_at <= ?)
-                    AND (? OR EXISTS (SELECT 1 FROM runs WHERE runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.fork = 0))
+                    AND (? OR ${latestFork('jobs.repo_id', 'jobs.run_id')} = 0)
                 GROUP BY jobs.repo_id, jobs.label
                 ORDER BY MIN(jobs.queued_at)`,
                 retries,
@@ -1298,7 +1299,7 @@ export class Coordinator extends DurableObject<Env> {
             run.display_title ?? null,
             run.path,
             run.pull_requests[0]?.number ?? null,
-            Number(run.head_repository?.id !== repositoryId)
+            Number(pullRequestEvents.includes(run.event) && run.head_repository?.id !== repositoryId)
         );
     }
 
