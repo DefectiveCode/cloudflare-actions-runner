@@ -1,14 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ErrorComponent, useRouter, type ErrorComponentProps } from '@tanstack/react-router';
-import { isUpdating, updatingAttempts, updatingRetryMs } from '~/lib/updating';
+import { isUpdating, updatingRetryMs, withinUpdateWindow } from '~/lib/updating';
 
 export function RouteError(props: ErrorComponentProps): ReactNode {
     const router = useRouter();
     const [attempt, setAttempt] = useState(0);
-    const updating = isUpdating(props.error) && attempt < updatingAttempts;
+    const [gaveUp, setGaveUp] = useState(false);
+    const updating = isUpdating(props.error) && !gaveUp;
     useEffect(() => {
         if (!updating) return;
         const timer = window.setTimeout(() => {
+            if (!withinUpdateWindow(Date.now())) return setGaveUp(true);
             setAttempt(attempt + 1);
             void router.invalidate();
         }, updatingRetryMs);

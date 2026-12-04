@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from '@tanstack/react-router';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { RouteError } from '../app/components/app/route-error';
-import { isUpdating, retryWhileUpdating } from '../app/lib/updating';
+import { isUpdating, retryWhileUpdating, updatingWindowMs, withinUpdateWindow } from '../app/lib/updating';
 import { start } from './runtime';
 
 const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
@@ -44,4 +44,12 @@ test('the error a newer Worker gets from an older Durable Object reads as updati
     expect(calm).toContain('Updating…');
     expect(calm).not.toContain('Something went wrong');
     expect(render(new Error('Nope'))).toContain('Something went wrong');
+});
+
+test('retrying gives up after a streak longer than the window, and a quiet spell starts a new one', () => {
+    const start = 1_000_000;
+    const retries = Array.from({ length: updatingWindowMs / 10_000 + 1 }, (_, index) => withinUpdateWindow(start + index * 10_000));
+    expect(retries.slice(0, -1).every(Boolean)).toBe(true);
+    expect(retries.at(-1)).toBe(false);
+    expect(withinUpdateWindow(start + updatingWindowMs + 60_000)).toBe(true);
 });
