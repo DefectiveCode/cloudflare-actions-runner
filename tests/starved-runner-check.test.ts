@@ -16,6 +16,7 @@ type Scenario = {
     instances?: object[];
     registered?: boolean;
     late?: boolean;
+    hungPolls?: boolean;
     finishWithin?: string;
     gh?: string;
 };
@@ -31,6 +32,7 @@ async function check({
     instances = [{ name: 'runner-own', state: 'inactive' }],
     registered = false,
     late = false,
+    hungPolls = false,
     finishWithin = '0.025',
     gh,
 }: Scenario = {}) {
@@ -46,7 +48,7 @@ async function check({
 *actions/runners*"${runnerLabel(42, 'lite')}"*) echo x >> "${fake}/listed"; if ${registered} || [ "$(wc -l < "${fake}/listed")" -le 1 ]; then echo runner-own; elif ${late}; then echo runner-late; fi ;;
 *actions/jobs/7/logs*) printf '%s\\n' '${logs}' ;;
 *actions/runs/42/jobs*) echo '${JSON.stringify({ jobs: [job] })}' ;;
-*actions/runs/42*) echo '${JSON.stringify({ status: run, conclusion })}' ;;
+*actions/runs/42*) if ${hungPolls}; then exec sleep 30; fi; echo '${JSON.stringify({ status: run, conclusion })}' ;;
 "run cancel"*) echo x >> "${fake}/canceled" ;;
 *) echo '{"default_branch":"main"}' ;;
 esac`
@@ -112,6 +114,10 @@ async function starvingStep(killedByKernel: boolean) {
     const child = Bun.spawn(['bash', '-e', '-c', body], { env: { ...process.env, PATH: `${fake}:${process.env.PATH}` }, stdout: 'pipe' });
     return { output: await new Response(child.stdout).text(), code: await child.exited };
 }
+
+test('a status poll that hangs before the cancel time cannot take the cancellation’s turn', async () => {
+    expect(await check({ run: 'in_progress', hungPolls: true })).toMatchObject({ ...outcome(1, 'did not finish'), canceled: true });
+}, 15_000);
 
 test('the starving step reports a kernel kill only when the kill counter rose while it ran', async () => {
     const killed = await starvingStep(true);

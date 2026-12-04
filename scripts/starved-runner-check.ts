@@ -33,15 +33,17 @@ function fail(message: string, code = 1): never {
 const left = (until: number) => Math.max(0, until - Date.now());
 const pause = (until: number) => sleep(Math.min(pollMs, left(until)));
 
-async function attempt(until: number, command: string[]) {
+async function poll(until: number, command: string[]) {
     const timeout = left(until);
-    const name = command.slice(0, 3).join(' ');
-    if (!timeout) fail(`FAIL: out of time before ${name}`);
+    if (!timeout) return null;
     const child = Bun.spawn(command, { stdout: 'pipe', stderr: 'inherit', timeout, killSignal: 'SIGKILL' });
     const output = new Response(child.stdout).text();
     const code = await child.exited;
-    if (child.signalCode) fail(`FAIL: out of time waiting for ${name}`);
-    return { code, output: await output };
+    return child.signalCode ? null : { code, output: await output };
+}
+
+async function attempt(until: number, command: string[]) {
+    return (await poll(until, command)) ?? fail(`FAIL: out of time waiting for ${command.slice(0, 3).join(' ')}`);
 }
 
 async function read(until: number, command: string[]) {
@@ -75,22 +77,25 @@ log(`Dispatched https://github.com/${repo}/actions/runs/${id}`);
 
 const launches = new Set<string>();
 const labelled = `.runners[] | select(any(.labels[].name; . == "${runnerLabel(id, 'lite')}")) | .name`;
+const listRunners = ['gh', 'api', '--paginate', `repos/${repo}/actions/runners`, '--jq', labelled];
+const readRun = ['gh', 'api', `repos/${repo}/actions/runs/${id}`];
 
-async function registered(until: number) {
-    const names = await read(until, ['gh', 'api', '--paginate', `repos/${repo}/actions/runners`, '--jq', labelled]);
-    return names.split('\n').filter(Boolean);
-}
-
-async function record(until: number) {
-    const names = await registered(until);
+function remember(listing: string) {
+    const names = listing.split('\n').filter(Boolean);
     for (const name of names) launches.add(name);
     return names;
 }
 
-const readRun = () => api<Run>(finishBy, `repos/${repo}/actions/runs/${id}`);
+const record = async (until: number) => remember(await read(until, listRunners));
+
+async function observe(until: number, command: string[]) {
+    const done = await poll(until, command);
+    if (done && done.code !== 0) fail(`FAIL: ${command.join(' ')} exited with code ${done.code}`);
+    return done?.output;
+}
 
 let canceled = false;
-let run = await readRun();
+let run: Run = { status: 'queued', conclusion: null };
 while (run.status !== 'completed') {
     if (!canceled && Date.now() >= cancelAt) {
         await read(Date.now() + cancelWithinMs, ['gh', 'run', 'cancel', String(id), '--repo', repo]);
@@ -98,11 +103,14 @@ while (run.status !== 'completed') {
         finishBy = Date.now() + finishWithin;
         log('Canceled the run');
     }
-    if (Date.now() >= finishBy) fail('FAIL: GitHub did not finish the run, even after canceling it');
-    await record(finishBy);
+    if (canceled && Date.now() >= finishBy) fail('FAIL: GitHub did not finish the run, even after canceling it');
+    const until = canceled ? finishBy : cancelAt;
+    const state = await observe(until, readRun);
+    if (state) run = JSON.parse(state) as Run;
+    if (run.status === 'completed') break;
+    remember((await observe(until, listRunners)) ?? '');
     log(`Run ${run.status}, ${launches.size} launch(es) registered for it`);
-    await pause(canceled ? finishBy : cancelAt);
-    if (Date.now() < finishBy) run = await readRun();
+    await pause(until);
 }
 log(`GitHub finished the run: ${run.conclusion}`);
 
