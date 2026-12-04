@@ -95,8 +95,11 @@ test('a verified release that unpacks completely replaces the built-in runner', 
 }, 20_000);
 
 test('an archive that fails to unpack or lacks the runner leaves the built-in install untouched', async () => {
-    const whole = await archive((root) => install(root, 'latest'));
-    const truncated = whole.slice(0, whole.length - 40);
+    const whole = await archive(async (root) => {
+        await install(root, 'latest');
+        await Bun.write(join(root, 'externals/node'), crypto.getRandomValues(new Uint8Array(60_000)));
+    });
+    const truncated = whole.slice(0, Math.floor(whole.length / 2));
     const incomplete = await archive((root) => Bun.write(join(root, 'readme'), 'no runner here'));
     for (const bytes of [truncated, incomplete]) {
         served = bytes;
