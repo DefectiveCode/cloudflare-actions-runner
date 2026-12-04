@@ -41,6 +41,8 @@ export function fakeGitHub() {
         requested?: object;
         granted?: object;
         uninstalled?: boolean;
+        demoMissing?: boolean;
+        dispatch?: number;
         failing?: string;
         beforeRepositories?: () => Promise<unknown>;
         beforeUser?: () => Promise<unknown>;
@@ -113,7 +115,18 @@ export function fakeGitHub() {
         }
         if (state.failing && pathname.startsWith(`/repos/${state.failing}/`)) return Response.json({ message: 'broken' }, { status: 500 });
         if (pathname === '/installation/repositories') await state.beforeRepositories?.();
-        if (pathname === '/installation/repositories') return Response.json({ total_count: installed.length, repositories: installed });
+        if (pathname === '/installation/repositories') {
+            const repositories = installed.map((entry) => ({ ...entry, default_branch: 'main' }));
+            return Response.json({ total_count: repositories.length, repositories });
+        }
+        if (pathname.endsWith('/contents/.github%2Fworkflows%2Fdefective-runners-demo.yml')) {
+            return state.demoMissing ? Response.json({ message: 'Not Found' }, { status: 404 }) : Response.json({ type: 'file' });
+        }
+        if (pathname.endsWith('/actions/workflows/defective-runners-demo.yml/dispatches')) {
+            if (state.dispatch === 403) return Response.json({ message: 'Resource not accessible by integration' }, { status: 403 });
+            if (state.dispatch) return Response.json({ message: 'Not Found' }, { status: state.dispatch });
+            return Response.json({ workflow_run_id: 4242, html_url: `https://github.com/${repository.full_name}/actions/runs/4242` });
+        }
         if (pathname.endsWith('/actions/runners/generate-jitconfig')) {
             return Response.json({ runner: { id: 31 }, encoded_jit_config: 'encoded-jit' }, { status: 201 });
         }

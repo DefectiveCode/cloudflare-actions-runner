@@ -33,7 +33,7 @@ function SizeCard({ value, name, className, children }: { value: Size; name: str
 function SizePicker({ value, onChange }: { value: Size; onChange: (value: Size) => void }): ReactNode {
     return (
         <div className="@container">
-            <RadioGroup aria-label="Size" value={value} onValueChange={(next) => onChange(next as Size)} className="grid-cols-2 @md:grid-cols-4">
+            <RadioGroup aria-label="Size" value={value} onValueChange={(next) => onChange(next as Size)} className="grid-cols-2 @xl:grid-cols-4">
                 {instanceNames.map((name) => (
                     <SizeCard key={name} value={name} name={name}>
                         <span className="block">{instanceTypes[name].vcpu} vCPU</span>

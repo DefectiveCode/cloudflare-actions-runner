@@ -1,0 +1,42 @@
+name: Defective Runners demo
+
+on: workflow_dispatch
+
+permissions: {}
+
+jobs:
+  inspect:
+    name: Inspect the runner
+    runs-on: cloudflare=${{ github.run_id }}/runner=basic
+    steps:
+      - name: Show the runner
+        run: |
+          echo "Runner size: basic (0.25 vCPU, 1 GiB RAM, 4 GB disk)"
+          echo "CPUs visible: $(nproc)"
+          grep -m1 'model name' /proc/cpuinfo || true
+          grep -E '^(MemTotal|MemAvailable):' /proc/meminfo
+      - name: Count with timestamps
+        run: |
+          for step in 1 2 3 4 5; do
+            echo "$(date -u +%H:%M:%S) step $step of 5"
+            sleep 2
+          done
+
+  report:
+    name: Write a report
+    needs: inspect
+    runs-on: cloudflare=${{ github.run_id }}/runner=basic
+    steps:
+      - name: Write the report
+        run: |
+          {
+            echo "Defective Runners demo"
+            echo "Finished: $(date -u '+%Y-%m-%d %H:%M:%S') UTC"
+            echo "CPUs visible: $(nproc)"
+            grep '^MemTotal:' /proc/meminfo
+          } | tee report.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-report
+          path: report.txt
+          retention-days: 7

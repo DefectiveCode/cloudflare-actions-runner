@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
 import { CreateAppForm } from '~/components/dashboard/create-app-form';
+import { DemoRunner } from '~/components/dashboard/demo-run';
 import { External } from '~/components/dashboard/external';
 import { WorkflowBuilder } from '~/components/dashboard/workflow-builder';
 import { Help } from '~/components/dashboard/job-field';
@@ -164,9 +165,10 @@ export function TestStep({ firstJob }: { firstJob: Onboarding['firstJob'] }): Re
     return (
         <>
             <p className="text-sm">
-                Pick a size, add the workflow to a repository and run it. This step completes when a job succeeds.
+                Run the demo, or pick a size and add the workflow to a repository yourself. This step completes when a job succeeds.
                 <Help field="runs-on">The workflow setting that tells GitHub which runner a job needs.</Help>
             </p>
+            <DemoRunner />
             <WorkflowBuilder />
             {firstJob === 'succeeded' && (
                 <>

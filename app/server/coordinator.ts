@@ -384,15 +384,18 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async repositorySource(repoId: number) {
-        const app = this.app();
+        const credentials = await this.installationCredentials();
         const [repository] = this.ctx.storage.sql
             .exec<{ full_name: string }>('SELECT full_name FROM repositories WHERE repo_id = ?', repoId)
             .toArray();
-        if (!app?.installation_id || !repository) return null;
-        return {
-            repository: repository.full_name,
-            credentials: { appId: app.app_id, privateKey: app.private_key, installationId: app.installation_id },
-        };
+        if (!credentials || !repository) return null;
+        return { repository: repository.full_name, credentials };
+    }
+
+    async installationCredentials() {
+        const app = this.app();
+        if (!app?.installation_id) return null;
+        return { appId: app.app_id, privateKey: app.private_key, installationId: app.installation_id };
     }
 
     async runSource(repoId: number, runId: number) {
