@@ -44,3 +44,11 @@ test('dates are written in the chosen zone, and unknown zones are rejected', () 
     expect([tokyo.shortDate(at), tokyo.clock(at), tokyo.time(at)]).toEqual(['02 Dec', '05:46', '05:46:15']);
     expect([isTimeZone('Asia/Calcutta'), isTimeZone('UTC'), isTimeZone('Mars/Olympus'), isTimeZone('')]).toEqual([true, true, false, false]);
 });
+
+test('days that follow a skipped midnight still start at local midnight', () => {
+    expect(buckets(records, '2026-09-08T12:00:00Z', 3, 'America/Santiago').map(({ at }) => at)).toEqual([
+        '2026-09-06T04:00:00.000Z',
+        '2026-09-07T03:00:00.000Z',
+        '2026-09-08T03:00:00.000Z',
+    ]);
+});

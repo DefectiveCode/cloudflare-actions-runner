@@ -5,7 +5,7 @@ import { Segmented } from '~/components/app/segmented';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { ChartContainer, type ChartConfig } from '~/components/ui/chart';
 import { money, type Bucket } from '~/lib/activity';
-import { useDates } from '~/lib/dates';
+import { chartPoints } from '~/lib/chart';
 import { quantity } from '~/lib/jobs';
 
 const config = {
@@ -22,21 +22,21 @@ const measures = {
 
 type Measure = keyof typeof measures;
 
-export function DailyChart({ series, days }: { series: readonly Bucket[]; days: number }): ReactNode {
-    const { shortDate, clock, timeZone } = useDates();
+export function DailyChart({ series, days, timeZone }: { series: readonly Bucket[]; days: number; timeZone: string }): ReactNode {
     const [selected, setSelected] = useState<string | null>(null);
     const [measure, setMeasure] = useState<Measure>('jobs');
-    const points = series.map((bucket) => ({ ...bucket, label: days === 1 ? clock(bucket.at) : shortDate(bucket.at) }));
-    const found = points.findIndex((point) => point.label === selected);
+    const points = chartPoints(series, days, timeZone);
+    const labels = new Map(points.map(({ at, label }) => [at, label]));
+    const found = points.findIndex((point) => point.at === selected);
     const index = found === -1 ? points.length - 1 : found;
     const point = points[index];
     const title = days === 1 ? 'Hour by hour' : 'Day by day';
     const select = ({ activeTooltipIndex }: MouseHandlerDataParam) => {
-        if (activeTooltipIndex != null) setSelected(points[Number(activeTooltipIndex)].label);
+        if (activeTooltipIndex != null) setSelected(points[Number(activeTooltipIndex)].at);
     };
     const step = (event: KeyboardEvent) => {
         const offset = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-        if (offset) setSelected(points[Math.min(Math.max(index + offset, 0), points.length - 1)].label);
+        if (offset) setSelected(points[Math.min(Math.max(index + offset, 0), points.length - 1)].at);
     };
     return (
         <Card role="region" aria-labelledby="chart-title" className="min-w-0 gap-3 py-4 sm:py-5">
@@ -78,7 +78,13 @@ export function DailyChart({ series, days }: { series: readonly Bucket[]; days: 
                                 margin={{ top: 4, right: 4, bottom: 0, left: 0 }}
                             >
                                 <CartesianGrid vertical={false} stroke="var(--border)" />
-                                <XAxis dataKey="label" axisLine={false} tickLine={false} minTickGap={12} />
+                                <XAxis
+                                    dataKey="at"
+                                    tickFormatter={(at: string) => labels.get(at)!}
+                                    axisLine={false}
+                                    tickLine={false}
+                                    minTickGap={12}
+                                />
                                 <YAxis
                                     width={measure === 'cost' ? 44 : 28}
                                     allowDecimals={measure === 'cost'}
@@ -98,7 +104,7 @@ export function DailyChart({ series, days }: { series: readonly Bucket[]; days: 
                                         isAnimationActive={false}
                                     />
                                 ))}
-                                <ReferenceArea x1={point.label} x2={point.label} fill="var(--foreground)" fillOpacity={0.05} />
+                                <ReferenceArea x1={point.at} x2={point.at} fill="var(--foreground)" fillOpacity={0.05} />
                             </BarChart>
                         </ChartContainer>
                     </ClientOnly>

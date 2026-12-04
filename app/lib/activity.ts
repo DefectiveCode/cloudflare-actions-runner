@@ -316,7 +316,9 @@ export function buckets({ jobs, launches }: Records, snapshotAt: string, days: n
     const from = periodStart(snapshotAt, days, timeZone);
     const first = new TZDate(Date.parse(from), timeZone);
     const starts =
-        days === 1 ? range(Date.parse(from), Date.parse(snapshotAt) + 1, hour) : range(days).map((index) => addDays(first, index).getTime());
+        days === 1
+            ? range(Date.parse(from), Date.parse(snapshotAt) + 1, hour)
+            : range(days).map((index) => startOfDay(addDays(first, index)).getTime());
     const claimed = claimedLaunches(launches);
     return starts.map((start, index) => {
         const end = starts[index + 1] ?? Infinity;

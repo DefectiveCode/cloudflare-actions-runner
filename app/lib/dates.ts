@@ -34,6 +34,7 @@ export const dateFormats = memoize((timeZone: string) => {
             const { hour, minute, second } = parts(value);
             return `${hour}:${minute}:${second}`;
         },
+        zoneName: (value: string) => parts(value).timeZoneName,
         dateTime: (value: string) => {
             const { day, month, year, hour, minute, second, timeZoneName } = parts(value);
             return `${day} ${month} ${year} ${hour}:${minute}:${second} ${timeZoneName}`;

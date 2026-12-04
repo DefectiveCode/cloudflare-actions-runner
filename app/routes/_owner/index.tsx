@@ -97,7 +97,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
             </div>
             <Summary records={records} snapshotAt={snapshotAt} />
             <div className="grid gap-4 sm:gap-5 lg:grid-cols-[1.6fr_1fr]">
-                <DailyChart series={data.series[days]!} days={days} />
+                <DailyChart series={data.series[days]!} days={days} timeZone={data.timeZone} />
                 <RunnerProblems records={records} jobs={jobs} snapshotAt={snapshotAt} />
             </div>
             <History
