@@ -183,7 +183,7 @@ Each member enters **Email for reports** on the Settings page and confirms it wi
 | Daily report   | Every day at 08:00, covering the day before; skipped with no activity | Off                                       |
 | Upgrade notice | When a newer version of the installation is known; admins only        | On                                        |
 
-Times use the sending time zone. A report not sent on its day, for example because email was turned on later that day, is not sent afterwards. A send that Cloudflare refuses is retried twice; one that gets no answer is not repeated, so nothing arrives twice. Both appear on the **Health** page. Estimated cost in reports is the same [estimate](#cost-estimates) the dashboard shows.
+Times use the sending time zone. A report not sent on its day, for example because email was turned on later that day, is not sent afterwards. A send that Cloudflare refuses is retried twice; one that gets no answer is not repeated, so nothing arrives twice. A report that cannot be prepared is tried again later the same day. All three appear on the **Health** page. Estimated cost in reports is the same [estimate](#cost-estimates) the dashboard shows.
 
 Every report has an unsubscribe link and the [one-click unsubscribe headers](https://developers.cloudflare.com/email-service/reference/headers/). If you [protect the Worker with Cloudflare Access](#cloudflare-access), [make the `email` path public](#let-github-and-email-links-through-first), or recipients are asked to sign in to confirm or unsubscribe and mail providers cannot do either.
 

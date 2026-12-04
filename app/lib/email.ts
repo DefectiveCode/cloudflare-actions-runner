@@ -44,7 +44,7 @@ export type SendFailure = Readonly<{
     type: ReportType;
     period: string;
     name: string;
-    state: 'failed' | 'unknown';
+    state: 'failed' | 'unknown' | 'unprepared';
     attempts: number;
     error: string | null;
     at: string;

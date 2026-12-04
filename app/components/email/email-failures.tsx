@@ -2,9 +2,15 @@ import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { SectionCard } from '~/components/app/section-card';
 import { useDates } from '~/lib/dates';
-import { reportNames } from '~/lib/email';
+import { reportNames, type SendFailure } from '~/lib/email';
 import { emailFailuresQuery } from '~/lib/email-actions';
 import { quantity } from '~/lib/jobs';
+
+const states: Record<SendFailure['state'], (send: SendFailure) => string> = {
+    failed: ({ attempts }) => `Failed after ${quantity(attempts, 'attempt')}`,
+    unknown: () => 'No answer from the email service, so it is not sent again',
+    unprepared: () => 'The report could not be prepared, so nothing was handed to the email service',
+};
 
 export function EmailFailures(): ReactNode {
     const { data } = useQuery(emailFailuresQuery());
@@ -20,9 +26,7 @@ export function EmailFailures(): ReactNode {
                             {reportNames[send.type]} for {send.name} · {send.period}
                         </p>
                         <p className="text-muted-foreground text-xs wrap-anywhere">
-                            {send.state === 'failed'
-                                ? `Failed after ${quantity(send.attempts, 'attempt')}`
-                                : 'No answer from the email service, so it is not sent again'}
+                            {states[send.state](send)}
                             {` · ${dateTime(send.at)}`}
                             {send.error && ` · ${send.error}`}
                         </p>

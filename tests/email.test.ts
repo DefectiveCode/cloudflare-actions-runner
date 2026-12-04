@@ -341,7 +341,7 @@ test('the daily report skips a day without activity, and an upgrade notice reach
 
     await owner.mailAt(tuesday);
     expect(await recipients()).toEqual([]);
-    expect(await ledger()).toEqual([{ type: 'daily', period: '2027-03-02', user_id: 'ada', status: 'skipped', attempts: 1 }]);
+    expect(await ledger()).toEqual([]);
 
     await owner.offer({ version: '2.0.0', url: 'https://github.com/DefectiveCode/cloudflare-actions-runner/releases' });
     await owner.mailAt(tuesday + 5 * 60_000);
@@ -349,6 +349,29 @@ test('the daily report skips a day without activity, and an upgrade notice reach
 
     const sent = await owner.takeMail();
     expect(sent.map(({ to, subject }) => [to, subject])).toEqual([['ada@example.com', 'Defective Runners 2.0.0 is available']]);
+});
+
+test('a report that cannot be prepared is not claimed, shows as a preparation error and is sent once it can be', async () => {
+    const { owner, sql, enable, ledger, recipients } = await mailbox('unprepared');
+    await enable();
+    await owner.saveReportSubscriptions('ada', { weekly: true, daily: true, upgrade: true });
+    await sql.exec('ALTER TABLE launches RENAME TO hidden_launches');
+    await owner.mailAt(mondayMorning);
+
+    const failures = await owner.emailFailures();
+    expect(failures.map(({ type, state, attempts }) => [type, state, attempts]).sort()).toEqual([
+        ['daily', 'unprepared', 0],
+        ['weekly', 'unprepared', 0],
+    ]);
+    expect(failures[0].error).toContain('launches');
+    expect(await recipients()).toEqual([]);
+
+    await sql.exec('ALTER TABLE hidden_launches RENAME TO launches');
+    await owner.mailAt(mondayMorning + 20 * 60_000);
+
+    expect(await recipients()).toEqual(['ada@example.com']);
+    expect(await ledger()).toEqual([{ type: 'weekly', period: '2027-03-01', user_id: 'ada', status: 'sent', attempts: 1 }]);
+    expect(await owner.emailFailures()).toEqual([]);
 });
 
 test('the alarm tick delivers due reports after the runner pass', async () => {

@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNotNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, lt, lte, or, sql } from 'drizzle-orm';
 import { jwtVerify, SignJWT } from 'jose';
 import { once } from 'es-toolkit';
 import {
@@ -172,14 +172,17 @@ export class Mailer {
             .where(
                 and(
                     gt(emailSends.claimedAt, now - failureWindowMs),
-                    or(eq(emailSends.status, 'failed'), and(eq(emailSends.status, 'sending'), lt(emailSends.claimedAt, now - unsettledAfterMs)))
+                    or(
+                        inArray(emailSends.status, ['failed', 'unprepared']),
+                        and(eq(emailSends.status, 'sending'), lt(emailSends.claimedAt, now - unsettledAfterMs))
+                    )
                 )
             )
             .orderBy(desc(emailSends.claimedAt))
             .all()
             .map(({ status, claimedAt, ...send }) => ({
                 ...send,
-                state: status === 'failed' ? 'failed' : 'unknown',
+                state: status === 'failed' || status === 'unprepared' ? status : 'unknown',
                 at: new Date(claimedAt).toISOString(),
             }));
     }
@@ -197,18 +200,21 @@ export class Mailer {
 
     protected async deliverPeriod(due: Due, settings: Stored, now: number) {
         const report = once(() => readReport(this.options.storage.sql, due as DuePeriod, new Date(now).toISOString()));
-        for (const { userId } of this.subscribers(due.type)) {
+        for (const { userId, address } of this.subscribers(due.type)) {
             if (this.options.storage.kv.get('uninstalling')) return;
-            const [recipient] = this.subscribers(due.type, userId);
-            if (!recipient || !this.claim(due, userId, now)) continue;
-            if (due.type === 'daily' && report().empty) {
-                this.settle(due, userId, { status: 'skipped' });
+            if (!this.claimable(due, userId, now)) continue;
+            const prepared = await this.prepare(due, settings, userId, report).catch((error: Error) => error);
+            if (prepared instanceof Error) {
+                console.error(`The ${due.type} email could not be prepared`, prepared.message);
+                this.unprepared(due, userId, now, prepared.message);
                 continue;
             }
-            const outcome = await this.compose(due, settings, userId, report).then(
-                ({ content, unsubscribeUrl }) => this.post(recipient.address, content, unsubscribeUrl),
-                (error: Error) => ({ refused: true, message: error.message })
-            );
+            if (!prepared) {
+                this.options.db.delete(emailSends).where(this.entry(due, userId)).run();
+                continue;
+            }
+            if (!this.claim(due, userId, now)) continue;
+            const outcome = await this.post(address, prepared.content, prepared.unsubscribeUrl);
             if (outcome) console.error(`The ${due.type} email was not sent`, outcome.message);
             this.settle(
                 due,
@@ -220,6 +226,11 @@ export class Mailer {
                       : { error: outcome.message }
             );
         }
+    }
+
+    protected async prepare(due: Due, settings: Stored, userId: string, report: () => ReturnType<typeof readReport>) {
+        if (due.type === 'daily' && report().empty) return null;
+        return this.compose(due, settings, userId, report);
     }
 
     protected async compose(due: Due, settings: Stored, userId: string, report: () => ReturnType<typeof readReport>) {
@@ -246,27 +257,49 @@ export class Mailer {
         return { content, unsubscribeUrl };
     }
 
-    protected claim({ type, period }: Due, userId: string, now: number) {
+    protected entry({ type, period }: Due, userId: string) {
+        return and(eq(emailSends.type, type), eq(emailSends.period, period), eq(emailSends.userId, userId));
+    }
+
+    protected retryable(now: number) {
+        return and(inArray(emailSends.status, ['failed', 'unprepared']), lte(emailSends.attempts, retries), lte(emailSends.retryAt, now))!;
+    }
+
+    protected claimable(due: Due, userId: string, now: number) {
+        const [row] = this.options.db
+            .select({ open: sql<number>`${this.retryable(now)}` })
+            .from(emailSends)
+            .where(this.entry(due, userId))
+            .all();
+        return !row || Boolean(row.open);
+    }
+
+    protected claim(due: Due, userId: string, now: number) {
         return (
             this.options.db
                 .insert(emailSends)
-                .values({ type, period, userId, status: 'sending', claimedAt: now })
+                .values({ type: due.type, period: due.period, userId, status: 'sending', claimedAt: now })
                 .onConflictDoUpdate({
                     target: [emailSends.type, emailSends.period, emailSends.userId],
-                    set: { status: 'sending', claimedAt: now, attempts: sql`${emailSends.attempts} + 1`, retryAt: null },
-                    setWhere: and(eq(emailSends.status, 'failed'), lte(emailSends.attempts, retries), lte(emailSends.retryAt, now)),
+                    set: { status: 'sending', claimedAt: now, attempts: sql`${emailSends.attempts} + 1`, retryAt: null, error: null },
+                    setWhere: this.retryable(now),
                 })
                 .returning({ userId: emailSends.userId })
                 .all().length > 0
         );
     }
 
-    protected settle({ type, period }: Due, userId: string, values: Partial<typeof emailSends.$inferInsert>) {
+    protected unprepared({ type, period }: Due, userId: string, now: number, error: string) {
+        const values = { status: 'unprepared' as const, error, claimedAt: now, retryAt: now + retryAfterMs };
         this.options.db
-            .update(emailSends)
-            .set(values)
-            .where(and(eq(emailSends.type, type), eq(emailSends.period, period), eq(emailSends.userId, userId)))
+            .insert(emailSends)
+            .values({ type, period, userId, attempts: 0, ...values })
+            .onConflictDoUpdate({ target: [emailSends.type, emailSends.period, emailSends.userId], set: values })
             .run();
+    }
+
+    protected settle(due: Due, userId: string, values: Partial<typeof emailSends.$inferInsert>) {
+        this.options.db.update(emailSends).set(values).where(this.entry(due, userId)).run();
     }
 
     protected subscribers(type: ReportType, userId?: string) {
