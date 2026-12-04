@@ -52,6 +52,8 @@ const searchGroups: Group[] = [
     { key: 'branches', heading: 'Branches', icon: 'code-branch', title: ({ branch }) => branch, note: () => '' },
 ];
 
+const hitKey = (group: Group, { repoId, runId, jobId }: SearchHit) => `${group.key}:${repoId}:${runId}:${jobId}`;
+
 function SearchHitRow({ hit, group }: { hit: SearchHit; group: Group }): ReactNode {
     const { shortDate, clock } = useDates();
     const note = group.note(hit);
@@ -92,6 +94,10 @@ export function JobSearch(): ReactNode {
     const trigger = useRef<HTMLButtonElement>(null);
     const apple = useSyncExternalStore(subscribe, isApple, () => true);
     const { data: found, isPending, isError, isPlaceholderData } = useQuery({ ...searchQuery(query), enabled: open });
+    const first = found && searchGroups.flatMap((group) => found[group.key].map((hit) => hitKey(group, hit)))[0];
+    useEffect(() => {
+        if (first && !isPlaceholderData) setSelected(first);
+    }, [first, query, isPlaceholderData]);
     const focusTrigger = (event: Event) => {
         event.preventDefault();
         trigger.current?.focus({ preventScroll: true });
@@ -177,7 +183,7 @@ export function JobSearch(): ReactNode {
                                 found[group.key].length > 0 && (
                                     <CommandGroup key={group.key} heading={group.heading}>
                                         {found[group.key].map((hit) => {
-                                            const key = `${group.key}:${hit.repoId}:${hit.runId}:${hit.jobId}`;
+                                            const key = hitKey(group, hit);
                                             return (
                                                 <CommandItem
                                                     key={key}
