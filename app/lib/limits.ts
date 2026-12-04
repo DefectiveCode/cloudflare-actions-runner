@@ -25,6 +25,8 @@ const retries = {
     hint: 'Replacement attempts when a runner fails before picking up a job.',
 } as const;
 
+export const limitsIntro = 'Caps on what can run, and for how long. Changes apply to new runners.';
+
 export const limitFields = [concurrent, unclaimed, lifetime, retries];
 
 const atLeast = ({ min }: { min: number }) => z.union([z.number(), z.string().trim().min(1).transform(Number)]).pipe(z.number().int().min(min));
