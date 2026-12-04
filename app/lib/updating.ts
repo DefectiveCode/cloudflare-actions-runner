@@ -1,60 +1,23 @@
-import { onlineManager, type QueryClient, type QueryKey } from '@tanstack/react-query';
-
-export const updatingRetryMs = 2000;
-export const updatingWindowMs = 3 * 60 * 1000;
+export const updatingRetryMs = 10 * 1000;
+export const updatingRetries = 18;
 
 const missingMethod = /^The RPC receiver does not implement the method "[\w$]+"\.$/;
 
-const failing = new Set<string>();
-let deadline: number | undefined;
-
 export const isUpdating = (error: unknown) => error instanceof Error && missingMethod.test(error.message);
 
-export function withinUpdateWindow(now: number) {
-    deadline ??= now + updatingWindowMs;
-    return now < deadline;
-}
+export const updatingRetry = {
+    retry: (failures: number, error: Error) => typeof document !== 'undefined' && failures < updatingRetries && isUpdating(error),
+    retryDelay: updatingRetryMs,
+};
 
-export function endIncident() {
-    if (!failing.size) deadline = undefined;
-}
+type Retried = { invalidate: () => Promise<void>; state: { matches: readonly { status: string }[] } };
 
-export const retryWhileUpdating = (_: number, error: Error) => typeof document !== 'undefined' && isUpdating(error) && withinUpdateWindow(Date.now());
+const routeRetries = new WeakMap<Retried, number>();
 
-export const retryable =
-    <Context extends { client: QueryClient; queryKey: QueryKey }, Result>(queryFn: (context: Context) => Result) =>
-    (context: Context) => {
-        const failure = context.client.getQueryState(context.queryKey)?.fetchFailureReason;
-        if (failure && isUpdating(failure) && !withinUpdateWindow(Date.now())) throw failure;
-        return queryFn(context);
-    };
+export const routeMayRetry = (router: Retried) => (routeRetries.get(router) ?? 0) < updatingRetries;
 
-export const updatingRetry = { retry: retryWhileUpdating, retryDelay: updatingRetryMs };
-
-export const trackUpdating = (client: QueryClient) =>
-    client.getQueryCache().subscribe((event) => {
-        const { query, type } = event;
-        if (event.type === 'updated' && event.action.type === 'failed' && isUpdating(event.action.error)) {
-            failing.add(query.queryHash);
-            return;
-        }
-        const removed = type === 'removed';
-        if ((removed || query.state.fetchStatus === 'idle') && failing.delete(query.queryHash) && (removed || !isUpdating(query.state.error))) {
-            endIncident();
-        }
-    });
-
-export async function recover(
-    client: QueryClient,
-    router: { invalidate: (options: { filter: (match: { status: string }) => boolean }) => Promise<void> }
-) {
-    const maySend = () => onlineManager.isOnline() && withinUpdateWindow(Date.now());
-    if (!maySend()) return false;
-    const retried = await client.refetchQueries({ predicate: ({ state }) => isUpdating(state.error) }, { throwOnError: true }).then(
-        () => true,
-        () => false
-    );
-    if (!retried || !maySend()) return false;
-    await router.invalidate({ filter: (match) => match.status === 'error' });
-    return true;
+export async function retryRoute(router: Retried) {
+    routeRetries.set(router, (routeRetries.get(router) ?? 0) + 1);
+    await router.invalidate();
+    if (router.state.matches.every(({ status }) => status === 'success')) routeRetries.delete(router);
 }
