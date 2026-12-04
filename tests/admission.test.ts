@@ -1,10 +1,11 @@
 import { RequestError } from '@octokit/request-error';
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
 import { queuedRows, result } from '../app/lib/activity';
 import { limitsSchema, releaseLimits } from '../app/lib/limits';
-import { rateLimitDelay } from '../app/server/github';
+import { connectGitHub, rateLimitDelay } from '../app/server/github';
 import type { AdmissionCoordinator, TestContainer } from './fixture';
+import { fakeGitHub, privateKey } from './github-api';
 import { repository, workflowJob } from './payloads';
 import { bundle, coordinator, start, storage } from './runtime';
 
@@ -992,4 +993,21 @@ test('a runner that takes a job from a blocked fork is stopped and the job count
     const snapshot = await stub.snapshot(1);
     expect(snapshot.launches.map((launch) => launch.stopReason)).toEqual(['mismatched']);
     expect(result(snapshot.jobs[0], snapshot.launches[0])).toBe('Runner problem');
+});
+
+test('a queued run listed by GitHub is backfilled with its attempt and fork flag', async () => {
+    const { stub, query } = await installation('backfill-rest');
+    const github = fakeGitHub();
+    const fetched = spyOn(globalThis, 'fetch').mockImplementation((async (input: string, init?: RequestInit) => {
+        const response = await github.handle(new Request(input, init));
+        return Object.defineProperty(response, 'url', { value: input });
+    }) as typeof fetch);
+    const queued = await connectGitHub({ appId: 7, privateKey: privateKey('pkcs8'), installationId: 99 }).queuedJobs();
+    fetched.mockRestore();
+
+    await stub.backfill(queued);
+    expect(await query('SELECT run_id, attempt, fork FROM runs ORDER BY run_id')).toEqual([
+        { run_id: 5, attempt: 1, fork: 0 },
+        { run_id: 6, attempt: 1, fork: 0 },
+    ]);
 });

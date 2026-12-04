@@ -143,7 +143,7 @@ export function fakeGitHub() {
             return Response.json({ runner: { id: 31 }, encoded_jit_config: 'encoded-jit' }, { status: 201 });
         }
         if (pathname.endsWith('/actions/runs')) {
-            const found = { id: runs[searchParams.get('status')!], head_repository: { id: repository.id }, pull_requests: null };
+            const found = { id: runs[searchParams.get('status')!], run_attempt: 1, head_repository: { id: repository.id }, pull_requests: null };
             return Response.json({ total_count: 1, workflow_runs: [found] });
         }
         const actions = `/repos/${repository.full_name}/actions`;
