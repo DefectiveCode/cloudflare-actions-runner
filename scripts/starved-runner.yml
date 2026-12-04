@@ -7,8 +7,7 @@ jobs:
     runs-on: cloudflare=${{ github.run_id }}/runner=lite
     timeout-minutes: 10
     steps:
-      - run: |
-          nproc
+      - name: Exhaust memory
+        run: |
           free -m
-          df -h /
-          docker run --rm alpine sh -c 'dd if=/dev/zero of=/dev/shm/fill bs=1M count=512; sleep 600'
+          tail /dev/zero
