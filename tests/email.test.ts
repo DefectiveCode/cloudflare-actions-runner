@@ -49,6 +49,32 @@ async function mailbox(name: string) {
     return { owner, sql, ledger, enable, subscribe, recipients, get };
 }
 
+function seeder(owner: MailCoordinator, windowStart: number) {
+    const at = (offset: number) => new Date(windowStart + offset * 60_000).toISOString();
+    let next = 0;
+    return async (sha: string, file: string | null, name: string, conclusion: string, start: number, minutes = 5) => {
+        const id = ++next;
+        const path = `.github/workflows/${file}.yml@refs/heads/main`;
+        if (file) await owner.recordRun(`run-${id}`, repository, { ...workflowRun, id, head_sha: sha, path } as never);
+        await owner.recordJob(`job-${id}`, repository, {
+            ...workflowJob,
+            id,
+            run_id: id,
+            head_sha: sha,
+            workflow_name: 'CI',
+            name,
+            labels: [runnerLabel(id, 'standard-2')],
+            status: 'completed',
+            conclusion,
+            created_at: at(start),
+            started_at: at(start),
+            completed_at: at(start + minutes),
+            runner_id: id,
+        } as never);
+        return id;
+    };
+}
+
 test('reports are due at 08:00 local time and cover whole local days across daylight saving changes', () => {
     const due = (iso: string, enabledAt = 0) =>
         duePeriods(Date.parse(iso), 'America/New_York', enabledAt).map(({ type, period, from, to, previous }) => ({
@@ -183,29 +209,7 @@ test('the report counts each logical job by its latest attempt, and cost and re-
 
 test('a failure followed by a pass in another run of the same commit is a recovery in the period the pass fell', async () => {
     const { owner } = await mailbox('flaky');
-    const at = (offset: number) => new Date(monday - 7 * day + offset * 60_000).toISOString();
-    let next = 0;
-    const job = async (sha: string, file: string | null, name: string, conclusion: string, start: number, minutes = 5) => {
-        const id = ++next;
-        const path = `.github/workflows/${file}.yml@refs/heads/main`;
-        if (file) await owner.recordRun(`run-${id}`, repository, { ...workflowRun, id, head_sha: sha, path } as never);
-        await owner.recordJob(`job-${id}`, repository, {
-            ...workflowJob,
-            id,
-            run_id: id,
-            head_sha: sha,
-            workflow_name: 'CI',
-            name,
-            labels: [runnerLabel(id, 'standard-2')],
-            status: 'completed',
-            conclusion,
-            created_at: at(start),
-            started_at: at(start),
-            completed_at: at(start + minutes),
-            runner_id: id,
-        } as never);
-        return id;
-    };
+    const job = seeder(owner, monday - 7 * day);
     const week = 7 * 24 * 60;
     await job('aaa', 'ci', 'e2e', 'failure', -3000);
     const recovery = await job('aaa', 'ci', 'e2e', 'success', 100);
@@ -518,23 +522,9 @@ test('a day whose only activity is a recovery by a job queued the day before is 
     const { owner, enable, recipients } = await mailbox('recovery-only');
     await enable();
     await owner.saveReportSubscriptions('ada', { weekly: false, daily: true, upgrade: true });
-    const job = async (id: number, conclusion: string, queued: number, completed: number) => {
-        await owner.recordRun(`run-${id}`, repository, { ...workflowRun, id } as never);
-        await owner.recordJob(`job-${id}`, repository, {
-            ...workflowJob,
-            id,
-            run_id: id,
-            labels: [runnerLabel(id, 'standard-2')],
-            status: 'completed',
-            conclusion,
-            created_at: new Date(monday + queued * 60_000).toISOString(),
-            started_at: new Date(monday + queued * 60_000).toISOString(),
-            completed_at: new Date(monday + completed * 60_000).toISOString(),
-            runner_id: id,
-        } as never);
-    };
-    await job(1, 'failure', -2000, -1990);
-    await job(2, 'success', -5, 5);
+    const job = seeder(owner, monday);
+    await job('aaa', 'ci', 'e2e', 'failure', -2000, 10);
+    await job('aaa', 'ci', 'e2e', 'success', -5, 10);
 
     await owner.mailAt(mondayMorning + day);
 
