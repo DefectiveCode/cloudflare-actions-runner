@@ -14,12 +14,12 @@ export function Summary({ records, snapshotAt }: { records: Records; snapshotAt:
             'Finished jobs in this period, including any canceled before a runner picked them up.',
         ],
         ['Succeeded', totals.succeeded, null, 'Jobs GitHub recorded as successful.'],
-        ['Job failures', totals.failed, 'Your workflow', 'The runner worked, but a step in your workflow failed.'],
+        ['Job failures', totals.failed, null, 'The runner worked, but a step in your workflow failed.'],
         [
             'Runner problems',
             totals.problems,
-            'Ours',
-            'Runners that failed to start, were never claimed, or were stopped at the lifetime limit. These are on the runner, not your workflow.',
+            null,
+            'Runners that failed to start, were never claimed, were stopped at the lifetime limit, or were lost mid-job. These are on the runner, not your workflow.',
         ],
         ['Estimated cost', money(totals.cost), 'Includes live runners so far', costHelp],
     ] as const;

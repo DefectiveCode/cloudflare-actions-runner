@@ -12,6 +12,8 @@ import { useDates } from '~/lib/dates';
 import { duration, secondsBetween } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 
+const problemCostHelp = `Estimated compute of the launches in this period that ended as a runner problem: the container failed to start, no job claimed it in time, it hit the maximum lifetime before its job finished, or it was lost mid-job. Runners that finished their job are not counted, even when the job failed. ${costHelp}`;
+
 function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job: Job | undefined; snapshotAt: string }): ReactNode {
     const reason = problemReasons[launch.stopReason];
     const { shortDate, clock, dateTime } = useDates();
@@ -83,13 +85,13 @@ export function RunnerProblems({ records, jobs, snapshotAt }: { records: Records
     return (
         <Card role="region" aria-labelledby="problems-title" className="min-w-0 gap-3 py-4 sm:py-5">
             <CardHeader className="px-4 sm:px-5">
-                <p className="eyebrow">Ours, not your workflow</p>
                 <CardTitle className="section-title">
                     <h2 id="problems-title">Runner problems</h2>
                 </CardTitle>
                 <p className="text-muted-foreground flex items-center gap-1 text-xs">
-                    {money(totalCost(problems, snapshotAt))} of compute wasted
-                    <Help field="wasted cost">{costHelp}</Help>
+                    Cost of runner problems:
+                    <strong className="text-foreground font-semibold tabular-nums">{money(totalCost(problems, snapshotAt))}</strong>
+                    <Help field="cost of runner problems">{problemCostHelp}</Help>
                 </p>
             </CardHeader>
             <CardContent className="px-4 sm:px-5">
