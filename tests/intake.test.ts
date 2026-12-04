@@ -138,7 +138,13 @@ test('runs keep their title and pull request number, and fork runs have none', a
     const untitled = { display_title: undefined, pull_requests: [] };
     expect(await send('run-requested', 'requested')).toBe(204);
     expect(await send('run-in-progress', 'in_progress', untitled)).toBe(204);
-    await send('fork', 'requested', { id: 43, head_branch: 'patch-1', actor: { id: 1, login: 'contributor' }, pull_requests: [] });
+    await send('fork', 'requested', {
+        id: 43,
+        head_branch: 'patch-1',
+        actor: { id: 1, login: 'contributor' },
+        head_repository: { id: 1 },
+        pull_requests: [],
+    });
     expect(await send('rerun-in-progress', 'in_progress', { ...untitled, run_attempt: 2 })).toBe(204);
 
     const row = {
@@ -152,9 +158,10 @@ test('runs keep their title and pull request number, and fork runs have none', a
         title: workflowRun.display_title!,
         workflow_path: workflowRun.path,
         pr_number: 2,
+        fork: 0,
     };
     const rerun = { ...row, attempt: 2, title: null, pr_number: null };
-    const fork = { ...row, run_id: 43, head_branch: 'patch-1', actor: 'contributor', pr_number: null };
+    const fork = { ...row, run_id: 43, head_branch: 'patch-1', actor: 'contributor', pr_number: null, fork: 1 };
     expect(await runs()).toEqual([row, rerun, fork]);
 
     await send('rerun-completed', 'completed', { run_attempt: 2 });
@@ -184,8 +191,8 @@ test('backfill inserts missing jobs and only advances waiting ones, and unrelate
 
     const installation = (await runtime.getDurableObjectNamespace('CONTROLLER')).getByName('installation') as unknown as TestCoordinator;
     await installation.backfill([
-        { repository, jobs: [job(2), job(3), job(8), job(7, { labels: ['ubuntu-latest'] })] as never },
-        { repository: { id: 99, full_name: 'DefectiveCode/other' }, jobs: [job(4, { run_attempt: 2 })] as never },
+        { repository, runs: [], jobs: [job(2), job(3), job(8), job(7, { labels: ['ubuntu-latest'] })] as never },
+        { repository: { id: 99, full_name: 'DefectiveCode/other' }, runs: [], jobs: [job(4, { run_attempt: 2 })] as never },
     ]);
     const rows = (await jobs()).filter((row) => [2, 3, 4, 7, 8].includes(Number(row.job_id)));
     expect(rows.map((row) => [row.repo_id, row.job_id, row.attempt, row.status])).toEqual([

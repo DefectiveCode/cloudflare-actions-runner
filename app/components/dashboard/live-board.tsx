@@ -12,6 +12,7 @@ import { Icon } from '~/components/ui/icon';
 import { profileText } from '~/lib/cloudflare';
 import { lifetimeWarning, progressOf, progressText } from '~/lib/estimate';
 import { branchUrl, duration, elapsedMs, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
+import { forks } from '~/lib/limits';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
 import {
@@ -38,6 +39,7 @@ const queueCopy: Record<QueueState, { label: string; help: string | null }> = {
         label: 'No longer retried',
         help: 'Runners for this job kept going unclaimed past the retry limit, so it no longer launches new ones.',
     },
+    blocked: { label: 'Blocked: forked pull request', help: forks.help },
 };
 
 const dots: Record<QueueState | 'running', string> = {
@@ -46,15 +48,16 @@ const dots: Record<QueueState | 'running', string> = {
     waiting: 'bg-muted-foreground/40',
     paused: 'bg-muted-foreground/40',
     dropped: 'bg-muted-foreground/40',
+    blocked: 'bg-muted-foreground/40',
 };
 
 const rowLimit = 4;
 
 const presence = { layout: 'position', initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0 } } as const;
 
-type JobRowProps = BoardRow & { now: string; lifetime: number };
+type JobRowProps = BoardRow & { now: string; lifetime: number; onLimits?: () => void };
 
-function JobRow({ job, launch, state, estimate, now, lifetime, name = job.name }: JobRowProps & { name?: string }): ReactNode {
+function JobRow({ job, launch, state, estimate, now, lifetime, onLimits, name = job.name }: JobRowProps & { name?: string }): ReactNode {
     const succeeded = result(job, launch) === 'Succeeded';
     const ran = runtime(job, now);
     const queue = state === 'running' || state === 'finished' ? null : queueCopy[state];
@@ -110,6 +113,11 @@ function JobRow({ job, launch, state, estimate, now, lifetime, name = job.name }
                 </Button>
                 {queue?.help && <Help field={queue.label}>{queue.help}</Help>}
             </div>
+            {state === 'blocked' && onLimits && (
+                <Button variant="link" className="h-auto min-h-6 px-2 py-0 text-xs" onClick={onLimits}>
+                    Change in runner limits
+                </Button>
+            )}
             {(progress || notes.length > 0) && (
                 <div className="pointer-events-none space-y-1 px-2 pb-1">
                     {progress && <EstimateBar progress={progress} />}
@@ -253,11 +261,12 @@ type LiveBoardProps = {
     snapshotAt: string;
     limits: Snapshot['limits'];
     onQuery: (query: BoardQuery) => void;
+    onLimits?: () => void;
 };
 
 const empty = { all: 'No running or pending jobs.', running: 'No running jobs.', pending: 'No pending jobs.' };
 
-export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoardProps): ReactNode {
+export function LiveBoard({ board, query, snapshotAt, limits, onQuery, onLimits }: LiveBoardProps): ReactNode {
     const onPage = (page: number) => onQuery({ ...query, page });
     const now = useNow(snapshotAt);
     const cards = board.cards.flatMap((card) => {
@@ -336,7 +345,14 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
                                     {...presence}
                                     className={cn('w-[min(22rem,88%)] shrink-0 snap-start', query.group === 'job' ? 'h-48' : 'h-[26rem]')}
                                 >
-                                    <RunCard rows={rows} pullRequest={pullRequest} group={query.group} now={now} lifetime={limits.lifetime} />
+                                    <RunCard
+                                        rows={rows}
+                                        pullRequest={pullRequest}
+                                        group={query.group}
+                                        now={now}
+                                        lifetime={limits.lifetime}
+                                        onLimits={onLimits}
+                                    />
                                 </motion.li>
                             ))}
                         </AnimatePresence>

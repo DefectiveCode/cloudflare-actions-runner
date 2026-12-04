@@ -410,6 +410,15 @@ export function readSnapshot(
         launches: launchRecords(sql, `launches.rowid IN (${periodLaunches})`, from, lingering),
         changes: readChanges(sql, from),
         estimates: readEstimates(sql, "jobs.status = 'in_progress'"),
+        blocked: limits.forks
+            ? []
+            : sql
+                  .exec<{ id: number }>(
+                      `SELECT job_id AS id FROM jobs WHERE status = 'queued'
+                      AND EXISTS (SELECT 1 FROM runs WHERE runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.fork = 1)`
+                  )
+                  .toArray()
+                  .map(({ id }) => id),
         stalled: sql
             .exec(
                 `SELECT repositories.full_name AS repository, labels.label, NULL AS jobId

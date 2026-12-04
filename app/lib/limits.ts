@@ -25,14 +25,28 @@ const retries = {
     hint: 'Replacements for a runner that fails before picking up a job.',
 } as const;
 
+export const forks = {
+    name: 'forks',
+    label: 'Allow runs from forked pull requests',
+    help: 'Forks run untrusted code on your Cloudflare account, and GitHub recommends not using self-hosted runners for public repositories. While this is off, jobs from forked pull requests never get a runner, so GitHub keeps them queued until it fails them after 24 hours.',
+} as const;
+
 export const limitsIntro = 'Caps on what can run, and for how long. Changes apply to new runners.';
 
 export const limitFields = [concurrent, unclaimed, lifetime, retries];
 
+const checked = z.preprocess((value) => value === true || value === 'on', z.boolean());
+
 const atLeast = ({ min }: { min: number }) => z.union([z.number(), z.string().trim().min(1).transform(Number)]).pipe(z.number().int().min(min));
 
 export const limitsSchema = z
-    .object({ concurrent: atLeast(concurrent), unclaimed: atLeast(unclaimed), lifetime: atLeast(lifetime), retries: atLeast(retries) })
+    .object({
+        concurrent: atLeast(concurrent),
+        unclaimed: atLeast(unclaimed),
+        lifetime: atLeast(lifetime),
+        retries: atLeast(retries),
+        forks: checked,
+    })
     .refine((limits) => limits.unclaimed <= limits.lifetime, {
         path: ['unclaimed'],
         message: 'Unclaimed timeout must not exceed maximum lifetime.',
@@ -40,4 +54,4 @@ export const limitsSchema = z
 
 export type Limits = z.infer<typeof limitsSchema>;
 
-export const releaseLimits: Limits = { concurrent: 2, unclaimed: 5, lifetime: 60, retries: 3 };
+export const releaseLimits: Limits = { concurrent: 2, unclaimed: 5, lifetime: 60, retries: 3, forks: false };

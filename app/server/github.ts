@@ -6,7 +6,7 @@ import { createPrivateKey } from 'node:crypto';
 import { runnerVersion } from '../lib/cloudflare';
 import { compareAccess, type AppGrants, type InstalledAccess } from '../lib/github-app';
 import type { RunnerRelease } from '../lib/runner-version';
-import type { QueuedJobs, Repository, WorkflowJob } from './coordinator';
+import type { QueuedJobs, Repository, WorkflowJob, WorkflowRun } from './coordinator';
 
 export type RepositoryName = { owner: string; repo: string };
 
@@ -167,22 +167,25 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
             const client = await octokit();
             const [owner, repo] = repository.full_name.split('/');
             const jobs: WorkflowJob[] = [];
+            const runs: WorkflowRun[] = [];
             for (const status of activeRunStatuses) {
                 if (!spend()) break;
                 const { data } = await client.request('GET /repos/{owner}/{repo}/actions/runs', { owner, repo, status, per_page, request });
-                for (const { id } of data.workflow_runs) {
+                for (const found of data.workflow_runs) {
                     if (!spend()) break;
                     const run = await client.request('GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs', {
                         owner,
                         repo,
-                        run_id: Number(id),
+                        run_id: Number(found.id),
                         per_page,
                         request,
                     });
-                    jobs.push(...(run.data.jobs.filter((job) => job.status === 'queued') as unknown as WorkflowJob[]));
+                    const queued = run.data.jobs.filter((job) => job.status === 'queued') as unknown as WorkflowJob[];
+                    if (queued.length) runs.push({ ...found, pull_requests: found.pull_requests ?? [] } as unknown as WorkflowRun);
+                    jobs.push(...queued);
                 }
             }
-            return { repository, jobs };
+            return { repository, runs, jobs };
         };
 
         const settled = await Promise.allSettled(shuffle(await repositories()).map(limitAsync(queuedIn, repositoriesAtOnce)));

@@ -97,13 +97,14 @@ export type Snapshot = Readonly<{
     runs: Readonly<Record<string, Run>>;
     changes: readonly Change[];
     estimates: Readonly<Record<number, Estimate>>;
+    blocked: readonly number[];
 }>;
 
-export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped';
+export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped' | 'blocked';
 
 const labelKey = (repository: string, label: string) => `${repository} ${label}`;
 
-export function queuedRows({ jobs, launches, liveRunners, stalled }: Snapshot) {
+export function queuedRows({ jobs, launches, liveRunners, stalled, blocked }: Snapshot) {
     const repositories = new Map(launches.map((launch) => [launch.id, launch.repository]));
     const live = new Set(liveRunners.map(({ launchId }) => launchId));
     const held = new Set(launches.filter(({ id }) => live.has(id)).map(({ jobId }) => jobId));
@@ -112,6 +113,7 @@ export function queuedRows({ jobs, launches, liveRunners, stalled }: Snapshot) {
         ({ launchId, label }) => labelKey(repositories.get(launchId)!, label)
     );
     const state = (job: Job): QueueState => {
+        if (blocked.includes(job.id)) return 'blocked';
         if (stalled.some((entry) => entry.jobId === job.id)) return 'dropped';
         if (stalled.some((entry) => entry.jobId === null && entry.repository === job.repository && entry.label === job.label)) return 'paused';
         const own = labelKey(job.repository, job.label);

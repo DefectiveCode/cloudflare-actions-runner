@@ -6,11 +6,13 @@ import { Shell } from '~/components/app/shell';
 import { DailyChart } from '~/components/dashboard/daily-chart';
 import { HealthStrip } from '~/components/dashboard/health-strip';
 import { History } from '~/components/dashboard/history';
+import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { LiveBoard } from '~/components/dashboard/live-board';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { DashboardSkeleton } from '~/components/dashboard/skeletons';
 import { Summary } from '~/components/dashboard/summary';
 import { defaultBoardQuery, defaultPeriod, periodLabel, periodRecords, periods, type BoardQuery, type Period, type Snapshot } from '~/lib/activity';
+import { useIsAdmin } from '~/lib/member';
 import { filterSchema, type Filter, type HistoryQuery } from '~/lib/search';
 import { boardQuery, historyQuery, snapshotQuery } from '~/lib/snapshot';
 
@@ -56,6 +58,8 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
     const shownBoard = boardSearch(filter);
     const { data: board } = useQuery(boardQuery(shownBoard));
     const history = useQuery(historyQuery(historySearch(filter, days)));
+    const admin = useIsAdmin();
+    const [editingLimits, setEditingLimits] = useState(false);
     return (
         <Shell>
             <div className="pb-1">
@@ -69,6 +73,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                     snapshotAt={snapshotAt}
                     limits={data.limits}
                     query={shownBoard}
+                    onLimits={admin ? () => setEditingLimits(true) : undefined}
                     onQuery={({ show, group, page }) =>
                         navigate({
                             search: (current) => ({
@@ -83,6 +88,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                     }
                 />
             )}
+            {admin && <LimitsDialog limits={data.limits} open={editingLimits} onOpenChange={setEditingLimits} />}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
                 <h2 className="section-title">Activity</h2>
                 <Segmented

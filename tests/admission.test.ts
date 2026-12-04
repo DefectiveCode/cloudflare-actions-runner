@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
-import { result } from '../app/lib/activity';
+import { queuedRows, result } from '../app/lib/activity';
+import { releaseLimits } from '../app/lib/limits';
 import type { AdmissionCoordinator, TestContainer } from './fixture';
 import { repository, workflowJob } from './payloads';
 import { bundle, coordinator, start, storage } from './runtime';
@@ -81,7 +82,7 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
 
     await send(1, {}, repository, 'delivery-0');
     await send(1);
-    await stub.recordRun('run', repository, { id: 42, run_attempt: 1, pull_requests: [] } as never);
+    await stub.recordRun('run', repository, { id: 42, run_attempt: 1, head_repository: repository, pull_requests: [] } as never);
     expect(await launches()).toHaveLength(2);
 
     await send(2, running(first[0].runner_id));
@@ -103,7 +104,7 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
 
 test('the label picks the machine type each launch records and starts, and an unknown type is not ours', async () => {
     const { stub, send, launches, starts } = await installation('machines');
-    await stub.saveSettings({ concurrent: 20, unclaimed: 5, lifetime: 60, retries: 3 });
+    await stub.saveSettings({ concurrent: 20, unclaimed: 5, lifetime: 60, retries: 3, forks: false });
     const types = ['lite', 'basic', 'standard-1', 'standard-2', 'standard-3', 'standard-4'] as const;
     for (const [index, type] of [...types, 'standard-5', '2cpu-linux-x64'].entries()) {
         await send(index + 1, { run_id: index + 1, labels: [`cloudflare=${index + 1}/runner=${type}`] });
@@ -116,7 +117,7 @@ test('the label picks the machine type each launch records and starts, and an un
 
 test('a custom size is admitted in any order and starts the container with that instance', async () => {
     const { stub, send, launches, starts } = await installation('custom');
-    await stub.saveSettings({ concurrent: 20, unclaimed: 5, lifetime: 60, retries: 3 });
+    await stub.saveSettings({ concurrent: 20, unclaimed: 5, lifetime: 60, retries: 3, forks: false });
     const labels = ['cloudflare=1/cpu=2/ram=8/disk=16', 'cloudflare=2/disk=2/cpu=0.5/ram=0.5', 'cloudflare=3/cpu=2/ram=8'];
     for (const [index, label] of labels.entries()) await send(index + 1, { run_id: index + 1, labels: [label] });
     const launched = await launches();
@@ -184,7 +185,7 @@ test('a queued job that is later skipped completes, stops driving launches and l
 
 test('assigned runners stop covering the queue, per repository', async () => {
     const { stub, send, launches } = await installation('repositories');
-    await stub.saveSettings({ concurrent: 8, unclaimed: 5, lifetime: 60, retries: 3 });
+    await stub.saveSettings({ concurrent: 8, unclaimed: 5, lifetime: 60, retries: 3, forks: false });
     const other = { ...repository, id: 99, full_name: 'DefectiveCode/other' };
     await send(1);
     await send(2, {}, other);
@@ -207,10 +208,10 @@ test('failures count once per round, back off, pause the label with one probe an
         await stub.tick();
         await closed();
     };
-    const settings = { concurrent: 5, unclaimed: 5, lifetime: 60, retries: 3 };
+    const settings = { concurrent: 5, unclaimed: 5, lifetime: 60, retries: 3, forks: false };
     await stub.saveSettings(settings);
     await stub.failJit(1000);
-    await stub.backfill([{ repository, jobs: [1, 2, 3, 4, 5].map((id) => ({ ...workflowJob, id })) as never }]);
+    await stub.backfill([{ repository, runs: [], jobs: [1, 2, 3, 4, 5].map((id) => ({ ...workflowJob, id })) as never }]);
     await closed();
     expect(await launches()).toHaveLength(5);
     expect(await label()).toEqual({ failures: 1, backoff: 30_000 });
@@ -281,7 +282,7 @@ test('only jobs that waited through an idle window collect misses, and a stuck j
         await overdue('pickup_by', (await live())[0].name);
         await stub.tick();
     };
-    await stub.saveSettings({ concurrent: 1, unclaimed: 2, lifetime: 60, retries: 1 });
+    await stub.saveSettings({ concurrent: 1, unclaimed: 2, lifetime: 60, retries: 1, forks: false });
     await send(9);
     await send(9, { ...done, conclusion: 'cancelled' });
     await Bun.sleep(5);
@@ -324,7 +325,7 @@ test('only jobs that waited through an idle window collect misses, and a stuck j
 
 test('pickup expiry keeps one retry time while GitHub refuses, and a claim during the delete wins', async () => {
     const { stub, send, query, launches, container, label, overdue, until } = await installation('unclaimed');
-    await stub.saveSettings({ concurrent: 1, unclaimed: 2, lifetime: 60, retries: 3 });
+    await stub.saveSettings({ concurrent: 1, unclaimed: 2, lifetime: 60, retries: 3, forks: false });
     await send(1);
     const [first] = await launches();
     expect(await stub.armed()).toBe(Number(first.pickup_by));
@@ -349,7 +350,7 @@ test('pickup expiry keeps one retry time while GitHub refuses, and a claim durin
     expect((await launches())[0]).toMatchObject({ stopped_at: null, stop_requested_at: null, stop_reason: null });
     expect(await container(first.name).isRunning()).toBe(true);
 
-    await stub.saveSettings({ concurrent: 2, unclaimed: 2, lifetime: 60, retries: 3 });
+    await stub.saveSettings({ concurrent: 2, unclaimed: 2, lifetime: 60, retries: 3, forks: false });
     await send(2);
     const second = (await launches())[1];
     await stub.holdDelete();
@@ -410,7 +411,7 @@ test('one pass runs at a time and records every due stop before it waits on any 
 test('the lifetime deadline holds when probes and deletes hang or throw, and the alarm survives a failed pass', async () => {
     const { stub, send, query, launches, container, overdue, until } = await installation('lifetime');
     const reason = async (index: number) => (await launches())[index]?.stop_reason;
-    await stub.saveSettings({ concurrent: 3, unclaimed: 2, lifetime: 60, retries: 3 });
+    await stub.saveSettings({ concurrent: 3, unclaimed: 2, lifetime: 60, retries: 3, forks: false });
     for (let id = 1; id <= 3; id++) await send(id);
     const [first, second, third] = await launches();
     await send(1, running(first.runner_id));
@@ -473,7 +474,7 @@ test('the lifetime deadline holds when probes and deletes hang or throw, and the
 
 test('hung calls time out, and only an observed exit or a failed start counts as down', async () => {
     const { stub, send, query, launches, container, overdue, until, label, elapse } = await installation('hung');
-    await stub.saveSettings({ concurrent: 2, unclaimed: 2, lifetime: 60, retries: 3 });
+    await stub.saveSettings({ concurrent: 2, unclaimed: 2, lifetime: 60, retries: 3, forks: false });
     await stub.limitCalls(300);
     await stub.holdJit();
     const waiting = send(1);
@@ -533,7 +534,7 @@ test('a completed runner is only recorded as removed once GitHub confirms it', a
 
 test('a container exit frees its slot at once and admits the next queued job', async () => {
     const { stub, send, query, launches, container, label, until } = await installation('installation');
-    await stub.saveSettings({ concurrent: 1, unclaimed: 5, lifetime: 60, retries: 3 });
+    await stub.saveSettings({ concurrent: 1, unclaimed: 5, lifetime: 60, retries: 3, forks: false });
     const settled = async (index: number) => {
         await until(async () => Boolean((await launches())[index]?.runner_id));
         return (await launches())[index];
@@ -575,7 +576,7 @@ test('a container exit frees its slot at once and admits the next queued job', a
 test('a start Cloudflare refuses after accepting the call is a failed start, and a long lifetime still starts', async () => {
     const host = await boot();
     const { stub, send, launches, starts, container, label, closed } = await installation('installation', host);
-    await stub.saveSettings({ concurrent: 1, unclaimed: 5, lifetime: 100_000, retries: 3 });
+    await stub.saveSettings({ concurrent: 1, unclaimed: 5, lifetime: 100_000, retries: 3, forks: false });
     await stub.issueJit('test-quota-refusal');
     await send(1);
     await closed();
@@ -593,7 +594,7 @@ test('lowering the limit drains without stopping runners, and raising it or back
     for (let id = 1; id <= 4; id++) await send(id);
     const before = await launches();
 
-    await stub.saveSettings({ concurrent: 1, unclaimed: 5, lifetime: 60, retries: 3 });
+    await stub.saveSettings({ concurrent: 1, unclaimed: 5, lifetime: 60, retries: 3, forks: false });
     await send(1);
     expect(await launches()).toEqual(before);
 
@@ -606,14 +607,14 @@ test('lowering the limit drains without stopping runners, and raising it or back
     expect(await launches()).toHaveLength(3);
 
     const renamed = { ...repository, full_name: 'DefectiveCode/renamed' };
-    await stub.recordRun('renamed', renamed, { id: 42, run_attempt: 1, pull_requests: [] } as never);
-    await stub.saveSettings({ concurrent: 2, unclaimed: 5, lifetime: 60, retries: 3 });
+    await stub.recordRun('renamed', renamed, { id: 42, run_attempt: 1, head_repository: repository, pull_requests: [] } as never);
+    await stub.saveSettings({ concurrent: 2, unclaimed: 5, lifetime: 60, retries: 3, forks: false });
     expect(await launches()).toHaveLength(4);
     expect((await stub.requests()).at(-1)!.repo).toBe('renamed');
 
-    await stub.saveSettings({ concurrent: 3, unclaimed: 5, lifetime: 60, retries: 3 });
+    await stub.saveSettings({ concurrent: 3, unclaimed: 5, lifetime: 60, retries: 3, forks: false });
     for (const row of await launches()) await stop(row.name);
-    await stub.backfill([{ repository: renamed, jobs: [] }]);
+    await stub.backfill([{ repository: renamed, runs: [], jobs: [] }]);
     expect((await launches()).filter((row) => row.stopped_at === null)).toHaveLength(3);
 });
 
@@ -742,4 +743,35 @@ test('a failed release check keeps the last good result and waits at least an ho
     expect(await stub.releaseCheckDueIn()).toBeLessThanOrEqual(60 * 60_000);
     await check();
     expect(await stub.releaseCheckCount()).toBe(2);
+});
+
+const forkRun = (id: number, headRepoId: number) => ({ id, run_attempt: 1, head_repository: { id: headRepoId }, pull_requests: [] }) as never;
+
+test('a job waits for its run, and a forked pull request gets no runner until forks are allowed', async () => {
+    const { stub, send, launches } = await installation('forks');
+    await stub.awaitRuns();
+    await send(1, { run_id: 1, labels: ['cloudflare=1/runner=lite'] });
+    await send(2, { run_id: 2, labels: ['cloudflare=2/runner=lite'] });
+    expect(await launches()).toEqual([]);
+    expect((await stub.snapshot(1)).blocked).toEqual([]);
+
+    await stub.recordRun('own-run', repository, forkRun(1, repository.id));
+    await stub.recordRun('fork-run', repository, forkRun(2, 555));
+    expect((await launches()).map((row) => row.label)).toEqual(['cloudflare=1/runner=lite']);
+    const blocked = await stub.snapshot(1);
+    expect(blocked.blocked).toEqual([2]);
+    expect(queuedRows(blocked).find(({ job }) => job.id === 2)!.state).toBe('blocked');
+
+    await stub.saveSettings({ ...releaseLimits, forks: true });
+    expect((await launches()).map((row) => row.label)).toEqual(['cloudflare=1/runner=lite', 'cloudflare=2/runner=lite']);
+    expect((await stub.snapshot(1)).blocked).toEqual([]);
+});
+
+test('a backfilled run unblocks a job whose run event never arrived, and a fork run stays blocked', async () => {
+    const { stub, launches } = await installation('forks-backfill');
+    await stub.awaitRuns();
+    const jobs = [1, 2].map((id) => ({ ...workflowJob, id, run_id: id, labels: [`cloudflare=${id}/runner=lite`] }));
+    await stub.backfill([{ repository, runs: [forkRun(1, repository.id), forkRun(2, 555)], jobs: jobs as never }]);
+    expect((await launches()).map((row) => row.label)).toEqual(['cloudflare=1/runner=lite']);
+    expect((await stub.snapshot(1)).blocked).toEqual([2]);
 });

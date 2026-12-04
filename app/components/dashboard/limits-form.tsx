@@ -1,11 +1,12 @@
 import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
+import { Help } from '~/components/dashboard/job-field';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
 import { Separator } from '~/components/ui/separator';
 import { validatedForm } from '~/lib/form';
-import { limitFields, limitsSchema, type Limits } from '~/lib/limits';
+import { forks, limitFields, limitsSchema, type Limits } from '~/lib/limits';
 import { limitsKey, snapshotKey } from '~/lib/live-refresh';
 import { saveLimits } from '~/lib/snapshot';
 
@@ -50,6 +51,19 @@ export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSa
                     </p>
                 </div>
             ))}
+            <div className="flex items-center gap-2">
+                <input
+                    id={`limit-${forks.name}`}
+                    name={forks.name}
+                    type="checkbox"
+                    defaultChecked={limits.forks}
+                    className="accent-primary size-4 shrink-0 cursor-pointer"
+                />
+                <Label htmlFor={`limit-${forks.name}`} className="cursor-pointer">
+                    {forks.label}
+                </Label>
+                <Help field={forks.label}>{forks.help}</Help>
+            </div>
             {mutation.error && (
                 <p role="alert" className="text-destructive text-sm">
                     {mutation.error.message}

@@ -33,6 +33,7 @@ test('queued jobs come from the queued and running runs of every installed repos
     expect((await queuedJobs()) as unknown).toEqual([
         {
             repository: { id: repository.id, full_name: repository.full_name },
+            runs: [5, 6].map((id) => ({ id, head_repository: { id: repository.id }, pull_requests: [] })),
             jobs: [
                 { ...workflowJob, id: 501, run_id: 5 },
                 { ...workflowJob, id: 601, run_id: 6 },

@@ -116,11 +116,12 @@ export type WorkflowJob = Pick<
 > & { started_at: string | null };
 
 export type WorkflowRun = Pick<RunPayload, 'id' | 'run_attempt' | 'head_branch' | 'head_sha' | 'event' | 'actor' | 'path' | 'pull_requests'> & {
+    head_repository: { id: number } | null;
     display_title?: string;
     status?: string;
 };
 
-export type QueuedJobs = { repository: Repository; jobs: WorkflowJob[] };
+export type QueuedJobs = { repository: Repository; runs: WorkflowRun[]; jobs: WorkflowJob[] };
 
 export const installation = (env: Env) => env.CONTROLLER.getByName('installation');
 
@@ -696,8 +697,9 @@ export class Coordinator extends DurableObject<Env> {
 
     protected async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {
         let written = 0;
-        for (const { repository, jobs } of await listQueued()) {
+        for (const { repository, runs, jobs } of await listQueued()) {
             this.upsertRepository(repository);
+            for (const run of runs) this.upsertRun(repository.id, run);
             for (const job of jobs.filter(hasRunnerLabel)) {
                 written += this.insertJob(
                     repository.id,
@@ -1030,7 +1032,7 @@ export class Coordinator extends DurableObject<Env> {
         const sql = this.ctx.storage.sql;
         const now = Date.now();
         if (!this.github.connected || this.ctx.storage.kv.get('uninstalling')) return [];
-        const { concurrent, unclaimed, lifetime, retries } = this.currentSettings();
+        const { concurrent, unclaimed, lifetime, retries, forks } = this.currentSettings();
         let free = concurrent - sql.exec<{ total: number }>('SELECT COUNT(*) AS total FROM launches WHERE stopped_at IS NULL').one().total;
         const labels = sql
             .exec<{ repo_id: number; label: string; repository: string; wanted: number; failures: number }>(
@@ -1042,10 +1044,12 @@ export class Coordinator extends DurableObject<Env> {
                 JOIN repositories ON repositories.repo_id = jobs.repo_id
                 LEFT JOIN labels ON labels.repo_id = jobs.repo_id AND labels.label = jobs.label
                 WHERE jobs.status = 'queued' AND jobs.misses <= ? AND (labels.next_launch_at IS NULL OR labels.next_launch_at <= ?)
+                    AND (? OR EXISTS (SELECT 1 FROM runs WHERE runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.fork = 0))
                 GROUP BY jobs.repo_id, jobs.label
                 ORDER BY MIN(jobs.queued_at)`,
                 retries,
-                now
+                now,
+                Number(forks)
             )
             .toArray();
         const admitted: Admitted[] = [];
@@ -1136,7 +1140,7 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected currentSettings(): Limits {
-        return this.ctx.storage.kv.get<Limits>('settings') ?? releaseLimits;
+        return { ...releaseLimits, ...this.ctx.storage.kv.get<Limits>('settings') };
     }
 
     protected upsertRepository({ id, full_name }: Repository) {
@@ -1196,9 +1200,10 @@ export class Coordinator extends DurableObject<Env> {
 
     protected upsertRun(repositoryId: number, run: WorkflowRun) {
         this.ctx.storage.sql.exec(
-            `INSERT INTO runs (repo_id, run_id, attempt, head_branch, head_sha, event, actor, title, workflow_path, pr_number)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (repo_id, run_id, attempt) DO UPDATE SET title = COALESCE(excluded.title, runs.title), pr_number = COALESCE(excluded.pr_number, runs.pr_number)`,
+            `INSERT INTO runs (repo_id, run_id, attempt, head_branch, head_sha, event, actor, title, workflow_path, pr_number, fork)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (repo_id, run_id, attempt) DO UPDATE SET title = COALESCE(excluded.title, runs.title),
+                pr_number = COALESCE(excluded.pr_number, runs.pr_number), fork = excluded.fork`,
             repositoryId,
             run.id,
             run.run_attempt,
@@ -1208,7 +1213,8 @@ export class Coordinator extends DurableObject<Env> {
             run.actor?.login ?? null,
             run.display_title ?? null,
             run.path,
-            run.pull_requests[0]?.number ?? null
+            run.pull_requests[0]?.number ?? null,
+            Number(run.head_repository?.id !== repositoryId)
         );
     }
 

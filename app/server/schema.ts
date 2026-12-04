@@ -149,6 +149,7 @@ export const runs = sqliteTable(
         title: text(),
         workflowPath: text('workflow_path'),
         prNumber: integer('pr_number'),
+        fork: integer({ mode: 'boolean' }),
     },
     (table) => [primaryKey({ columns: [table.repoId, table.runId, table.attempt], name: 'runs_pk' })]
 );

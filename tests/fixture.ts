@@ -9,6 +9,23 @@ export { Coordinator as Controller };
 
 export class TestCoordinator extends Coordinator {
     protected passes = 0;
+    protected trusting = true;
+
+    async awaitRuns() {
+        this.trusting = false;
+    }
+
+    protected admit() {
+        if (!this.trusting) return super.admit();
+        const { sql } = this.ctx.storage;
+        sql.exec(
+            `INSERT INTO runs (repo_id, run_id, attempt, fork) SELECT DISTINCT repo_id, run_id, 0, 0 FROM jobs
+            WHERE status = 'queued' AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id)`
+        );
+        const admitted = super.admit();
+        sql.exec('DELETE FROM runs WHERE attempt = 0');
+        return admitted;
+    }
 
     async backfill(queued: QueuedJobs[]) {
         await this.backfillQueued(async () => queued);
