@@ -6,18 +6,19 @@ import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover
 
 const zones = (current: string) => [...new Set(['UTC', current, ...Intl.supportedValuesOf('timeZone')])].sort();
 
-type TimezonePickerProps = { value: string; disabled: boolean; onChange: (timeZone: string) => void };
+type TimezonePickerProps = { value: string; label?: string; disabled: boolean; onChange: (timeZone: string) => void };
 
-export function TimezonePicker({ value, disabled, onChange }: TimezonePickerProps): ReactNode {
+export function TimezonePicker({ value, label = 'Time zone', disabled, onChange }: TimezonePickerProps): ReactNode {
     const [open, setOpen] = useState(false);
     return (
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
                 <Button
+                    type="button"
                     variant="outline"
                     role="combobox"
                     aria-expanded={open}
-                    aria-label="Time zone"
+                    aria-label={label}
                     disabled={disabled}
                     className="min-h-11 w-full max-w-sm justify-between"
                 >

@@ -5,6 +5,8 @@ import { Shell } from '~/components/app/shell';
 import { SignOutOthers } from '~/components/app/sign-out-others';
 import { TimezonePicker } from '~/components/app/timezone-picker';
 import { GitHubAppSettings } from '~/components/dashboard/github-app-settings';
+import { EmailSetup } from '~/components/email/email-setup';
+import { ReportSettings } from '~/components/email/report-settings';
 import { useDates } from '~/lib/dates';
 import { useIsAdmin } from '~/lib/member';
 import { useSaveTimezone } from '~/lib/use-timezone';
@@ -30,10 +32,12 @@ function SettingsPage(): ReactNode {
                     Now: {dateTime(new Date().toISOString())}
                 </p>
             </SectionCard>
+            <ReportSettings />
             <SectionCard title="Sessions">
                 <p className="text-muted-foreground text-sm">Every other browser signed in as you has to sign in again.</p>
                 <SignOutOthers />
             </SectionCard>
+            {admin && <EmailSetup />}
             {admin && <GitHubAppSettings />}
         </Shell>
     );
