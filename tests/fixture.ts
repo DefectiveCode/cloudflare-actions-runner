@@ -55,6 +55,11 @@ export class TestCoordinator extends Coordinator {
         this.ctx.storage.kv.put('installed_repositories', repositories);
     }
 
+    async upgradeFor(release: object | null) {
+        this.ctx.storage.kv.put('product_release', release);
+        return this.availableUpgrade();
+    }
+
     async makeTickDue() {
         this.ctx.storage.kv.put('tick_at', 0);
     }

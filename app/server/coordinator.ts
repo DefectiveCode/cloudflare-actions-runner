@@ -13,7 +13,7 @@ import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { historyRows, type HistoryQuery } from '../lib/search';
 import { authPath, changedMessage, claimCookie, profileMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
-import type { ProductRelease } from '../lib/product';
+import { productUpdate, type ProductRelease } from '../lib/product';
 import type { RunnerOutput } from '../lib/runner-log';
 import { runnerDownload, type RunnerRelease } from '../lib/runner-version';
 import { createAuth, type Database } from './auth';
@@ -701,6 +701,11 @@ export class Coordinator extends DurableObject<Env> {
             .finally(() => {
                 this.checkingReleases = undefined;
             });
+    }
+
+    protected async availableUpgrade(): Promise<ProductRelease | null> {
+        const update = productUpdate(this.ctx.storage.kv.get<ProductRelease | null>('product_release') ?? null, undefined);
+        return update && { version: update.latest, url: update.url };
     }
 
     protected async checkDaily<T>(due: string, key: string, read: () => Promise<T>) {

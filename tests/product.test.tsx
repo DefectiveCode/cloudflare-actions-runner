@@ -4,6 +4,8 @@ import { version } from '../package.json';
 import { UpdateBanner } from '../app/components/dashboard/update-banner';
 import { githubSlug, productRepository, productUpdate } from '../app/lib/product';
 import { disconnected } from '../app/server/github';
+import type { TestCoordinator } from './fixture';
+import { bundle, coordinator, start } from './runtime';
 
 let fetched: ReturnType<typeof spyOn> | undefined;
 
@@ -38,4 +40,13 @@ test('only a newer release is an update, and the banner links the notes and the 
     expect(markup).toContain('href="https://github.com/acme/runners"');
     expect(markup).toContain('Sync fork');
     expect(markup).not.toContain('secret');
+});
+
+test('the Coordinator offers an upgrade only for a release newer than this installation', async () => {
+    const runtime = start(await bundle('tests/fixture.ts'), { durableObjects: { CONTROLLER: { className: 'TestCoordinator', useSQLite: true } } });
+    const owner = (await coordinator(runtime)) as unknown as TestCoordinator;
+    expect(await owner.upgradeFor(null)).toBeNull();
+    expect(await owner.upgradeFor(release(version))).toBeNull();
+    expect(await owner.upgradeFor(release('10.0.0'))).toEqual(release('10.0.0'));
+    await runtime.dispose();
 });
