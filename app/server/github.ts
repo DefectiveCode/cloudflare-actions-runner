@@ -119,14 +119,7 @@ async function runnerReleases(client: Octokit = new TimedOctokit()): Promise<Run
 export async function readSignedInUser(accessToken: string) {
     const client = new TimedOctokit({ auth: accessToken });
     const { data: profile } = await client.request('GET /user');
-    const contactEmail = await client.request('GET /user/emails', { per_page }).then(
-        ({ data }) => data.find((address) => address.primary && address.verified)?.email ?? null,
-        (error) => {
-            if (error instanceof RequestError && (error.status === 403 || error.status === 404)) return null;
-            throw error;
-        }
-    );
-    return { profile, contactEmail };
+    return profile;
 }
 
 const appAuthenticated = memoize(
