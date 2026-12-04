@@ -3,6 +3,8 @@ import type { Job } from './proof';
 
 type Execution = { key: string; attempt: number; id: number; conclusion: string | null };
 
+export const jobStatuses = ['waiting', 'queued', 'in_progress', 'completed'] as const;
+
 export const rerunConclusions = ['failure', 'timed_out', 'startup_failure', 'cancelled'];
 
 export function supersededJobs<T extends object>(jobs: readonly T[], identify: (job: T) => Execution): Set<T> {

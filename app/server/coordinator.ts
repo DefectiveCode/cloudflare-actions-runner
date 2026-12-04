@@ -9,6 +9,7 @@ import migrations from '../../drizzle/migrations';
 import { parseLabel, retryableReasons, type Profile, type StopReason } from '../lib/cloudflare';
 import type { LinkPurpose, Subscriptions, UpgradeRelease } from '../lib/email';
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
+import { jobStatuses } from '../lib/jobs';
 import { appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { historyRows, type HistoryQuery } from '../lib/search';
@@ -41,7 +42,7 @@ const releaseCheckMs = 24 * 60 * 60 * 1000;
 const releaseRetryMs = 60 * 60 * 1000;
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
-WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
+WHERE instr('${jobStatuses.join(' ')}', excluded.status) > instr('${jobStatuses.join(' ')}', jobs.status)`;
 const pendingCleanup = 'stopped_at IS NOT NULL AND cleanup IS NULL AND runner_id IS NOT NULL';
 const claimedOutcome = (down: 'exited_at' | 'stopped_at') => `CASE
     WHEN launches.${down} >= launches.stop_by THEN 'lifetime_limit'

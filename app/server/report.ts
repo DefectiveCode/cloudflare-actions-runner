@@ -1,5 +1,5 @@
 import { countBy, groupBy, median, sortBy, uniqBy } from 'es-toolkit';
-import { claimedLaunches, conclusions, isProblem, problemReasons, result, summarize, type Records } from '../lib/activity';
+import { claimedLaunches, conclusions, isProblem, problemReasons, result, runKey, summarize, type Records } from '../lib/activity';
 import { secondsBetween, started } from '../lib/jobs';
 import type { Job } from '../lib/proof';
 import type { ReportWindow } from '../lib/schedule';
@@ -43,8 +43,6 @@ const jobRef = ({ repoId, runId, repository, workflowName, name, displayTitle, b
 
 const jobKey = ({ repoId, workflowName, name }: Job) => JSON.stringify([repoId, workflowName, name]);
 
-const execution = ({ runId, attempt }: Job) => `${runId}:${attempt}`;
-
 function recoveredJobs(sql: SqlStorage, from: number, to: number) {
     const jobs = readCompleted(sql, from, to).filter((job) => conclusions[job.conclusion!] === 'Succeeded');
     const history = readCommitHistory(
@@ -65,7 +63,7 @@ function recoveredJobs(sql: SqlStorage, from: number, to: number) {
         const passed = decided.find((job, index) => {
             const before = decided[index - 1];
             if (!before || !inPeriod.has(`${job.id}:${job.attempt}`)) return false;
-            return outcome(before) === 'Job failed' && outcome(job) === 'Succeeded' && execution(before) !== execution(job);
+            return outcome(before) === 'Job failed' && outcome(job) === 'Succeeded' && runKey(before) !== runKey(job);
         });
         return passed ? [passed] : [];
     });

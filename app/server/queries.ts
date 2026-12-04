@@ -17,7 +17,7 @@ import { parseLabel, claimedProblemReasons, runnerVersion } from '../lib/cloudfl
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
 import { runnerSupport, type RunnerRelease } from '../lib/runner-version';
-import { supersededJobs } from '../lib/jobs';
+import { jobStatuses, supersededJobs } from '../lib/jobs';
 import type { Job } from '../lib/proof';
 import { minimumSamples, sampleWindow, type Estimate } from '../lib/estimate';
 import { searchLimits, searchTerms, type SearchHit, type SearchResults } from '../lib/search';
@@ -120,7 +120,7 @@ export const periodJobs = `jobs.rowid IN (
     SELECT jobs.rowid FROM launches CROSS JOIN jobs ON ${assigned} WHERE launches.launched_at >= ? AND launches.launched_at < ?
     UNION ALL
     SELECT jobs.rowid FROM jobs LEFT JOIN launches ON ${assigned}
-    WHERE jobs.status IN ('waiting', 'queued', 'in_progress', 'completed') AND jobs.queued_at >= ? AND jobs.queued_at < ? AND launches.name IS NULL
+    WHERE jobs.status IN (${jobStatuses.map((status) => `'${status}'`).join(', ')}) AND jobs.queued_at >= ? AND jobs.queued_at < ? AND launches.name IS NULL
 )`;
 
 export const periodValues = (from: number, to: number) => [from, to, from, to];
