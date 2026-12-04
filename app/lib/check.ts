@@ -67,14 +67,15 @@ const counted: Partial<Record<ReturnType<typeof outcomes>[number], string>> = {
     'Runner problem': 'lost to a runner problem',
 };
 
-function headline(runs: readonly CheckRun[], { status }: CheckState) {
+function headline(runs: readonly CheckRun[], { status }: CheckState, again: boolean) {
+    if (again) return 'Running again on Cloudflare';
     if (status === 'queued') return 'Waiting for a runner';
     if (status === 'in_progress') return 'Running on Cloudflare';
     const totals = Object.entries(countBy(runs.flatMap(outcomes), (outcome) => counted[outcome] ?? outcome.toLowerCase()));
     return `Finished: ${totals.map(([outcome, total]) => `${total} ${outcome}`).join(', ')}`;
 }
 
-export function checkOutput({ runs, now, url }: CheckSource, { status, conclusion }: CheckState) {
+export function checkOutput({ runs, now, url }: CheckSource, { status, conclusion }: CheckState, again = false) {
     const jobs = runs.flatMap((run) => run.jobs);
     const launches = runs.flatMap((run) => run.launches);
     const claimed = claimedLaunches(launches);
@@ -83,6 +84,7 @@ export function checkOutput({ runs, now, url }: CheckSource, { status, conclusio
     const spent = totalCost(launches, now);
     const estimate = money(spent);
     const title = [
+        again && 'Running again',
         `${quantity(jobs.length, 'job')} on Cloudflare`,
         total > 0 && duration(total),
         spent > 0 && (estimate.startsWith('<') ? estimate : `~${estimate}`),
@@ -93,7 +95,7 @@ export function checkOutput({ runs, now, url }: CheckSource, { status, conclusio
     const heading = (run: CheckRun) => `${inline(workflowLabel(run))}${events.size > 1 && run.event ? ` (${inline(run.event)})` : ''}`;
     const groups = Object.values(groupBy(runs, heading));
     const page = `${url}/${checkRunId(runs)}`;
-    let summary = `## ${headline(runs, { status, conclusion })}\n\n**[Open in ${productName} →](${page})**\n\n${explanations[conclusion ?? 'pending']}`;
+    let summary = `## ${headline(runs, { status, conclusion }, again)}\n\n**[Open in ${productName} →](${page})**\n\n${explanations[conclusion ?? 'pending']}`;
     const append = <T>(items: readonly T[], line: (item: T) => string, rest: (left: number) => string) => {
         for (const [index, item] of items.entries()) {
             const next = line(item);

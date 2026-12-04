@@ -38,7 +38,7 @@ export function fakeGitHub() {
     const state: {
         deleted: boolean;
         checks?: number;
-        checkStaysCompleted?: boolean;
+        checkRejects?: 'status' | 'everything';
         requested?: object;
         granted?: object;
         uninstalled?: boolean;
@@ -101,8 +101,10 @@ export function fakeGitHub() {
         if (pathname.includes('/check-runs')) {
             if (state.checks === 403) return Response.json({ message: 'Resource not accessible by integration' }, { status: 403 });
             if (state.checks) return Response.json({ message: 'You have exceeded a secondary rate limit' }, { status: state.checks });
-            if (request.method === 'POST') return Response.json({ id: state.checkStaysCompleted ? 89 : 88 }, { status: 201 });
-            return Response.json({ id: 88, status: state.checkStaysCompleted ? 'completed' : JSON.parse(text).status });
+            if (state.checkRejects === 'everything' || (state.checkRejects === 'status' && JSON.parse(text).status === 'in_progress')) {
+                return Response.json({ message: 'Validation Failed' }, { status: 422 });
+            }
+            return Response.json({ id: 88 }, { status: request.method === 'POST' ? 201 : 200 });
         }
         if (request.method === 'DELETE' && pathname === '/app/installations/99') {
             if (!request.headers.get('Authorization')?.startsWith('bearer ey')) return Response.json({ message: 'jwt required' }, { status: 401 });

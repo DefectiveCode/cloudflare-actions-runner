@@ -121,11 +121,37 @@ test('a check run is created, then updated, and only a missing permission is rep
     const [created, updated] = github.calls.filter(({ call }) => call.includes('check-runs'));
     expect(created).toMatchObject({ call: `POST /repos/${repository.full_name}/check-runs`, body: { head_sha: 'abc123', status: 'queued' } });
     expect(updated).toMatchObject({ call: `PATCH /repos/${repository.full_name}/check-runs/88`, body: { conclusion: 'success' } });
-    github.state.checkStaysCompleted = true;
-    expect(await publishCheck({ ...request, checkRunId: 88, status: 'completed', conclusion: 'success' })).toBe(88);
-    expect(await publishCheck({ ...request, checkRunId: 88, status: 'in_progress' })).toBe(89);
     github.state.checks = 403;
     expect(await publishCheck(request)).toBeUndefined();
     github.state.checks = 429;
     expect(await publishCheck(request).catch((error) => error.status)).toBe(429);
+});
+
+test('an existing check is only ever updated, with or without its status', async () => {
+    const { github, publishCheck } = client();
+    const update = {
+        owner: 'DefectiveCode',
+        repo: 'cloudflare-actions-runner',
+        checkRunId: 88,
+        headSha: 'abc123',
+        name: 'Defective Runners',
+        details_url: 'https://runners.example/runs/1/2',
+        external_id: '1:abc123',
+        status: 'in_progress' as const,
+        output: { title: 'Running again', summary: 'summary' },
+    };
+    const sent = () => github.calls.filter(({ call }) => call.includes('check-runs'));
+    github.state.checkRejects = 'status';
+    expect(await publishCheck(update)).toBe(88);
+    const [refused, retried] = sent();
+    expect(refused.body).toMatchObject({ status: 'in_progress' });
+    expect(retried).toMatchObject({ call: `PATCH /repos/${repository.full_name}/check-runs/88`, body: { output: update.output } });
+    expect(retried.body).not.toHaveProperty('status');
+    github.state.checkRejects = 'everything';
+    const logged = spyOn(console, 'error').mockImplementation(() => {});
+    expect(await publishCheck(update)).toBe(88);
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(sent()).toHaveLength(4);
+    logged.mockRestore();
+    expect(sent().filter(({ call }) => call.startsWith('POST'))).toEqual([]);
 });

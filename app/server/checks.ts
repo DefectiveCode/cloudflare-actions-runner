@@ -16,6 +16,7 @@ type CheckRecord = {
     seen?: number;
     version?: number;
     applied?: number;
+    reopened?: boolean;
     refused?: string;
     retryAt?: number;
 };
@@ -68,6 +69,7 @@ export async function publishChecks(publisher: Publisher) {
         const source = { runs, now: new Date().toISOString(), url };
         const computed = checkState(source);
         const state: CheckState = completed && computed.status === 'queued' ? { status: 'in_progress' } : computed;
+        const reopened = state.status !== 'completed' && (completed || record?.reopened === true);
         const sending = `${state.status}:${state.conclusion ?? ''}:${attempts}`;
         if (record?.sent === sending) {
             kv.put(name, { ...record, seen, applied });
@@ -87,14 +89,14 @@ export async function publishChecks(publisher: Publisher) {
                     details_url: `${url}/${checkRunId(runs)}`,
                     external_id: `${repoId}:${headSha}`,
                     ...state,
-                    output: checkOutput(source, state),
+                    output: checkOutput(source, state, reopened),
                 })
             )
             .then(
                 (id) => {
                     if (id !== undefined) {
                         kv.delete('checks_refused');
-                        return save({ id, sent: sending, seen, applied });
+                        return save({ id, sent: sending, seen, applied, reopened });
                     }
                     if (!kv.get('checks_refused')) console.warn('Check runs skipped: the installation has not granted Checks write access');
                     kv.put('checks_refused', true);

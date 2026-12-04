@@ -278,13 +278,17 @@ test('a later run that is still waiting for capacity reopens the completed check
     await send(91, elsewhere);
     await send(2, second);
     await stub.tick();
-    expect((await ofCommit(checks)).at(-1)).toMatchObject({ status: 'in_progress' });
+    const again = (await ofCommit(checks)).at(-1)!;
+    expect(again).toMatchObject({ status: 'in_progress', checkRunId: 701 });
+    expect(again.output.title).toStartWith('Running again · 2 jobs on Cloudflare');
+    expect(again.output.summary).toStartWith('## Running again on Cloudflare');
     await send(2, { ...second, status: 'completed', conclusion: 'cancelled', completed_at: '2026-11-30T03:58:00Z' });
     await finishRun({ id: 43 });
     await stub.tick();
     const last = (await ofCommit(checks)).at(-1)!;
     expect(last).toMatchObject({ status: 'completed', conclusion: 'success' });
     expect(last.output.title).toStartWith('2 jobs on Cloudflare');
+    expect((await ofCommit(checks)).filter((check) => check.checkRunId === undefined)).toHaveLength(1);
 });
 
 test('a run completion that arrives before its job, or late from an older attempt, is not lost or undone', async () => {
