@@ -69,10 +69,10 @@ export function HealthDetails({ health, installation, snapshotAt }: HealthDetail
                         </span>
                     )}
                 </p>
-                <p className="text-muted-foreground text-sm">The GitHub Actions runner version built into new containers.</p>
+                <p className="text-muted-foreground text-sm">The GitHub Actions runner version new containers use.</p>
                 <p className="text-sm">{support ? supportText(support, dates) : 'The latest runner release has not been checked yet.'}</p>
                 <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                    {support && support.latest !== runnerVersion && (
+                    {support && support.state !== 'current' && (
                         <GitHubLink href={runnerReleaseUrl(support.latest)}>Release notes for {support.latest}</GitHubLink>
                     )}
                     <GitHubLink href={runnerPolicyUrl}>GitHub’s update rule</GitHubLink>

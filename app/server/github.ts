@@ -116,7 +116,11 @@ async function runnerReleases(client: Octokit = new TimedOctokit()): Promise<Run
     }
     return found
         .filter((release) => !release.draft && !release.prerelease)
-        .map((release) => ({ version: release.tag_name.replace(/^v/, ''), publishedAt: release.published_at! }));
+        .map((release) => {
+            const version = release.tag_name.replace(/^v/, '');
+            const archive = release.assets.find(({ name }) => name === `actions-runner-linux-x64-${version}.tar.gz`);
+            return { version, publishedAt: release.published_at!, sha256: archive?.digest?.replace(/^sha256:/, '') };
+        });
 }
 
 async function productRelease(client: Octokit = new TimedOctokit()): Promise<ProductRelease | null> {

@@ -377,6 +377,7 @@ export function readSnapshot(
         firstJob,
     };
     const { lastEventAt } = sql.exec<{ lastEventAt: string | null }>(`SELECT ${iso('MAX(received_at)')} AS lastEventAt FROM deliveries`).one();
+    const support = runnerSupport(runnerVersion, releases, snapshotAt);
     const snapshot: Omit<Snapshot, 'series'> = {
         snapshotAt,
         timeZone,
@@ -384,8 +385,8 @@ export function readSnapshot(
             organization: app?.owner ?? seen?.full_name.split('/')[0] ?? '',
             appSlug: app?.slug ?? null,
             repositories: installed,
-            runnerVersion,
-            runnerSupport: runnerSupport(runnerVersion, releases, snapshotAt),
+            runnerVersion: support?.state === 'downloading' ? support.latest : runnerVersion,
+            runnerSupport: support,
             update: productUpdate(productRelease, typeof __SOURCE_REPOSITORY__ === 'string' ? __SOURCE_REPOSITORY__ : undefined),
             lastJobs: Object.fromEntries(
                 sql

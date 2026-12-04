@@ -76,7 +76,7 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
         labels: ['cloudflare=42/runner=standard-3'],
     });
     expect(await starts(first[0].name)).toEqual([
-        { image: 'test-image', instance: 'standard-3', env: { ACTIONS_RUNNER_INPUT_JITCONFIG: `jit-${first[0].name}` }, enableInternet: true },
+        { image: 'test-image', instance: 'standard-3', env: { ACTIONS_RUNNER_INPUT_JITCONFIG: `jit-${first[0].name}`, ACTIONS_RUNNER_RETURN_VERSION_DEPRECATED_EXIT_CODE: '1' }, enableInternet: true },
     ]);
 
     await send(1, {}, repository, 'delivery-0');
@@ -743,4 +743,13 @@ test('a failed release check keeps the last good result and waits at least an ho
     expect(await stub.releaseCheckDueIn()).toBeLessThanOrEqual(60 * 60_000);
     await check();
     expect(await stub.releaseCheckCount()).toBe(2);
+});
+
+test('once the built-in runner nears the end of support, new containers are told to download the latest and health says so', async () => {
+    const { stub, send, launches, starts } = await installation('stale-image');
+    await stub.seedReleases([{ version: '999.0.0', publishedAt: '2020-01-01T00:00:00Z', sha256: 'archive-digest' }]);
+    await send(1);
+    const [{ name }] = await launches();
+    expect((await starts(name))[0].env).toMatchObject({ RUNNER_DOWNLOAD_VERSION: '999.0.0', RUNNER_DOWNLOAD_SHA256: 'archive-digest' });
+    expect((await stub.snapshot(1)).installation).toMatchObject({ runnerVersion: '999.0.0', runnerSupport: { state: 'downloading' } });
 });

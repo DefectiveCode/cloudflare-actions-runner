@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { containerInstance, type Profile } from '../lib/cloudflare';
+import type { RunnerDownload } from '../lib/runner-version';
 import { installation } from './coordinator';
 import type { Env } from './env';
 
@@ -18,7 +19,7 @@ export class Runner extends DurableObject<Env> {
         ctx.waitUntil(this.observeExit(container));
     }
 
-    async start(jitConfig: string, profile: Profile, lifetimeMs: number, stopBy?: number) {
+    async start(jitConfig: string, profile: Profile, lifetimeMs: number, stopBy?: number, download?: RunnerDownload) {
         const storage = this.ctx.storage;
         const claimed = await storage.transaction(async (txn) => {
             if (await txn.get('launch')) return false;
@@ -34,7 +35,11 @@ export class Runner extends DurableObject<Env> {
         container.start({
             image: container.images.base,
             instance: containerInstance(profile),
-            env: { ACTIONS_RUNNER_INPUT_JITCONFIG: jitConfig },
+            env: {
+                ACTIONS_RUNNER_INPUT_JITCONFIG: jitConfig,
+                ACTIONS_RUNNER_RETURN_VERSION_DEPRECATED_EXIT_CODE: '1',
+                ...(download && { RUNNER_DOWNLOAD_VERSION: download.version, RUNNER_DOWNLOAD_SHA256: download.sha256 }),
+            },
             enableInternet: true,
         });
         this.ctx.waitUntil(this.observeExit(container));

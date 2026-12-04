@@ -139,6 +139,10 @@ export class AdmissionCoordinator extends TestCoordinator {
         return running.filter(Boolean).length;
     }
 
+    async seedReleases(releases: object[]) {
+        this.ctx.storage.kv.put('runner_releases', releases);
+    }
+
     async failReleases() {
         this.failingReleases = true;
     }

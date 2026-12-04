@@ -207,6 +207,10 @@ Set both values or neither. With only one of them set, the Worker answers `403` 
 
 If you are locked out, delete both secrets.
 
+# Runner version
+
+Each runner image is pinned to one [actions/runner release](https://github.com/actions/runner/releases). GitHub’s just-in-time runners do not update themselves, and GitHub [stops giving jobs](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#runner-software-updates-on-self-hosted-runners) to a runner 63 days after a newer release. From 14 days before then, each new container downloads the latest release from GitHub, checks its SHA-256 and runs that instead. The download is about 220 MB and adds startup time, most on the smallest machine types. **Health** shows the version new runners use. [Updating](#updating) the installation builds the newer runner into the image and ends the download.
+
 # Updating
 
 The installation checks once a day for a newer [release](https://github.com/DefectiveCode/cloudflare-actions-runner/releases) and shows admins **Update available** on the dashboard. Nothing updates itself.

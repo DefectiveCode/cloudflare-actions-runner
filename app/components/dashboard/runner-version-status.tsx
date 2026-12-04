@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { Help } from '~/components/dashboard/job-field';
 import { useDates, type Dates } from '~/lib/dates';
-import { runnerPolicyUrl, staleAfterDays, supportDays, type RunnerSupport } from '~/lib/runner-version';
+import { downloadLeadDays, runnerPolicyUrl, staleAfterDays, supportDays, type RunnerSupport } from '~/lib/runner-version';
 
 export const supportStates = {
     current: { label: 'Up to date', icon: 'check', tone: 'text-success' },
     behind: { label: 'Update available', icon: 'triangle-exclamation', tone: 'text-warning' },
+    downloading: { label: 'Downloading at start', icon: 'download', tone: 'text-warning' },
     unsupported: { label: 'No longer supported', icon: 'xmark', tone: 'text-destructive' },
 };
 
@@ -13,8 +14,12 @@ export function supportText({ state, latest, deadline }: RunnerSupport, { shortD
     if (!deadline) return 'This is the latest actions/runner release.';
     const date = shortDate(deadline);
     const rule = `GitHub stops assigning jobs to a self-hosted runner ${supportDays} days after a newer release`;
-    if (state === 'unsupported') return `${rule}. For this version that was about ${date}. Deploy runner ${latest}.`;
-    if (state === 'behind') return `Runner ${latest} is more than ${staleAfterDays} days newer. ${rule}: about ${date} for this version.`;
+    const fallback = `Runners do not update themselves, so from ${downloadLeadDays} days before then each new runner downloads the latest release when it starts.`;
+    if (state === 'downloading') {
+        return `${rule}: about ${date} for the version built into this installation. Each new runner downloads ${latest} before its job, which slows startup. Update this installation to build it in.`;
+    }
+    if (state === 'unsupported') return `${rule}. For this version that was about ${date}. Update this installation to get runner ${latest}.`;
+    if (state === 'behind') return `Runner ${latest} is more than ${staleAfterDays} days newer. ${rule}: about ${date} for this version. ${fallback}`;
     return `Runner ${latest} is out, less than ${staleAfterDays} days newer. ${rule}: about ${date} for this version.`;
 }
 

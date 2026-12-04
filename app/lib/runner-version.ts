@@ -1,9 +1,12 @@
-export type RunnerRelease = Readonly<{ version: string; publishedAt: string }>;
+export type RunnerRelease = Readonly<{ version: string; publishedAt: string; sha256?: string }>;
 
-export type RunnerSupport = Readonly<{ state: 'current' | 'behind' | 'unsupported'; latest: string; deadline: string | null }>;
+export type RunnerDownload = Readonly<{ version: string; sha256: string }>;
+
+export type RunnerSupport = Readonly<{ state: 'current' | 'behind' | 'downloading' | 'unsupported'; latest: string; deadline: string | null }>;
 
 export const staleAfterDays = 7;
 export const supportDays = 63;
+export const downloadLeadDays = 14;
 
 export const runnerPolicyUrl =
     'https://docs.github.com/en/actions/reference/runners/self-hosted-runners#runner-software-updates-on-self-hosted-runners';
@@ -22,9 +25,16 @@ export function runnerSupport(installed: string, releases: readonly RunnerReleas
     const deadline = Math.min(...newer.map(({ publishedAt }) => Date.parse(publishedAt))) + supportDays * day;
     const own = releases.find(({ version }) => version === installed);
     const behind = !own || Date.parse(latest.publishedAt) - Date.parse(own.publishedAt) > staleAfterDays * day;
+    const downloading = latest.sha256 && Date.parse(now) > deadline - downloadLeadDays * day;
     return {
-        state: Date.parse(now) > deadline ? 'unsupported' : behind ? 'behind' : 'current',
+        state: downloading ? 'downloading' : Date.parse(now) > deadline ? 'unsupported' : behind ? 'behind' : 'current',
         latest: latest.version,
         deadline: new Date(deadline).toISOString(),
     };
+}
+
+export function runnerDownload(installed: string, releases: readonly RunnerRelease[], now: string): RunnerDownload | undefined {
+    const support = runnerSupport(installed, releases, now);
+    if (support?.state !== 'downloading') return;
+    return { version: support.latest, sha256: releases.find(({ version }) => version === support.latest)!.sha256! };
 }

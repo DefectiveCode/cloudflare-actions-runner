@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { runnerSupport } from '../app/lib/runner-version';
+import { runnerDownload, runnerSupport } from '../app/lib/runner-version';
 
 const day = 86_400_000;
 const start = Date.parse('2026-09-01T00:00:00Z');
@@ -29,4 +29,17 @@ test('support ends 63 days after the first newer release, even when later ones a
 
 test('versions compare numerically and a version missing from the list warns', () => {
     expect(runnerSupport('2.99.0', [release('2.100.0', 0)], at(1))).toMatchObject({ state: 'behind', latest: '2.100.0' });
+});
+
+test('new runners download the latest release only from fourteen days before the built-in one loses support', () => {
+    const releases = [
+        { ...release('2.340.0', 40), sha256: 'latest-digest' },
+        { ...release('2.339.0', 10), sha256: 'older-digest' },
+        release('2.338.2', 0),
+    ];
+    expect(runnerDownload('2.338.2', releases, at(59))).toBeUndefined();
+    expect(runnerDownload('2.338.2', releases, at(60))).toEqual({ version: '2.340.0', sha256: 'latest-digest' });
+    expect(runnerDownload('2.338.2', releases, at(200))).toEqual({ version: '2.340.0', sha256: 'latest-digest' });
+    expect(runnerSupport('2.338.2', releases, at(60))).toMatchObject({ state: 'downloading', latest: '2.340.0', deadline: at(73) });
+    expect(runnerDownload('2.340.0', releases, at(200))).toBeUndefined();
 });

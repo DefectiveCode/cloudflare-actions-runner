@@ -6,7 +6,7 @@ import { drizzle } from 'drizzle-orm/durable-sqlite';
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
 import { throttle } from 'es-toolkit';
 import migrations from '../../drizzle/migrations';
-import { parseLabel, retryableReasons, type Profile, type StopReason } from '../lib/cloudflare';
+import { parseLabel, retryableReasons, runnerVersion, type Profile, type StopReason } from '../lib/cloudflare';
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
 import { appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
@@ -14,7 +14,7 @@ import { historyRows, type HistoryQuery } from '../lib/search';
 import { authPath, changedMessage, claimCookie, profileMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
 import type { ProductRelease } from '../lib/product';
-import type { RunnerRelease } from '../lib/runner-version';
+import { runnerDownload, type RunnerRelease } from '../lib/runner-version';
 import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { invite, rateLimit, session, user, verification } from './auth-schema';
@@ -1093,7 +1093,9 @@ export class Coordinator extends DurableObject<Env> {
         const { stop_by } = this.ctx.storage.sql
             .exec<{ stop_by: number }>('UPDATE launches SET runner_id = ? WHERE name = ? RETURNING stop_by', runnerId, name)
             .one();
-        await this.within(this.env.RUNNERS.getByName(name).start(encodedJitConfig, instance, lifetimeMs, stop_by)).catch(async (error) => {
+        const releases = this.ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [];
+        const download = runnerDownload(runnerVersion, releases, new Date().toISOString());
+        await this.within(this.env.RUNNERS.getByName(name).start(encodedJitConfig, instance, lifetimeMs, stop_by, download)).catch(async (error) => {
             if (!(await this.running(name))) this.recordExit(name);
             throw error;
         });
