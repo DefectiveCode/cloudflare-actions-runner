@@ -893,3 +893,57 @@ test('only rate limit answers delay registrations', () => {
         undefined,
     ]);
 });
+
+const delivery = (id: number, minutesAgo: number, changes: object = {}) => ({
+    id,
+    guid: `guid-${id}`,
+    delivered_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+    redelivery: false,
+    status_code: 502,
+    event: 'workflow_job',
+    ...changes,
+});
+
+test('a tick redelivers each failed delivery of our events once and remembers how far it looked', async () => {
+    const { stub } = await installation('redelivery');
+    const pass = async () => {
+        await stub.makeTickDue();
+        await stub.tick();
+        return stub.redeliveries();
+    };
+    await stub.recordDeliveries([
+        delivery(1, 5 * 24 * 60),
+        delivery(2, 40),
+        delivery(3, 30, { status_code: 204 }),
+        delivery(4, 25, { event: 'push' }),
+        delivery(5, 20, { event: 'workflow_run', status_code: 0 }),
+        delivery(6, 15),
+        delivery(7, 14, { guid: 'guid-6', redelivery: true, status_code: 204 }),
+    ]);
+    await stub.refuseRedelivery(5);
+    const refused = await pass();
+    expect(refused.redelivered).toEqual([2]);
+    expect(refused.cursor).toBeUndefined();
+
+    await stub.refuseRedelivery();
+    const first = await pass();
+    expect(first.redelivered).toEqual([2, 5]);
+    expect(Date.now() - first.cursor!).toBeGreaterThanOrEqual(60_000);
+    const second = await pass();
+    expect(second.redelivered).toEqual([2, 5]);
+    expect(second.listedSince.at(-1)).toBe(first.cursor!);
+});
+
+test('one pass redelivers a bounded batch and the next continues from it', async () => {
+    const { stub } = await installation('redelivery-batches');
+    await stub.recordDeliveries(Array.from({ length: 60 }, (_, index) => delivery(index + 1, 120 - index)));
+    const pass = async () => {
+        await stub.makeTickDue();
+        await stub.tick();
+        return (await stub.redeliveries()).redelivered;
+    };
+    expect(await pass()).toHaveLength(50);
+    const all = await pass();
+    expect(all).toHaveLength(60);
+    expect(new Set(all).size).toBe(60);
+});

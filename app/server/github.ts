@@ -1,5 +1,6 @@
 import { App } from '@octokit/app';
 import { Octokit } from '@octokit/core';
+import { composePaginateRest } from '@octokit/plugin-paginate-rest';
 import { RequestError } from '@octokit/request-error';
 import { limitAsync, memoize, shuffle } from 'es-toolkit';
 import { createPrivateKey } from 'node:crypto';
@@ -27,7 +28,11 @@ export type CheckRequest = RepositoryName & {
 
 export type GitHubUser = { githubId: string; login: string; image: string };
 
+export type Delivery = { id: number; guid: string; delivered_at: string; redelivery: boolean; status_code: number; event: string };
+
 export interface GitHubClient {
+    webhookDeliveries(since: number): Promise<Delivery[]>;
+    redeliver(deliveryId: number): Promise<void>;
     findUser(login: string): Promise<GitHubUser | null>;
     publishCheck(request: CheckRequest): Promise<number | undefined>;
     readonly connected: boolean;
@@ -49,6 +54,7 @@ const requestTimeoutMs = 10 * 1000;
 const backfillTimeoutMs = 25 * 1000;
 const backfillRequests = 50;
 const releasePages = 10;
+const deliveryPages = 20;
 
 const timedFetch = (input: string, init: RequestInit) =>
     fetch(input, { ...init, signal: AbortSignal.any([AbortSignal.timeout(requestTimeoutMs), ...(init.signal ? [init.signal] : [])]) });
@@ -67,6 +73,8 @@ export const disconnected: GitHubClient = {
     uninstall: refuse,
     access: refuse,
     publishCheck: refuse,
+    webhookDeliveries: refuse,
+    redeliver: refuse,
     findUser: (login) => findUser(login),
     runnerReleases: () => runnerReleases(),
 };
@@ -230,6 +238,22 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
         runnerReleases: async () => runnerReleases(await octokit()),
         uninstall: () => deletion(app.octokit.request('DELETE /app/installations/{installation_id}', { installation_id: installationId })),
         queuedJobs,
+        async webhookDeliveries(since: number): Promise<Delivery[]> {
+            const found: Delivery[] = [];
+            let pages = 0;
+            for await (const { data } of composePaginateRest.iterator(app.octokit, 'GET /app/hook/deliveries', { per_page })) {
+                found.push(...(data as Delivery[]));
+                if (data.some(({ delivered_at }) => Date.parse(delivered_at) < since)) break;
+                if (++pages === deliveryPages) {
+                    console.warn('Older webhook deliveries were not checked');
+                    break;
+                }
+            }
+            return found;
+        },
+        async redeliver(deliveryId: number) {
+            await app.octokit.request('POST /app/hook/deliveries/{delivery_id}/attempts', { delivery_id: deliveryId });
+        },
         async publishCheck({ owner, repo, checkRunId, headSha, ...fields }: CheckRequest) {
             const client = await octokit();
             const create = async () => {

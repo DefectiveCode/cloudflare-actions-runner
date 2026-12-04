@@ -4,11 +4,11 @@ import { DurableObject } from 'cloudflare:workers';
 import { and, eq, gt, isNull, sql as query } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
-import { throttle } from 'es-toolkit';
+import { sortBy, throttle } from 'es-toolkit';
 import migrations from '../../drizzle/migrations';
 import { parseLabel, retryableReasons, type Profile, type StopReason } from '../lib/cloudflare';
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
-import { appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
+import { appEvents, appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { historyRows, type HistoryQuery } from '../lib/search';
 import { authPath, changedMessage, claimCookie, profileMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
@@ -39,6 +39,10 @@ const releaseCheckMs = 24 * 60 * 60 * 1000;
 const releaseRetryMs = 60 * 60 * 1000;
 const registrationWindowMs = 5 * 60 * 1000;
 const registrationsPerWindow = 1200;
+const redeliveryHorizonMs = 3 * 24 * 60 * 60 * 1000;
+const redeliveriesPerPass = 50;
+const deliverySettleMs = 60 * 1000;
+const redeliveredEvents: string[] = [...appEvents.map(({ event }) => event), 'installation', 'installation_repositories'];
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
 WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
@@ -670,11 +674,35 @@ export class Coordinator extends DurableObject<Env> {
         await this.maintain(decisions);
         pruneChecks(this.ctx.storage);
         if (tickDue) this.checkReleases();
+        if (tickDue) await this.redeliverMissed().catch((error) => console.error('Missed webhooks were not redelivered', error));
         if (tickDue)
             await this.backfillQueued(() => this.within(this.github.queuedJobs())).catch((error) => console.error('Backfill skipped', error));
         await this.reconcile();
         kv.delete('recovery_at');
         await this.arm();
+    }
+
+    protected async redeliverMissed() {
+        const { kv } = this.ctx.storage;
+        const now = Date.now();
+        const since = Math.max(kv.get<number>('deliveries_since') ?? 0, now - redeliveryHorizonMs);
+        const found = await this.within(this.github.webhookDeliveries(since));
+        const settled = new Set(
+            found.filter(({ redelivery, status_code }) => redelivery || (status_code >= 200 && status_code < 400)).map(({ guid }) => guid)
+        );
+        const missed = sortBy(
+            found.filter(
+                ({ guid, event, delivered_at }) => !settled.has(guid) && redeliveredEvents.includes(event) && Date.parse(delivered_at) >= since
+            ),
+            [({ delivered_at }) => Date.parse(delivered_at)]
+        );
+        const batch = missed.slice(0, redeliveriesPerPass);
+        for (const { id } of batch) await this.within(this.github.redeliver(id));
+        const reached =
+            batch.length < missed.length
+                ? Date.parse(batch.at(-1)!.delivered_at)
+                : Math.max(since, ...found.map(({ delivered_at }) => Date.parse(delivered_at)));
+        kv.put('deliveries_since', Math.min(reached, now - deliverySettleMs));
     }
 
     protected checkReleases() {

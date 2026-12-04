@@ -114,6 +114,13 @@ export function fakeGitHub() {
             state.uninstalled = true;
             return new Response(null, { status: 204 });
         }
+        if (pathname.startsWith('/app/hook/deliveries')) {
+            if (!request.headers.get('Authorization')?.startsWith('bearer ey')) return Response.json({ message: 'jwt required' }, { status: 401 });
+            if (request.method === 'POST') return Response.json({}, { status: 202 });
+            const page = Number(searchParams.get('cursor') ?? 0);
+            const next = `<https://api.github.com/app/hook/deliveries?per_page=100&cursor=${page + 1}>; rel="next"`;
+            return Response.json([{ id: 30 - page, delivered_at: `2026-12-0${3 - page}T00:00:00Z` }], page < 2 ? { headers: { link: next } } : {});
+        }
         if (pathname === '/app') return Response.json({ message: 'app', ...state.requested }, { status: state.deleted ? 404 : 200 });
         if (request.method === 'GET' && pathname === '/app/installations/99') {
             if (!request.headers.get('Authorization')?.startsWith('bearer ey')) return Response.json({ message: 'jwt required' }, { status: 401 });

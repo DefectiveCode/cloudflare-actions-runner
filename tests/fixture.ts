@@ -1,7 +1,7 @@
 import { RequestError } from '@octokit/request-error';
 import { Runner } from '../app/server/container';
 import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
-import type { CheckRequest, GitHubClient, JitRequest } from '../app/server/github';
+import type { CheckRequest, Delivery, GitHubClient, JitRequest } from '../app/server/github';
 import { route } from '../app/server/route';
 import type { Env } from '../app/server/env';
 import { installationId, repository, webhookSecret } from './payloads';
@@ -96,6 +96,10 @@ export class TestCoordinator extends Coordinator {
 export class AdmissionCoordinator extends TestCoordinator {
     protected requested: JitRequest[] = [];
     protected failures = 0;
+    protected deliveryLog: Delivery[] = [];
+    protected redelivered: number[] = [];
+    protected listedSince: number[] = [];
+    protected failingRedelivery?: number;
     protected throttled?: { status: number; headers: Record<string, string> };
     protected jitConfig?: string;
     protected deleted: number[] = [];
@@ -142,6 +146,17 @@ export class AdmissionCoordinator extends TestCoordinator {
             return 'deleted';
         },
         queuedJobs: async () => [],
+        webhookDeliveries: async (since) => {
+            this.listedSince.push(since);
+            return [...this.deliveryLog].reverse();
+        },
+        redeliver: async (deliveryId) => {
+            if (deliveryId === this.failingRedelivery) throw new Error('Redelivery refused');
+            this.redelivered.push(deliveryId);
+            const original = this.deliveryLog.find(({ id }) => id === deliveryId)!;
+            const id = this.deliveryLog.length + 1;
+            this.deliveryLog.push({ ...original, id, redelivery: true, delivered_at: new Date().toISOString() });
+        },
         findUser: async () => null,
         runnerReleases: async () => {
             this.releaseChecks++;
@@ -240,6 +255,18 @@ export class AdmissionCoordinator extends TestCoordinator {
     async skipCheckBackoff() {
         const { kv } = this.ctx.storage;
         for (const [name, record] of [...kv.list<object>({ prefix: 'check:' })]) kv.put(name, { ...record, retryAt: undefined });
+    }
+
+    async recordDeliveries(deliveries: Delivery[]) {
+        this.deliveryLog.push(...deliveries);
+    }
+
+    async refuseRedelivery(deliveryId?: number) {
+        this.failingRedelivery = deliveryId;
+    }
+
+    async redeliveries() {
+        return { redelivered: this.redelivered, listedSince: this.listedSince, cursor: this.ctx.storage.kv.get<number>('deliveries_since') };
     }
 
     async throttleJit(status?: number, headers: Record<string, string> = {}) {
