@@ -163,7 +163,7 @@ export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () =>
     );
 }
 
-export function TestStep({ firstJob, repositories }: { firstJob: Onboarding['firstJob']; repositories: readonly string[] }): ReactNode {
+export function TestStep({ firstJob }: { firstJob: Onboarding['firstJob'] }): ReactNode {
     const reached = stages.findIndex(([stage]) => stage === firstJob);
     const details = {
         none: 'No test job yet.',
@@ -177,7 +177,7 @@ export function TestStep({ firstJob, repositories }: { firstJob: Onboarding['fir
                 Pick a size, add the workflow to a repository and run it.
                 <Help field="runs-on">The workflow setting that tells GitHub which runner a job needs.</Help>
             </p>
-            <WorkflowBuilder repositories={repositories} />
+            <WorkflowBuilder />
             <div role="status" className="space-y-3 rounded-lg border p-3">
                 <ol className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
                     {stages.map(([stage, label], index) => (
