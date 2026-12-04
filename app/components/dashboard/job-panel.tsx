@@ -37,7 +37,7 @@ function JobPane({ job, repoId, snapshot, pullRequest }: Context & { job: GraphJ
         <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <GraphStatus status={job.status} conclusion={job.conclusion} />
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-52">
                     <h3 className="font-semibold wrap-anywhere">{job.name}</h3>
                     <p className="text-muted-foreground text-xs wrap-anywhere tabular-nums">
                         {stateLabel(job)}
@@ -45,25 +45,27 @@ function JobPane({ job, repoId, snapshot, pullRequest }: Context & { job: GraphJ
                         {record ? ` · ${profileText(record.profile)} · ${record.runnerName}` : job.runnerName && ` · ${job.runnerName}`}
                     </p>
                 </div>
-                {record && (
-                    <JobDialog
-                        job={record}
-                        pullRequest={pullRequest}
-                        launch={claimedLaunches(snapshot!.launches).get(record.id)}
-                        snapshotAt={snapshot!.snapshotAt}
-                        trigger={
-                            <Button variant="outline" size="sm">
-                                Details
-                            </Button>
-                        }
-                    />
-                )}
-                <Button asChild variant="outline" size="sm">
-                    <a href={job.htmlUrl} target="_blank" rel="noopener noreferrer">
-                        {finished ? 'View on GitHub' : 'Open live log on GitHub'}
-                        <Icon name="arrow-up-right-from-square" size={12} />
-                    </a>
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                    {record && (
+                        <JobDialog
+                            job={record}
+                            pullRequest={pullRequest}
+                            launch={claimedLaunches(snapshot!.launches).get(record.id)}
+                            snapshotAt={snapshot!.snapshotAt}
+                            trigger={
+                                <Button variant="outline" size="sm">
+                                    Details
+                                </Button>
+                            }
+                        />
+                    )}
+                    <Button asChild variant="outline" size="sm">
+                        <a href={job.htmlUrl} target="_blank" rel="noopener noreferrer">
+                            {finished ? 'View on GitHub' : 'Open live log on GitHub'}
+                            <Icon name="arrow-up-right-from-square" size={12} />
+                        </a>
+                    </Button>
+                </div>
             </div>
             {progress && (
                 <div className="space-y-1">

@@ -41,8 +41,8 @@ export function DailyChart({ series, days, timeZone }: { series: readonly Bucket
     return (
         <Card role="region" aria-labelledby="chart-title" className="min-w-0 gap-3 py-4 sm:py-5">
             <CardHeader className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 sm:px-5">
-                <div>
-                    <p className="eyebrow">Activity · {timeZone}</p>
+                <div className="min-w-0 flex-1">
+                    <p className="eyebrow wrap-anywhere">Activity · {timeZone}</p>
                     <CardTitle className="section-title mt-2">
                         <h2 id="chart-title">{title}</h2>
                     </CardTitle>

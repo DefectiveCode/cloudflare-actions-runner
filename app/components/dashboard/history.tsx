@@ -18,11 +18,22 @@ import { historyOutcomes, historyViews, type HistoryJob, type HistoryRows, type 
 import { cn } from '~/lib/utils';
 
 const numeric = ['duration', 'cost', 'seconds'];
+
+const primary = ['name', 'key'];
 const column = createColumnHelper<HistoryJob>();
 
-type RunCellProps = { repoId: number; runId: number; jobId?: number; prefix?: ReactNode; label?: string; name?: string; children: ReactNode };
+type RunCellProps = {
+    repoId: number;
+    runId: number;
+    jobId?: number;
+    prefix?: ReactNode;
+    label?: string;
+    name?: string;
+    summary: ReactNode;
+    children: ReactNode;
+};
 
-function RunCell({ repoId, runId, jobId, prefix, label, name, children }: RunCellProps): ReactNode {
+function RunCell({ repoId, runId, jobId, prefix, label, name, summary, children }: RunCellProps): ReactNode {
     return (
         <div className="flex min-h-14 flex-col items-start justify-center gap-0.5 px-2 [&_a:not([data-primary])]:relative [&_a:not([data-primary])]:z-10">
             <span className="flex flex-wrap items-center gap-x-2 font-semibold">
@@ -40,6 +51,7 @@ function RunCell({ repoId, runId, jobId, prefix, label, name, children }: RunCel
                 </Link>
             </span>
             {children}
+            <span className="flex items-center gap-2 py-0.5 text-xs tabular-nums sm:hidden">{summary}</span>
         </div>
     );
 }
@@ -111,13 +123,13 @@ function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, o
                         {title}
                     </h2>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
                     {toggle}
                     <Select
                         value={outcome && outcomes.includes(outcome) ? outcome : allOutcomes}
                         onValueChange={(value) => onOutcome(value === allOutcomes ? undefined : value)}
                     >
-                        <SelectTrigger aria-label="Outcome" className="bg-card min-w-40 data-[size=default]:h-10.5">
+                        <SelectTrigger aria-label="Outcome" className="bg-card min-w-40 data-[size=default]:h-10.5 max-sm:min-w-0 max-sm:flex-1">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -142,7 +154,10 @@ function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, o
                                     <TableHead
                                         key={header.id}
                                         data-numeric={numeric.includes(header.column.id) || undefined}
-                                        className="text-muted-foreground px-3 text-xs font-semibold tracking-wide uppercase first:ps-5 last:pe-5 data-[numeric]:text-right"
+                                        className={cn(
+                                            'text-muted-foreground px-3 text-xs font-semibold tracking-wide uppercase first:ps-5 last:pe-5 data-[numeric]:text-right',
+                                            !primary.includes(header.column.id) && 'max-sm:hidden'
+                                        )}
                                     >
                                         {flexRender(header.column.columnDef.header, header.getContext())}
                                     </TableHead>
@@ -159,7 +174,11 @@ function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, o
                                 {row.getVisibleCells().map((cell) => (
                                     <TableCell
                                         key={cell.id}
-                                        className={cn('px-3 first:ps-3 last:pe-5', numeric.includes(cell.column.id) && 'text-right tabular-nums')}
+                                        className={cn(
+                                            'px-3 first:ps-3 last:pe-5',
+                                            numeric.includes(cell.column.id) && 'text-right tabular-nums',
+                                            primary.includes(cell.column.id) ? 'whitespace-normal' : 'max-sm:hidden'
+                                        )}
                                     >
                                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                                     </TableCell>
@@ -203,7 +222,13 @@ function JobTable({ rows, ...card }: JobTableProps): ReactNode {
                 cell: ({ row }) => {
                     const { job, pullRequest } = row.original;
                     return (
-                        <RunCell repoId={job.repoId} runId={job.runId} jobId={job.id} label={job.name}>
+                        <RunCell
+                            repoId={job.repoId}
+                            runId={job.runId}
+                            jobId={job.id}
+                            label={job.name}
+                            summary={<JobBadge result={result(job, row.original.launch)} compact />}
+                        >
                             <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 font-mono text-xs">
                                 <RepositoryLink repository={job.repository} /> · {shortDate(job.createdAt)} {clock(job.createdAt)}
                             </span>
@@ -269,6 +294,12 @@ const changeColumns = ({ shortDate, clock }: Dates) => [
                     }
                     label={pullRequest?.title}
                     name={pullRequest?.title ? undefined : `Latest run on ${branch}`}
+                    summary={
+                        <>
+                            <JobBadge result={row.original.outcome} compact />
+                            {duration(row.original.seconds)}
+                        </>
+                    }
                 >
                     <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 font-mono text-xs">
                         <RepositoryLink repository={repository} /> · <CommitLink repository={repository} sha={sha} /> ·{' '}

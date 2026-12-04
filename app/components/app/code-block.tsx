@@ -39,7 +39,7 @@ export function CodeBlock({ code, lang, title }: { code: string; lang: CodeLangu
         <div className="bg-night overflow-hidden rounded-lg text-white">
             {title && (
                 <div className="flex flex-wrap items-center gap-2 border-b border-white/15 py-1 ps-3 pe-1">
-                    <p className="min-w-0 font-mono text-xs wrap-anywhere text-white/80">{title}</p>
+                    <p className="min-w-0 flex-1 font-mono text-xs wrap-anywhere text-white/80">{title}</p>
                     {copy}
                 </div>
             )}

@@ -165,7 +165,7 @@ function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode 
                     <External href={runUrl(job)} label={`View ${job.workflowName} run on GitHub`} />
                 </h3>
                 <p className="text-muted-foreground flex items-center gap-x-1.5 overflow-hidden font-mono text-[13px] whitespace-nowrap [&_a]:relative [&_a]:z-10">
-                    <RepositoryLink repository={job.repository} /> · <CommitLink repository={job.repository} sha={job.headSha} />
+                    <RepositoryLink repository={job.repository} truncate /> · <CommitLink repository={job.repository} sha={job.headSha} />
                 </p>
                 <p className="flex items-center gap-x-2 overflow-hidden text-xs whitespace-nowrap [&_a]:relative [&_a]:z-10">
                     {pullRequest && <PullRequestLink repository={job.repository} number={pullRequest.number} />}
@@ -216,6 +216,35 @@ function useScroller(content: unknown) {
     }, [measure, content]);
     const scroll = (direction: 1 | -1) => element.current?.scrollBy({ left: direction * element.current.clientWidth * 0.9 });
     return { element, edges, measure, scroll };
+}
+
+type ScrollArrowsProps = { edges: { start: boolean; end: boolean }; onScroll: (direction: 1 | -1) => void; className: string };
+
+function ScrollArrows({ edges, onScroll, className }: ScrollArrowsProps): ReactNode {
+    return (
+        <div className={cn('flex gap-1', className)}>
+            <Button
+                variant="outline"
+                size="icon"
+                className="size-10.5"
+                aria-label="Scroll board left"
+                disabled={edges.start}
+                onClick={() => onScroll(-1)}
+            >
+                <Icon name="chevron-left" size={12} />
+            </Button>
+            <Button
+                variant="outline"
+                size="icon"
+                className="size-10.5"
+                aria-label="Scroll board right"
+                disabled={edges.end}
+                onClick={() => onScroll(1)}
+            >
+                <Icon name="chevron-right" size={12} />
+            </Button>
+        </div>
+    );
 }
 
 type LiveBoardProps = {
@@ -272,36 +301,22 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
                         )}
                     </ul>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                    <Segmented label="Show jobs" value={query.show} options={boardShows} onChange={(show) => onQuery({ ...query, show, page: 1 })} />
+                <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-between">
                     <Segmented
+                        label="Show jobs"
+                        value={query.show}
+                        options={boardShows}
+                        className="max-sm:*:px-2"
+                        onChange={(show) => onQuery({ ...query, show, page: 1 })}
+                    />
+                    <Segmented
+                        className="max-sm:*:px-2"
                         label="Group cards"
                         value={query.group}
                         options={boardGroups}
                         onChange={(group) => onQuery({ ...query, group, page: 1 })}
                     />
-                    <div className="flex gap-1">
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            className="size-10.5"
-                            aria-label="Scroll board left"
-                            disabled={edges.start}
-                            onClick={() => scroll(-1)}
-                        >
-                            <Icon name="chevron-left" size={12} />
-                        </Button>
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            className="size-10.5"
-                            aria-label="Scroll board right"
-                            disabled={edges.end}
-                            onClick={() => scroll(1)}
-                        >
-                            <Icon name="chevron-right" size={12} />
-                        </Button>
-                    </div>
+                    <ScrollArrows edges={edges} onScroll={scroll} className="max-sm:hidden" />
                 </div>
             </CardHeader>
             <CardContent className="px-4 sm:px-5">
@@ -319,7 +334,7 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
                                 <motion.li
                                     key={key}
                                     {...presence}
-                                    className={cn('w-[min(22rem,85vw)] shrink-0 snap-start', query.group === 'job' ? 'h-48' : 'h-[26rem]')}
+                                    className={cn('w-[min(22rem,88%)] shrink-0 snap-start', query.group === 'job' ? 'h-48' : 'h-[26rem]')}
                                 >
                                     <RunCard rows={rows} pullRequest={pullRequest} group={query.group} now={now} lifetime={limits.lifetime} />
                                 </motion.li>
@@ -327,6 +342,7 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
                         </AnimatePresence>
                     </ul>
                 </MotionConfig>
+                {!(edges.start && edges.end) && <ScrollArrows edges={edges} onScroll={scroll} className="mt-3 justify-center sm:hidden" />}
                 {pages > 1 && (
                     <nav aria-label="Live board pages" className="mt-3 flex flex-wrap items-center justify-between gap-3">
                         <p role="status" className="text-muted-foreground text-xs tabular-nums">
