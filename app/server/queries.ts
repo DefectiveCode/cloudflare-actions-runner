@@ -12,7 +12,7 @@ import {
     type Snapshot,
     type Workflow,
 } from '../lib/activity';
-import { groupBy, maxBy, sortBy, uniq, uniqBy } from 'es-toolkit';
+import { groupBy, sortBy, uniq, uniqBy } from 'es-toolkit';
 import { parseLabel, claimedProblemReasons, runnerVersion } from '../lib/cloudflare';
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
@@ -57,6 +57,11 @@ const jobSource = `jobs
 const notSkipped = "jobs.conclusion IS NOT 'skipped'";
 
 const newestFirst = 'jobs.queued_at DESC, jobs.job_id DESC, jobs.attempt DESC';
+
+const latestForName = `NOT EXISTS (
+    SELECT 1 FROM jobs AS later
+    WHERE later.repo_id = jobs.repo_id AND later.run_id = jobs.run_id AND later.name IS jobs.name AND later.attempt > jobs.attempt
+)`;
 
 const periodLaunches =
     'SELECT rowid FROM launches WHERE launched_at >= ? UNION ALL SELECT rowid FROM launches WHERE stopped_at IS NULL OR stopped_at >= ?';
@@ -146,18 +151,21 @@ export const readRunCommit = (sql: SqlStorage, repoId: number, runId: number) =>
         .toArray()[0]?.headSha;
 
 export function readRunCheck(sql: SqlStorage, repoId: number, runId: number, retries: number) {
-    const latest = 'jobs.attempt = (SELECT MAX(attempt) FROM jobs AS other WHERE other.repo_id = jobs.repo_id AND other.run_id = jobs.run_id)';
-    const { jobs } = records(sql, `jobs.repo_id = ? AND jobs.run_id = ? AND ${latest}`, repoId, runId);
+    const { jobs } = records(sql, `jobs.repo_id = ? AND jobs.run_id = ? AND ${latestForName}`, repoId, runId);
     if (!jobs.length) return null;
     const label = `cloudflare=${runId}/`;
+    const attempt = Math.max(...jobs.map((job) => job.attempt));
+    const started = (own: typeof jobs) => Math.min(...own.map((job) => Date.parse(job.createdAt)));
+    const attemptStarted = started(jobs.filter((job) => job.attempt === attempt));
+    const listed = new Set(jobs.map((job) => job.id));
     const launches = launchRecords(
         sql,
         'launches.repo_id = ? AND substr(launches.label, 1, ?) = ? AND launches.launched_at >= ?',
         repoId,
         label.length,
         label,
-        Math.min(...jobs.map((job) => Date.parse(job.createdAt)))
-    );
+        started(jobs)
+    ).filter(({ jobId, launchedAt }) => (jobId === null ? Date.parse(launchedAt) >= attemptStarted : listed.has(jobId)));
     const givenUp = sql
         .exec<{ id: number }>(
             `SELECT jobs.job_id AS id FROM jobs LEFT JOIN labels ON labels.repo_id = jobs.repo_id AND labels.label = jobs.label
@@ -168,7 +176,7 @@ export function readRunCheck(sql: SqlStorage, repoId: number, runId: number, ret
             retries
         )
         .toArray();
-    const { attempt, event } = jobs[0];
+    const { event } = jobs[0];
     return { runId, attempt, event, jobs, launches, givenUp: new Set(givenUp.map(({ id }) => id)) };
 }
 
@@ -198,21 +206,13 @@ function changeJobs(sql: SqlStorage, where: string, ...values: SqlStorageValue[]
                 COALESCE(jobs.workflow_name, '') AS workflow, COALESCE(jobs.completed_at, jobs.started_at, jobs.queued_at) AS activeAt,
                 CASE WHEN launches.name IS NULL THEN 0 ELSE COALESCE(jobs.completed_at - jobs.started_at, 0) END AS ranMs, ${outcome} AS outcome
             FROM ${jobSource}
-            WHERE (${where}) AND ${notSkipped}
+            WHERE (${where}) AND ${latestForName} AND ${notSkipped}
             ORDER BY ${newestFirst}`,
             ...outcomeValues,
             ...values
         )
         .toArray() as unknown as ChangeJob[];
 }
-
-const latestAttempts = (jobs: ChangeJob[]) =>
-    Object.values(groupBy(jobs, (job) => job.runId)).map((run) =>
-        run.filter((job) => job.attempt === Math.max(...run.map(({ attempt }) => attempt)))
-    );
-
-const latestJobs = (jobs: ChangeJob[]) =>
-    Object.values(groupBy(jobs, (job) => job.name)).map((attempts) => maxBy(attempts, ({ attempt }) => attempt)!);
 
 const rollup = (jobs: ChangeJob[]): ChangeOutcome =>
     jobs.some((job) => job.outcome === 'Running')
@@ -227,7 +227,13 @@ function readChanges(sql: SqlStorage, from: number): Change[] {
     );
     const changes = Object.entries(grouped).map(([key, jobs]): Change => {
         const [newest] = jobs;
-        const runs = sortBy(latestAttempts(jobs.filter((job) => job.sha === newest.sha)), [(run) => -run[0].runId]);
+        const ofCommit = Object.values(
+            groupBy(
+                jobs.filter((job) => job.sha === newest.sha),
+                (job) => job.runId
+            )
+        );
+        const runs = sortBy(ofCommit, [(run) => -run[0].runId]);
         const relevant = runs.find((run) => rollup(run) === 'Failed') ?? runs.find((run) => rollup(run) === 'Running') ?? runs[0];
         const current = runs.flat();
         return {
@@ -278,13 +284,13 @@ export function readWorkflows(sql: SqlStorage, repoId: number, runId: number, st
         uniqBy(commitRuns, (run) => run.runId),
         ['runId']
     ).map(({ runId: id, path }) => {
-        const [own] = latestAttempts(jobs.filter((job) => job.runId === id));
+        const own = jobs.filter((job) => job.runId === id);
         const file = path
             .split('@')[0]
             .split('/')
             .at(-1)!
             .replace(/\.ya?ml$/, '');
-        return { runId: id, name: own?.[0].workflow || file || `Run ${id}`, state: own ? workflowState(own, starting) : null };
+        return { runId: id, name: own[0]?.workflow || file || `Run ${id}`, state: own.length ? workflowState(own, starting) : null };
     });
 }
 
@@ -560,7 +566,7 @@ export function searchRecords(sql: SqlStorage, query: string): SearchResults {
         rows
             .filter(({ kind }) => kind === of)
             .map(({ kind, queuedAt, ...row }): SearchHit => {
-                const own = latestJobs(runs.get(`${row.repoId}:${row.runId}`)!);
+                const own = runs.get(`${row.repoId}:${row.runId}`)!;
                 const job = own.find(({ jobId }) => jobId === row.jobId)!;
                 const jobResult = job.status === 'queued' || job.status === 'waiting' ? 'Queued' : (job.outcome as SearchHit['result']);
                 return { ...row, at: new Date(queuedAt).toISOString(), result: kind === 'jobs' ? jobResult : rollup(own) };

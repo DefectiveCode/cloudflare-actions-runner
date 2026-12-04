@@ -278,3 +278,10 @@ test('a query of many different non-ASCII letters matches a whole alphabet and n
     expect(jobIds((await search(beyond)).jobs)).toEqual([]);
     await unseed();
 });
+
+test('jobs that share a name in one attempt are all found', async () => {
+    await seed(3050, { run: 3050, name: 'shard' });
+    await seed(3051, { run: 3050, name: 'shard' });
+    expect(jobIds((await search('shard')).jobs)).toEqual([3051, 3050]);
+    await unseed();
+});

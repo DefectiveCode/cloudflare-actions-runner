@@ -304,3 +304,24 @@ test('a run with running or starting jobs reads that way even while GitHub calls
             .map(({ id }) => id)
     ).toEqual([first.id]);
 });
+
+test('after a partial re-run each job shows its latest attempt and the others stay on the graph', async () => {
+    const lint = final.jobs.find(({ name }) => name === 'setup')!;
+    const rerun = { ...lint, id: 999, run_attempt: 2, conclusion: 'failure' };
+    const { read } = await github({ sha: 'partial', jobs: [...final.jobs, rerun] });
+    const graph = await read();
+    expect(graph.nodes[0].jobs.map(({ id, conclusion }) => [id, conclusion])).toEqual([[999, 'failure']]);
+    expect(
+        states(graph)
+            .slice(1)
+            .map(([id, , count]) => [id, count])
+    ).toEqual([
+        ['build', 1],
+        ['test', 4],
+        ['skipped', 1],
+        ['call', 2],
+        ['deploy', 1],
+    ]);
+    const requested = (fetched!.mock.calls as [string][]).map(([input]) => new URL(input)).filter((at) => at.pathname.endsWith('/runs/7/jobs'));
+    expect(requested[0].searchParams.get('filter')).toBe('all');
+});

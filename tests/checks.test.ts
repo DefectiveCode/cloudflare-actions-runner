@@ -314,3 +314,25 @@ test('the commit is the one the workflow run names, even when a job names anothe
     expect((await checks()).at(-1)).toMatchObject({ headSha, status: 'completed' });
     expect(await ofCommit(checks)).toEqual([]);
 });
+
+test('the check still lists the jobs a partial re-run did not repeat', async () => {
+    const { stub, send, finishRun, checks, runners } = await installation('partial-rerun');
+    await send(1);
+    await send(2);
+    const [one, two] = await runners();
+    await send(1, done(one));
+    await send(2, { ...done(two), conclusion: 'failure' });
+    await finishRun();
+    await stub.tick();
+    const again = { run_attempt: 2, name: 'job 2', created_at: new Date().toISOString() };
+    await send(3, again);
+    const rerun = (await runners()).at(-1);
+    await send(3, { ...again, ...done(rerun) });
+    await finishRun({ run_attempt: 2 });
+    await stub.tick();
+    const { output } = (await checks()).at(-1)!;
+    expect(output.title).toStartWith('2 jobs on Cloudflare');
+    expect(output.summary).toContain(`[job 1](${url}?job=1)`);
+    expect(output.summary).toContain(`[job 2](${url}?job=3)`);
+    expect(output.summary).not.toContain(`?job=2)`);
+});

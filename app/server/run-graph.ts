@@ -1,7 +1,7 @@
 import type { Octokit } from '@octokit/core';
 import { composePaginateRest } from '@octokit/plugin-paginate-rest';
 import { RequestError } from '@octokit/request-error';
-import { escapeRegExp } from 'es-toolkit';
+import { escapeRegExp, groupBy, mapValues } from 'es-toolkit';
 import type { PullRequest } from '../lib/activity';
 import type { Estimate } from '../lib/estimate';
 import { buildGraph, withStarting, type GraphJob, type NodeDefinition, type NodeKind, type RunGraph } from '../lib/graph';
@@ -25,13 +25,21 @@ const sharedMs = 3_000;
 const parsed = new Map<string, Definition[]>();
 const recent = new Map<string, { at: number; response: ReturnType<typeof fetchRun> }>();
 
+function latestForName<T extends { name: string; run_attempt?: number }>(jobs: T[]) {
+    const newest = mapValues(
+        groupBy(jobs, (job) => job.name),
+        (attempts) => Math.max(...attempts.map((job) => job.run_attempt ?? 1))
+    );
+    return jobs.filter((job) => (job.run_attempt ?? 1) === newest[job.name]);
+}
+
 async function fetchRun(client: Octokit, owner: string, repo: string, runId: number) {
     const target = { owner, repo, run_id: runId };
     const [{ data: run }, listed] = await Promise.all([
         client.request('GET /repos/{owner}/{repo}/actions/runs/{run_id}', target),
-        composePaginateRest(client, 'GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs', { ...target, filter: 'latest', per_page: 100 }),
+        composePaginateRest(client, 'GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs', { ...target, filter: 'all', per_page: 100 }),
     ]);
-    return { run, listed };
+    return { run, listed: latestForName(listed) };
 }
 
 function sharedRun(client: Octokit, owner: string, repo: string, runId: number, since: number) {

@@ -418,3 +418,26 @@ test('the coordinator serves one page of the board at a time', async () => {
     const second = (await stub.board({ show: 'all', group: 'job', page: 2 })) as unknown as Board;
     expect([second.total, second.pages, second.page, second.cards.length, second.pending]).toEqual([14, 2, 2, 2, 14]);
 });
+
+test('a partial re-run keeps the jobs it did not repeat in history, pull request outcomes and workflow tabs', async () => {
+    const { stub, job, run, launch, snapshot } = await installation('partial');
+    const finish = async (id: number, name: string, conclusion: string, attempt = 1) => {
+        const queued = at(1, id * 100);
+        await job(id, { run: 1, attempt, name, runner: id, queued, completed: queued + 90_000, conclusion });
+        await launch(`runner-${id}`, { runner: id, launched: queued, claimed: true, stopped: queued + 95_000, reason: 'completed' });
+    };
+    await run(1, 'feat/partial', { pr: 5 });
+    await run(1, 'feat/partial', { pr: 5, attempt: 2 });
+    await finish(1, 'Lint', 'success');
+    await finish(2, 'E2E', 'failure');
+    await finish(3, 'Unit', 'failure');
+    await finish(4, 'Unit', 'success', 2);
+
+    const change = async () => (await snapshot(7)).changes[0];
+    expect(await change()).toMatchObject({ outcome: 'Failed', seconds: 180, workflows: 1 });
+    expect(await stub.workflows(repository.id, 1)).toMatchObject([{ runId: 1, state: 'failed' }]);
+
+    await job(5, { run: 1, attempt: 2, name: 'E2E', queued: at(1, 500), completed: at(1, 500), conclusion: 'skipped' });
+    expect(await change()).toMatchObject({ outcome: 'Succeeded', seconds: 120 });
+    expect(await stub.workflows(repository.id, 1)).toMatchObject([{ runId: 1, state: 'succeeded' }]);
+});
