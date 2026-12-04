@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
 import { CreateAppForm } from '~/components/dashboard/create-app-form';
+import { DemoRunner } from '~/components/dashboard/demo-run';
 import { External } from '~/components/dashboard/external';
 import { WorkflowBuilder } from '~/components/dashboard/workflow-builder';
 import { Help } from '~/components/dashboard/job-field';
@@ -13,21 +14,19 @@ import { Icon } from '~/components/ui/icon';
 import { appEvents, appInstallUrl, appPermissions } from '~/lib/github-app';
 import { quantity } from '~/lib/jobs';
 import { startInstallation } from '~/lib/snapshot';
-import { cn } from '~/lib/utils';
 import type { Installation } from '~/lib/activity';
-import type { Limits } from '~/lib/limits';
+import { limitsIntro, type Limits } from '~/lib/limits';
 import type { Onboarding } from '~/lib/onboarding';
+
+const details: Record<string, string> = {
+    Administration: 'A one-time runner accepts a single job and is then removed from the repository.',
+    'Workflow job events': 'GitHub calls this the workflow_job webhook.',
+};
 
 const grants = [
     ...appPermissions.map(({ name, access, reason }) => ({ name, access, reason })),
     ...appEvents.map(({ name, reason }) => ({ name, access: 'subscribed', reason })),
 ];
-
-const stages = [
-    ['queued', 'Waiting for job'],
-    ['running', 'Running'],
-    ['succeeded', 'Succeeded'],
-] as const;
 
 function Complete({ children }: { children: ReactNode }): ReactNode {
     return (
@@ -57,21 +56,20 @@ export function GitHubStep({
                     A GitHub App is an integration with its own limited permissions. Private means only your account can install it.
                 </Help>
             </p>
-            <dl className="divide-y rounded-lg border">
+            <ul aria-label="Requested permissions and events" className="divide-y rounded-lg border">
                 {grants.map(({ name, access, reason }) => (
-                    <div key={name} className="space-y-1 px-3 py-3">
-                        <dt className="flex flex-wrap items-center gap-x-2 text-sm font-semibold">
+                    <li key={name} className="flex min-h-11 items-center justify-between gap-3 py-2 ps-3 pe-2">
+                        <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">
                             {name}
                             <span className="text-muted-foreground text-xs font-normal capitalize">{access}</span>
-                            {name === 'Administration' && (
-                                <Help field="one-time runners">A runner that accepts a single job and is then removed from the repository.</Help>
-                            )}
-                            {name === 'Workflow job events' && <Help field="workflow job events">GitHub calls this the workflow_job webhook.</Help>}
-                        </dt>
-                        <dd className="text-muted-foreground text-sm">{reason}</dd>
-                    </div>
+                        </p>
+                        <Help field={name}>
+                            {reason}
+                            {details[name] && <span className="mt-1.5 block">{details[name]}</span>}
+                        </Help>
+                    </li>
                 ))}
-            </dl>
+            </ul>
             {done ? (
                 <>
                     <Complete>GitHub App created</Complete>
@@ -126,19 +124,19 @@ export function RepositoriesStep({
             {done ? (
                 <>
                     <Complete>Installed on {quantity(installation.repositories.length, 'repository', 'repositories')}</Complete>
-                    <ul aria-label="Selected repositories" className="divide-y rounded-lg border font-mono text-sm">
-                        {installation.repositories.map((repository) => (
-                            <li key={repository} className="px-3 py-2.5 wrap-anywhere">
-                                <RepositoryLink repository={repository} />
-                            </li>
-                        ))}
-                    </ul>
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <ul aria-label="Selected repositories" className="divide-y rounded-lg border font-mono text-sm">
+                            {installation.repositories.map((repository) => (
+                                <li key={repository} className="px-3 py-2.5 wrap-anywhere">
+                                    <RepositoryLink repository={repository} />
+                                </li>
+                            ))}
+                        </ul>
                         <External href={appInstallUrl(installation.appSlug!)}>Change on GitHub</External>
-                        <Button className="min-h-11" onClick={onContinue}>
-                            Continue
-                        </Button>
                     </div>
+                    <Button className="min-h-11" onClick={onContinue}>
+                        Continue
+                    </Button>
                 </>
             ) : (
                 <InstallButton />
@@ -153,7 +151,7 @@ export function RepositoriesStep({
 export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () => void }): ReactNode {
     return (
         <>
-            <p className="text-sm">These cap what can run, and for how long, on your Cloudflare bill. You can change them later.</p>
+            <p className="text-sm">{limitsIntro}</p>
             <LimitsForm key={Object.values(limits).join('-')} limits={limits} onSaved={onSaved}>
                 <Button type="submit" variant="brand" className="min-h-11">
                     Save and continue
@@ -163,45 +161,15 @@ export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () =>
     );
 }
 
-export function TestStep({ firstJob, repositories }: { firstJob: Onboarding['firstJob']; repositories: readonly string[] }): ReactNode {
-    const reached = stages.findIndex(([stage]) => stage === firstJob);
-    const details = {
-        none: 'No test job yet.',
-        queued: 'GitHub queued the job. A container is starting for it.',
-        running: 'A runner is running the job.',
-        succeeded: 'The job passed, the container stopped and the runner was removed.',
-    };
+export function TestStep({ firstJob }: { firstJob: Onboarding['firstJob'] }): ReactNode {
     return (
         <>
             <p className="text-sm">
-                Pick a size, add the workflow to a repository and run it.
+                Run the demo, or pick a size and add the workflow to a repository yourself. This step completes when a job succeeds.
                 <Help field="runs-on">The workflow setting that tells GitHub which runner a job needs.</Help>
             </p>
-            <WorkflowBuilder repositories={repositories} />
-            <div role="status" className="space-y-3 rounded-lg border p-3">
-                <ol className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-                    {stages.map(([stage, label], index) => (
-                        <li
-                            key={stage}
-                            aria-current={firstJob === stage ? 'step' : undefined}
-                            className={cn(
-                                'flex items-center gap-1.5',
-                                index > reached && 'text-muted-foreground',
-                                firstJob === stage && 'font-semibold',
-                                firstJob === 'succeeded' && 'text-success'
-                            )}
-                        >
-                            {index < reached || firstJob === 'succeeded' ? (
-                                <Icon name="check" size={12} />
-                            ) : (
-                                <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-                            )}
-                            {label}
-                        </li>
-                    ))}
-                </ol>
-                <p className="text-muted-foreground text-sm wrap-anywhere">{details[firstJob]}</p>
-            </div>
+            <DemoRunner />
+            <WorkflowBuilder />
             {firstJob === 'succeeded' && (
                 <>
                     <Complete>Installation verified</Complete>

@@ -4,6 +4,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { SectionCard } from '~/components/app/section-card';
 import { Shell } from '~/components/app/shell';
 import { InviteForm, Invites, Members } from '~/components/dashboard/team';
+import { getRegisteredApp } from '~/lib/auth';
 import { adminOnly } from '~/lib/member';
 import { teamQuery } from '~/lib/team-actions';
 
@@ -11,17 +12,19 @@ export const Route = createFileRoute('/_owner/team')({
     beforeLoad: adminOnly,
     loader: async ({ context }) => {
         await context.queryClient.ensureQueryData(teamQuery());
+        return getRegisteredApp();
     },
     component: TeamPage,
 });
 
 function TeamPage(): ReactNode {
     const { data } = useSuspenseQuery(teamQuery());
+    const { app } = Route.useLoaderData();
     return (
         <Shell>
             <h1 className="page-title">Team</h1>
             <SectionCard title="Invite someone">
-                <InviteForm />
+                <InviteForm app={app} />
             </SectionCard>
             <SectionCard title="Members">
                 <Members members={data.members} />

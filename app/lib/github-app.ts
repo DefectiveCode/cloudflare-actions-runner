@@ -30,7 +30,12 @@ export const appPermissions = [
         reason: 'Registers a one-time runner for the repository that has a waiting job.',
     },
     { permission: 'checks', access: 'write', name: 'Checks', reason: 'Posts a check on the commit that links to the run here.' },
-    { permission: 'actions', access: 'read', name: 'Actions', reason: 'Sees whether each job is queued, running or finished.' },
+    {
+        permission: 'actions',
+        access: 'write',
+        name: 'Actions',
+        reason: 'Sees whether each job is queued, running or finished, and starts the demo workflow when you ask.',
+    },
     { permission: 'contents', access: 'read', name: 'Contents', reason: 'Reads the workflow file to draw how a run\u2019s jobs connect.' },
     { permission: 'metadata', access: 'read', name: 'Metadata', reason: 'Lists the repositories the app is installed on. GitHub requires it.' },
 ] as const;

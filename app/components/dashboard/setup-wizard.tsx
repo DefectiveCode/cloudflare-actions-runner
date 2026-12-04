@@ -35,7 +35,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
         ),
         repositories: <RepositoriesStep installation={installation} done={onboarding.repositories > 0} onContinue={() => setSelected(null)} />,
         limits: <LimitsStep limits={snapshot.limits} onSaved={() => setSelected(null)} />,
-        test: <TestStep firstJob={onboarding.firstJob} repositories={installation.repositories} />,
+        test: <TestStep firstJob={onboarding.firstJob} />,
     };
 
     return (

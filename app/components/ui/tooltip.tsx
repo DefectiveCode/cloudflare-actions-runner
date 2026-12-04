@@ -11,14 +11,21 @@ function Tooltip(props: ComponentProps<typeof TooltipPrimitive.Root>): ReactNode
 function TooltipTrigger(props: ComponentProps<typeof TooltipPrimitive.Trigger>): ReactNode {
     return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />;
 }
-function TooltipContent({ className, sideOffset = 4, children, ...props }: ComponentProps<typeof TooltipPrimitive.Content>): ReactNode {
+function TooltipContent({
+    className,
+    sideOffset = 4,
+    collisionPadding = 12,
+    children,
+    ...props
+}: ComponentProps<typeof TooltipPrimitive.Content>): ReactNode {
     return (
         <TooltipPrimitive.Portal>
             <TooltipPrimitive.Content
                 data-slot="tooltip-content"
                 sideOffset={sideOffset}
+                collisionPadding={collisionPadding}
                 className={cn(
-                    'z-50 w-fit origin-(--radix-tooltip-content-transform-origin) animate-in rounded-md bg-foreground shadow-float px-3 py-1.5 text-xs text-balance text-background fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
+                    'z-50 w-fit max-w-[min(20rem,var(--radix-tooltip-content-available-width))] origin-(--radix-tooltip-content-transform-origin) animate-in rounded-md bg-foreground shadow-float px-3 py-1.5 text-xs text-balance text-background fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
                     className
                 )}
                 {...props}

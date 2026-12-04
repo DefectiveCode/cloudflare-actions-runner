@@ -4,13 +4,13 @@ import { Shell } from '~/components/app/shell';
 import { UninstallDialog } from '~/components/dashboard/uninstall-dialog';
 import { UninstallSteps } from '~/components/dashboard/uninstall-steps';
 import { SectionCard } from '~/components/app/section-card';
-import { getRegisteredApp, verifyMember } from '~/lib/auth';
+import { getRegisteredApp, signedInMember } from '~/lib/auth';
 import { adminOnly } from '~/lib/member';
 import type { Uninstalled } from '~/server/coordinator';
 
 export const Route = createFileRoute('/uninstall')({
-    beforeLoad: async () => {
-        const context = await verifyMember();
+    beforeLoad: async ({ location }) => {
+        const context = await signedInMember({ location });
         adminOnly({ context });
         return context;
     },
