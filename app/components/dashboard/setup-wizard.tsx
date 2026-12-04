@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { HealthStrip } from '~/components/dashboard/health-strip';
@@ -20,15 +20,21 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
         queryFn: () => checkAppDeleted(),
         enabled: installation.appSlug !== null,
     });
-    const { data: email } = useQuery(emailSettingsQuery());
+    const email = useQuery(emailSettingsQuery());
+    const emailTab = useRef<HTMLButtonElement>(null);
     const onboarding: Onboarding = {
         ...snapshot.onboarding,
         ...(deleted && { githubApp: 'none', repositories: 0 }),
-        emailOn: email?.enabled,
+        emailOn: email.data?.enabled,
     };
     const [selected, setSelected] = useState<StepId | null>(null);
     const current = currentStep(onboarding);
     const active = selected ?? setupSteps[current].id;
+
+    function openEmail(): void {
+        setSelected('email');
+        emailTab.current!.focus();
+    }
 
     const panels: Record<StepId, ReactNode> = {
         github: (
@@ -41,8 +47,8 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
         ),
         repositories: <RepositoriesStep installation={installation} done={onboarding.repositories > 0} onContinue={() => setSelected(null)} />,
         limits: <LimitsStep limits={snapshot.limits} onSaved={() => setSelected(null)} />,
-        test: <TestStep firstJob={onboarding.firstJob} onContinue={() => setSelected('email')} />,
-        email: <EmailStep />,
+        test: <TestStep firstJob={onboarding.firstJob} onContinue={openEmail} />,
+        email: <EmailStep query={email} />,
     };
 
     return (
@@ -71,6 +77,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                         return (
                             <TabsTrigger
                                 key={step.id}
+                                ref={step.id === 'email' ? emailTab : undefined}
                                 value={step.id}
                                 disabled={!step.optional && index > current}
                                 className="min-h-11 flex-col justify-start gap-1.5 px-0 text-center text-[11px] leading-4 md:flex-row md:gap-3 md:px-3 md:text-left md:text-sm"

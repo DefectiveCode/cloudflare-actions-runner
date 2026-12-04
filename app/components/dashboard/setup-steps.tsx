@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { RepositoryLink } from '~/components/app/github-link';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
 import { CreateAppForm } from '~/components/dashboard/create-app-form';
@@ -8,14 +8,12 @@ import { DemoRunner } from '~/components/dashboard/demo-run';
 import { External } from '~/components/dashboard/external';
 import { WorkflowBuilder } from '~/components/dashboard/workflow-builder';
 import { Help } from '~/components/dashboard/job-field';
-import { EmailSetupFlow } from '~/components/email/email-setup';
-import { ReportAddress } from '~/components/email/report-settings';
+import { EmailSetupFlow, type EmailSettingsQuery } from '~/components/email/email-setup';
 import { LimitsForm } from '~/components/dashboard/limits-form';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { appEvents, appInstallUrl, appPermissions } from '~/lib/github-app';
 import { quantity } from '~/lib/jobs';
-import { emailSettingsQuery } from '~/lib/email-actions';
 import { startInstallation } from '~/lib/snapshot';
 import type { Installation } from '~/lib/activity';
 import { limitsIntro, type Limits } from '~/lib/limits';
@@ -191,15 +189,14 @@ export function TestStep({ firstJob, onContinue }: { firstJob: Onboarding['first
     );
 }
 
-export function EmailStep(): ReactNode {
-    const { data } = useQuery(emailSettingsQuery());
+export function EmailStep({ query }: { query: EmailSettingsQuery }): ReactNode {
     return (
         <>
             <p className="text-sm">
                 Get weekly or daily reports on your runners by email, sent from your own Cloudflare account. Skip it now and set it up under Settings
                 whenever you like.
             </p>
-            {data?.enabled ? (
+            {query.data?.enabled ? (
                 <>
                     <Complete>Email is on</Complete>
                     <Button asChild variant="brand" className="min-h-11">
@@ -211,7 +208,7 @@ export function EmailStep(): ReactNode {
                     <Link to="/">Skip email for now</Link>
                 </Button>
             )}
-            {data && <EmailSetupFlow settings={data} recipient={<ReportAddress settings={data} />} />}
+            <EmailSetupFlow query={query} recipient />
         </>
     );
 }

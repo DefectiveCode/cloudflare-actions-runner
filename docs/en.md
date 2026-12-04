@@ -170,13 +170,13 @@ Optional. The installation can email a weekly report, a daily report and upgrade
 
 The setup guide offers this as an optional last step, and the **Settings** page has the same walkthrough under **Email setup**.
 
-1. Pick a subdomain just for these emails, such as `runners.example.com`. Its domain must use [Cloudflare DNS](https://developers.cloudflare.com/email-service/get-started/send-emails/) in the same account as the Worker.
-2. In the Cloudflare dashboard, go to **Compute** > **Email Service** > **Email Sending**, select **Onboard Domain**, choose the [subdomain](https://developers.cloudflare.com/email-service/configuration/subdomains/), review the records and select **Done**.
-3. Cloudflare [adds the DNS records](https://developers.cloudflare.com/email-service/configuration/domains/): `MX` and SPF `TXT` records on `cf-bounce.<domain>`, a DKIM `TXT` record on `cf-bounce._domainkey.<domain>`, and a DMARC `TXT` record on `_dmarc.<domain>`.
+1. Pick a subdomain just for these emails, such as `runners.example.com`. Its domain must use [Cloudflare DNS](https://developers.cloudflare.com/email-service/get-started/send-emails/) in the same account as the Worker. The DMARC record then goes on `_dmarc.runners.example.com`, so your main domain's mail policy is untouched.
+2. In the Cloudflare dashboard, go to **Compute** > **Email Service** > **Email Sending** and select **Onboard Domain**. Under **Select domain**, choose your domain in **Zone**, type the [subdomain](https://developers.cloudflare.com/email-service/configuration/subdomains/), such as `runners`, in **Subdomain** (blank uses the top level) and select **Continue**.
+3. **Verify DNS records** lists the [records](https://developers.cloudflare.com/email-service/configuration/domains/) Cloudflare adds: three `MX` records and an SPF `TXT` record on `cf-bounce.<sending domain>`, a DKIM `TXT` record on `cf-bounce._domainkey.<sending domain>`, and a DMARC `TXT` record on `_dmarc.<sending domain>`. Conflicting records can be removed there. Select **Activate**.
 
-    On a domain with no DMARC record, Cloudflare adds one with `p=reject`. If other services already send mail from that domain, it can be rejected. A new subdomain avoids that.
+    On a sending domain with no DMARC record, Cloudflare adds one with `p=reject`. [Keep it](https://developers.cloudflare.com/email-service/configuration/domains/) if Email Service is the only sender for that domain. If other services send from it too, change it to `p=none` until their mail passes SPF or DKIM alignment.
 
-4. Wait for the records, usually 5 to 15 minutes and up to 24 hours.
+4. The domain's page then shows **Sending status** **Enabled** and **DNS records** **Configured**. This can be immediate; Cloudflare says usually 5 to 15 minutes and up to 24 hours. Under **Email Sending** > **Settings** each record shows **Locked** or **Unlocked**, and both mean it is configured.
 5. Save **Email for reports** for yourself, then a from address on the subdomain and a time zone, and choose **Send test email**. Email turns on when Cloudflare accepts the test for sending. Changing the from address turns it off until another test succeeds.
 
 The Worker already has the [send binding](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/) in `wrangler.jsonc`. Sending to anyone but your account's verified addresses needs the [Workers Paid plan](https://developers.cloudflare.com/email-service/platform/pricing/).

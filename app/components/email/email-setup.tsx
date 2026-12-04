@@ -1,11 +1,12 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { CodeBlock } from '~/components/app/code-block';
 import { Field } from '~/components/app/field';
 import { GitHubLink } from '~/components/app/github-link';
 import { SectionCard } from '~/components/app/section-card';
 import { TimezonePicker } from '~/components/app/timezone-picker';
+import { ReportAddress } from '~/components/email/report-settings';
 import { External } from '~/components/dashboard/external';
 import { Help } from '~/components/dashboard/job-field';
 import { WarningCard } from '~/components/dashboard/notice';
@@ -18,9 +19,11 @@ import { emailSettingsQuery, saveEmailSender, sendTestEmail, senderSchema } from
 import { validatedForm } from '~/lib/form';
 import { cn } from '~/lib/utils';
 
-const records = (domain: string) => `# Bounce handling
+const records = (domain: string) => `# Bounce handling, priorities assigned by Cloudflare
 MX   cf-bounce.${domain}
-     route1, route2 and route3.mx.cloudflare.net
+     route1.mx.cloudflare.net
+     route2.mx.cloudflare.net
+     route3.mx.cloudflare.net
 # SPF
 TXT  cf-bounce.${domain}
      v=spf1 include:_spf.mx.cloudflare.net ~all
@@ -65,17 +68,27 @@ function DomainSteps(): ReactNode {
                     Use one just for these reports, such as <code className="font-mono">runners.example.com</code>. Its domain must use Cloudflare
                     DNS, in the same Cloudflare account as this Worker.
                 </p>
+                <p className="text-sm">
+                    The DMARC record then goes on <code className="font-mono wrap-anywhere">_dmarc.runners.example.com</code>, so your main domain's
+                    mail policy is untouched.
+                </p>
             </Step>
             <Step number={2} title="Onboard it in Cloudflare">
                 <ol className="list-decimal space-y-1 ps-5 text-sm">
                     <li>
-                        Open <strong>Compute</strong> → <strong>Email Service</strong> → <strong>Email Sending</strong>.
+                        Open <strong>Compute</strong> → <strong>Email Service</strong> → <strong>Email Sending</strong> and select{' '}
+                        <strong>Onboard Domain</strong>.
                     </li>
                     <li>
-                        Select <strong>Onboard Domain</strong> and choose your subdomain.
+                        Under <strong>Select domain</strong>, choose your domain in <strong>Zone</strong>, such as{' '}
+                        <code className="font-mono">example.com</code>.
                     </li>
                     <li>
-                        Review the DNS records, then select <strong>Done</strong>.
+                        In <strong>Subdomain</strong>, type <code className="font-mono">runners</code>. The field says “Leave blank to use the top
+                        level”, so do not leave it blank.
+                    </li>
+                    <li>
+                        Select <strong>Continue</strong>.
                     </li>
                 </ol>
                 <External href={emailSendingDashboardUrl}>Open Email Sending</External>
@@ -83,50 +96,31 @@ function DomainSteps(): ReactNode {
             </Step>
             <Step
                 number={3}
-                title="Let Cloudflare add the DNS records"
+                title="Verify the DNS records"
                 help="MX receives bounces. SPF says Cloudflare may send for you. DKIM signs each message. DMARC tells inboxes what to do with mail that fails those checks."
             >
-                <p className="text-sm">Cloudflare creates these for you. There is nothing to type.</p>
+                <p className="text-sm">
+                    <strong>Verify DNS records</strong> lists what Cloudflare will add. There is nothing to type, and conflicting records can be
+                    removed there. Then select <strong>Activate</strong>.
+                </p>
                 <CodeBlock code={records('runners.example.com')} lang="bash" title="Records for runners.example.com" />
                 <WarningCard role="status">
-                    On a domain with no DMARC record, Cloudflare adds one with <code className="font-mono">p=reject</code>. If other services already
-                    send mail from that domain, it can be rejected. A new subdomain avoids that.
+                    On a sending domain with no DMARC record, Cloudflare adds one with <code className="font-mono">p=reject</code>. Keep it if Email
+                    Service is the only sender for that domain. If other services send from it too, change it to{' '}
+                    <code className="font-mono">p=none</code> until their mail passes SPF or DKIM alignment.
                 </WarningCard>
             </Step>
-            <Step number={4} title="Wait for the records">
+            <Step number={4} title="Check the domain is ready">
                 <p className="text-sm">
-                    Usually 5 to 15 minutes, and up to 24 hours. Their status is on the domain's <strong>Settings</strong> page under Email Sending.
+                    The domain's page shows <strong>Sending status</strong> <strong>Enabled</strong> and <strong>DNS records</strong>{' '}
+                    <strong>Configured</strong>. This can be immediate; Cloudflare says usually 5 to 15 minutes, and up to 24 hours.
+                </p>
+                <p className="text-sm">
+                    Under <strong>Email Sending</strong> → <strong>Settings</strong>, each record shows <strong>Locked</strong> or{' '}
+                    <strong>Unlocked</strong>, and both mean it is configured.
                 </p>
             </Step>
         </>
-    );
-}
-
-export function EmailSetupFlow({ settings, recipient }: { settings: EmailSettings; recipient?: ReactNode }): ReactNode {
-    return (
-        <ol aria-label="Set up email sending" className="space-y-6">
-            {settings.enabled ? (
-                <li>
-                    <details>
-                        <summary className="cursor-pointer text-sm font-medium">How to set up a sending domain</summary>
-                        <ol className="mt-4 space-y-6">
-                            <DomainSteps />
-                        </ol>
-                    </details>
-                </li>
-            ) : (
-                <DomainSteps />
-            )}
-            <Step number={settings.enabled ? undefined : 5} title={settings.enabled ? 'Sender' : 'Send a test email'}>
-                <p className="text-sm">
-                    {settings.enabled
-                        ? 'Changing the from address turns email off until another test is accepted.'
-                        : 'Email turns on once Cloudflare accepts a test for sending.'}
-                </p>
-                {recipient}
-                <Sender settings={settings} />
-            </Step>
-        </ol>
     );
 }
 
@@ -194,21 +188,79 @@ function Sender({ settings }: { settings: EmailSettings }): ReactNode {
     );
 }
 
+export type EmailSettingsQuery = Pick<UseQueryResult<EmailSettings>, 'data' | 'error' | 'refetch'>;
+
+function Unloaded({ error, refetch }: EmailSettingsQuery): ReactNode {
+    if (!error) {
+        return (
+            <p role="status" className="text-muted-foreground text-sm">
+                Loading your email settings…
+            </p>
+        );
+    }
+    return (
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+            <p className="text-destructive wrap-anywhere">{error.message}</p>
+            <Button variant="outline" size="sm" onClick={() => void refetch()}>
+                Try again
+            </Button>
+        </div>
+    );
+}
+
+export function EmailSetupFlow({ query, recipient = false }: { query: EmailSettingsQuery; recipient?: boolean }): ReactNode {
+    const settings = query.data;
+    const on = settings?.enabled === true;
+    return (
+        <ol aria-label="Set up email sending" className="space-y-6">
+            {on ? (
+                <li>
+                    <details>
+                        <summary className="cursor-pointer text-sm font-medium">How to set up a sending domain</summary>
+                        <ol className="mt-4 space-y-6">
+                            <DomainSteps />
+                        </ol>
+                    </details>
+                </li>
+            ) : (
+                <DomainSteps />
+            )}
+            <Step number={on ? undefined : 5} title={on ? 'Sender' : 'Send a test email'}>
+                <p className="text-sm">
+                    {on
+                        ? 'Changing the from address turns email off until another test is accepted.'
+                        : 'Email turns on once Cloudflare accepts a test for sending.'}
+                </p>
+                {settings ? (
+                    <>
+                        {recipient && <ReportAddress settings={settings} />}
+                        <Sender settings={settings} />
+                    </>
+                ) : (
+                    <Unloaded {...query} />
+                )}
+            </Step>
+        </ol>
+    );
+}
+
 export function EmailSetup(): ReactNode {
-    const { data } = useQuery(emailSettingsQuery());
-    if (!data) return null;
+    const query = useQuery(emailSettingsQuery());
+    const { data } = query;
     return (
         <SectionCard title="Email setup">
-            <p className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge
-                    variant="secondary"
-                    className={cn('px-2.5 py-1', data.enabled ? 'bg-success-surface text-success' : 'bg-warning-surface text-warning')}
-                >
-                    {data.enabled ? 'Email is on' : 'Email is off'}
-                </Badge>
-            </p>
+            {data && (
+                <p className="flex flex-wrap items-center gap-2 text-sm">
+                    <Badge
+                        variant="secondary"
+                        className={cn('px-2.5 py-1', data.enabled ? 'bg-success-surface text-success' : 'bg-warning-surface text-warning')}
+                    >
+                        {data.enabled ? 'Email is on' : 'Email is off'}
+                    </Badge>
+                </p>
+            )}
             <div className="max-w-2xl">
-                <EmailSetupFlow settings={data} />
+                <EmailSetupFlow query={query} />
             </div>
             <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                 {reportTypes.map((type) => (
