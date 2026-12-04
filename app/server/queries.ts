@@ -1,4 +1,5 @@
 import {
+    billingMonth,
     buckets,
     conclusions,
     finishedLingerMs,
@@ -6,6 +7,7 @@ import {
     periodRecords,
     periodStart,
     runKey,
+    totalCost,
     type Change,
     type ChangeOutcome,
     type Run,
@@ -103,6 +105,15 @@ function launchRecords(sql: SqlStorage, where: string, ...values: SqlStorageValu
             ...values
         )
         .toArray() as unknown as Snapshot['launches'][number][];
+}
+
+export function readSpending(sql: SqlStorage, cap: number | null, now: number) {
+    if (cap === null) return null;
+    const { startsAt, endsAt } = billingMonth(now);
+    const launches = sql
+        .exec(`SELECT profile, ${iso('launched_at')} AS launchedAt, ${iso('stopped_at')} AS stoppedAt FROM launches WHERE launched_at >= ?`, startsAt)
+        .toArray() as unknown as Snapshot['launches'][number][];
+    return { cap, spent: totalCost(launches, new Date(now).toISOString()), resetsAt: new Date(endsAt).toISOString() };
 }
 
 export function readLaunchedRuns(sql: SqlStorage, since: number) {
@@ -410,6 +421,7 @@ export function readSnapshot(
         launches: launchRecords(sql, `launches.rowid IN (${periodLaunches})`, from, lingering),
         changes: readChanges(sql, from),
         estimates: readEstimates(sql, "jobs.status = 'in_progress'"),
+        spending: readSpending(sql, limits.spendingCap, until),
         blocked: limits.forks
             ? []
             : sql

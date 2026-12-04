@@ -1,5 +1,5 @@
 import { TZDate } from '@date-fns/tz';
-import { addDays, startOfDay, subDays } from 'date-fns';
+import { addDays, addMonths, startOfDay, startOfMonth, subDays } from 'date-fns';
 import { countBy, groupBy, range, sortBy } from 'es-toolkit';
 import { z } from 'zod';
 import type { Estimate } from './estimate';
@@ -98,7 +98,17 @@ export type Snapshot = Readonly<{
     changes: readonly Change[];
     estimates: Readonly<Record<number, Estimate>>;
     blocked: readonly number[];
+    spending: Spending | null;
 }>;
+
+export type Spending = Readonly<{ cap: number; spent: number; resetsAt: string }>;
+
+export const spendingWarning = 0.8;
+
+export function billingMonth(now: number) {
+    const start = startOfMonth(new TZDate(now, 'UTC'));
+    return { startsAt: start.getTime(), endsAt: addMonths(start, 1).getTime() };
+}
 
 export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped' | 'blocked';
 
@@ -236,9 +246,11 @@ export function ratePerSecond(profile: Profile) {
 export const costHelp =
     'Upper-bound estimate at Cloudflare list price from container launch to stop, assuming full CPU. Excludes included allowances, Workers/Durable Object fees and egress. Not an invoice.';
 
-export const cost = (launch: Launch | undefined, snapshotAt: string) =>
+type Metered = Pick<Launch, 'profile' | 'launchedAt' | 'stoppedAt'>;
+
+export const cost = (launch: Metered | undefined, snapshotAt: string) =>
     launch ? (elapsedMs(launch.launchedAt, launch.stoppedAt ?? snapshotAt) / 1000) * ratePerSecond(launch.profile) : 0;
-export const totalCost = (launches: readonly Launch[], snapshotAt: string) => launches.reduce((sum, launch) => sum + cost(launch, snapshotAt), 0);
+export const totalCost = (launches: readonly Metered[], snapshotAt: string) => launches.reduce((sum, launch) => sum + cost(launch, snapshotAt), 0);
 export const money = (value: number) => (value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`);
 
 export const isProblem = (launch: Launch): launch is ProblemLaunch => launch.stopReason !== null && launch.stopReason !== 'completed';

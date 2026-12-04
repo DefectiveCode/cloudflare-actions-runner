@@ -19,7 +19,7 @@ import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { invite, rateLimit, session, user, verification } from './auth-schema';
 import { noteCommit, pruneChecks, publishChecks } from './checks';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
-import { readEstimates, readRunCommit, readSnapshot, readWorkflows, searchRecords } from './queries';
+import { readEstimates, readRunCommit, readSnapshot, readSpending, readWorkflows, searchRecords } from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
 import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
 import type { Env } from './env';
@@ -1032,7 +1032,9 @@ export class Coordinator extends DurableObject<Env> {
         const sql = this.ctx.storage.sql;
         const now = Date.now();
         if (!this.github.connected || this.ctx.storage.kv.get('uninstalling')) return [];
-        const { concurrent, unclaimed, lifetime, retries, forks } = this.currentSettings();
+        const { concurrent, unclaimed, lifetime, retries, forks, spendingCap } = this.currentSettings();
+        const spending = readSpending(sql, spendingCap, now);
+        if (spending && spending.spent >= spending.cap) return [];
         let free = concurrent - sql.exec<{ total: number }>('SELECT COUNT(*) AS total FROM launches WHERE stopped_at IS NULL').one().total;
         const labels = sql
             .exec<{ repo_id: number; label: string; repository: string; wanted: number; failures: number }>(

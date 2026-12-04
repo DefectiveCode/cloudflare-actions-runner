@@ -71,6 +71,11 @@ export class TestCoordinator extends Coordinator {
         this.ctx.storage.kv.put('installed_repositories', repositories);
     }
 
+    async setClock(at: string) {
+        const now = Date.parse(at);
+        Date.now = () => now;
+    }
+
     async makeTickDue() {
         this.ctx.storage.kv.put('tick_at', 0);
     }

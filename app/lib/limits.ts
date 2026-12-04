@@ -31,11 +31,23 @@ export const forks = {
     help: 'Forks run untrusted code on your Cloudflare account, and GitHub recommends not using self-hosted runners for public repositories. While this is off, jobs from forked pull requests never get a runner, so GitHub keeps them queued until it fails them after 24 hours.',
 } as const;
 
+export const spendingCap = {
+    name: 'spendingCap',
+    label: 'Monthly spending cap (USD)',
+    hint: 'Optional, greater than 0. Leave empty for no cap.',
+    help: 'Once this month’s estimated cost reaches the cap, no new runners launch; running jobs finish and queued jobs wait. Uses the same estimate as the dashboard, counted by launch time. Months start at 00:00 UTC on the 1st. An estimate, not your Cloudflare invoice.',
+} as const;
+
 export const limitsIntro = 'Caps on what can run, and for how long. Changes apply to new runners.';
 
 export const limitFields = [concurrent, unclaimed, lifetime, retries];
 
 const checked = z.preprocess((value) => value === true || value === 'on', z.boolean());
+
+const optionalAmount = z.preprocess(
+    (value) => (value === undefined || value === '' ? null : value),
+    z.coerce.number().positive('Enter an amount greater than 0, or leave it empty.').nullable()
+);
 
 const atLeast = ({ min }: { min: number }) => z.union([z.number(), z.string().trim().min(1).transform(Number)]).pipe(z.number().int().min(min));
 
@@ -46,6 +58,7 @@ export const limitsSchema = z
         lifetime: atLeast(lifetime),
         retries: atLeast(retries),
         forks: checked,
+        spendingCap: optionalAmount,
     })
     .refine((limits) => limits.unclaimed <= limits.lifetime, {
         path: ['unclaimed'],
@@ -54,4 +67,4 @@ export const limitsSchema = z
 
 export type Limits = z.infer<typeof limitsSchema>;
 
-export const releaseLimits: Limits = { concurrent: 2, unclaimed: 5, lifetime: 60, retries: 3, forks: false };
+export const releaseLimits: Limits = { concurrent: 2, unclaimed: 5, lifetime: 60, retries: 3, forks: false, spendingCap: null };

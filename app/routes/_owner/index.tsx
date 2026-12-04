@@ -10,6 +10,7 @@ import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { LiveBoard } from '~/components/dashboard/live-board';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { DashboardSkeleton } from '~/components/dashboard/skeletons';
+import { SpendingBanner } from '~/components/dashboard/spending-banner';
 import { Summary } from '~/components/dashboard/summary';
 import { defaultBoardQuery, defaultPeriod, periodLabel, periodRecords, periods, type BoardQuery, type Period, type Snapshot } from '~/lib/activity';
 import { useIsAdmin } from '~/lib/member';
@@ -66,6 +67,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                 <h1 className="page-title">Runner overview</h1>
                 <p className="text-muted-foreground mt-2 text-sm">Self-hosted runners for {installation.organization || 'your repositories'}.</p>
             </div>
+            <SpendingBanner spending={data.spending} />
             <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
             {board && (
                 <LiveBoard
