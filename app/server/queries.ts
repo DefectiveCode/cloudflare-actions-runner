@@ -148,15 +148,10 @@ export const completedWithin =
 
 export const readCompleted = (sql: SqlStorage, from: number, to: number) => records(sql, completedWithin, from - longestRunMs, to, from, to).jobs;
 
-export const commitJobs = `jobs.rowid IN (
-    SELECT jobs.rowid FROM jobs ${jobRuns}
-    WHERE jobs.repo_id IN (SELECT value ->> 0 FROM json_each(?))
-        AND (jobs.repo_id, ${commit}) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))
-)`;
-
 export function readCommitHistory(sql: SqlStorage, commits: readonly { repoId: number; headSha: string }[]) {
+    const where = '(jobs.repo_id, jobs.head_sha) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))';
     const keys = JSON.stringify(commits.map(({ repoId, headSha }) => [repoId, headSha]));
-    return { jobs: records(sql, commitJobs, keys, keys).jobs, launches: launchRecords(sql, commitJobs, keys, keys) };
+    return { jobs: records(sql, where, keys).jobs, launches: launchRecords(sql, where, keys) };
 }
 
 export function readRunnerOutput(sql: SqlStorage, name: string): RunnerOutput {
