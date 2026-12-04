@@ -353,10 +353,6 @@ export class MailCoordinator extends TestCoordinator {
         this.outbox.next = next;
     }
 
-    async sentMail() {
-        return this.outbox.messages;
-    }
-
     async takeMail() {
         return this.outbox.messages.splice(0);
     }
