@@ -45,9 +45,11 @@ END`;
 
 const outcomeValues = [JSON.stringify(claimedProblemReasons), JSON.stringify(claimedProblemReasons), JSON.stringify(conclusions)];
 
+const jobJoins = `JOIN repositories ON repositories.repo_id = jobs.repo_id
+    LEFT JOIN runs ON runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.attempt = jobs.attempt`;
+
 const jobSource = `jobs
-    JOIN repositories ON repositories.repo_id = jobs.repo_id
-    LEFT JOIN runs ON runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.attempt = jobs.attempt
+    ${jobJoins}
     LEFT JOIN launches ON ${assigned}`;
 
 const notSkipped = "jobs.conclusion IS NOT 'skipped'";
@@ -424,80 +426,76 @@ function matchRank({ pullNumbers = [], ids = [], sha, text }: Fields) {
     END`;
 }
 
-type SearchRow = Omit<SearchHit, 'result' | 'at'> & { queuedAt: number };
+type SearchKind = keyof SearchResults;
 
-function ranked(sql: SqlStorage, group: string, where: string, fields: Fields, limit: number, terms: string) {
+type SearchRow = Omit<SearchHit, 'result' | 'at'> & { kind: SearchKind; queuedAt: number };
+
+const searchKinds: Record<SearchKind, { group: string; where: string; fields: Fields }> = {
+    pullRequests: {
+        group: 'prNumber',
+        where: 'prNumber IS NOT NULL',
+        fields: { pullNumbers: ['prNumber'], sha: true, text: ['title', 'branch', 'repository'] },
+    },
+    runs: {
+        group: 'runId',
+        where: '1',
+        fields: { pullNumbers: ['prNumber'], ids: ['runId'], sha: true, text: ['title', 'workflow', 'branch', 'repository'] },
+    },
+    jobs: { group: 'jobId', where: '1', fields: { ids: ['jobId'], sha: true, text: ['name', 'workflow', 'branch', 'repository'] } },
+    branches: { group: 'branch', where: "branch <> ''", fields: { text: ['branch', 'repository'] } },
+};
+
+const searchColumns = 'repoId, repository, runId, jobId, branch, sha, workflow, name, title, prNumber, queuedAt';
+
+function ranked(kind: SearchKind) {
+    const { group, where, fields } = searchKinds[kind];
     const rank = matchRank(fields);
-    return sql
-        .exec(
-            `WITH source AS (
-                SELECT jobs.repo_id AS repoId, jobs.run_id AS runId, jobs.job_id AS jobId, jobs.queued_at AS queuedAt,
-                    repositories.full_name AS repository, COALESCE(${branch}, '') AS branch, COALESCE(${commit}, '') AS sha,
-                    COALESCE(jobs.workflow_name, '') AS workflow, COALESCE(jobs.name, '') AS name, COALESCE(runs.title, '') AS title,
-                    runs.pr_number AS prNumber
-                FROM jobs
-                JOIN repositories ON repositories.repo_id = jobs.repo_id
-                LEFT JOIN runs ON runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.attempt = jobs.attempt
-                WHERE ${notSkipped}
-                    AND jobs.attempt = (
-                        SELECT MAX(attempt) FROM jobs AS other
-                        WHERE other.repo_id = jobs.repo_id AND other.run_id = jobs.run_id AND other.name IS jobs.name
-                    )
-            ), scored AS (
-                SELECT *, (
-                    SELECT iif(COUNT(${rank}) = COUNT(*), IFNULL(MAX(${rank}), 0), NULL) FROM json_each(?) AS term
-                ) AS score
+    return `SELECT * FROM (
+        SELECT '${kind}' AS kind, ${searchColumns}
+        FROM (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY repoId, ${group} ORDER BY score, queuedAt DESC, runId DESC, jobId DESC) AS position
+            FROM (
+                SELECT *, (SELECT iif(COUNT(${rank}) = COUNT(*), IFNULL(MAX(${rank}), 0), NULL) FROM json_each(?1) AS term) AS score
                 FROM source
                 WHERE ${where}
-            ), grouped AS (
-                SELECT *, ROW_NUMBER() OVER (PARTITION BY repoId, ${group} ORDER BY score, queuedAt DESC, runId DESC, jobId DESC) AS position
-                FROM scored
-                WHERE score IS NOT NULL
             )
-            SELECT repoId, repository, runId, jobId, branch, sha, workflow, name, title, prNumber, queuedAt
-            FROM grouped
-            WHERE position = 1
-            ORDER BY score, queuedAt DESC, runId DESC, jobId DESC
-            LIMIT ?`,
-            terms,
-            limit
+            WHERE score IS NOT NULL
         )
-        .toArray() as unknown as SearchRow[];
+        WHERE position = 1
+        ORDER BY score, queuedAt DESC, runId DESC, jobId DESC
+        LIMIT ${searchLimits[kind]}
+    )`;
 }
 
+const searchStatement = `WITH attempts AS (
+        SELECT *, MAX(attempt) OVER (PARTITION BY repo_id, run_id, name) AS latest FROM jobs
+    ), source AS MATERIALIZED (
+        SELECT jobs.repo_id AS repoId, jobs.run_id AS runId, jobs.job_id AS jobId, jobs.queued_at AS queuedAt,
+            repositories.full_name AS repository, COALESCE(${branch}, '') AS branch, COALESCE(${commit}, '') AS sha,
+            COALESCE(jobs.workflow_name, '') AS workflow, COALESCE(jobs.name, '') AS name, COALESCE(runs.title, '') AS title,
+            runs.pr_number AS prNumber
+        FROM attempts AS jobs
+        ${jobJoins}
+        WHERE jobs.attempt = jobs.latest AND ${notSkipped}
+    )
+    ${(Object.keys(searchKinds) as SearchKind[]).map(ranked).join(' UNION ALL ')}`;
+
 export function searchRecords(sql: SqlStorage, query: string): SearchResults {
-    const terms = JSON.stringify(searchTerms(query));
-    const find = (group: string, where: string, fields: Fields, limit: number) => ranked(sql, group, where, fields, limit, terms);
-    const found = {
-        pullRequests: find(
-            'prNumber',
-            'prNumber IS NOT NULL',
-            { pullNumbers: ['prNumber'], sha: true, text: ['title', 'branch', 'repository'] },
-            searchLimits.pullRequests
-        ),
-        runs: find(
-            'runId',
-            '1',
-            { pullNumbers: ['prNumber'], ids: ['runId'], sha: true, text: ['title', 'workflow', 'branch', 'repository'] },
-            searchLimits.runs
-        ),
-        jobs: find('jobId', '1', { ids: ['jobId'], sha: true, text: ['name', 'workflow', 'branch', 'repository'] }, searchLimits.jobs),
-        branches: find('branch', "branch <> ''", { text: ['branch', 'repository'] }, searchLimits.branches),
-    };
-    const hits = Object.values(found).flat();
-    const states = changeJobs(sql, 'jobs.run_id IN (SELECT value FROM json_each(?))', JSON.stringify(hits.map(({ runId }) => runId)));
+    const rows = sql.exec(searchStatement, JSON.stringify(searchTerms(query))).toArray() as unknown as SearchRow[];
+    const states = changeJobs(
+        sql,
+        '(jobs.repo_id, jobs.run_id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))',
+        JSON.stringify(rows.map(({ repoId, runId }) => [repoId, runId]))
+    );
     const runs = Map.groupBy(states, (job) => `${job.repoId}:${job.runId}`);
-    const results = (rows: SearchRow[], of: 'run' | 'job') =>
-        rows.map(({ queuedAt, ...row }): SearchHit => {
-            const own = latestJobs(runs.get(`${row.repoId}:${row.runId}`)!);
-            const job = own.find(({ jobId }) => jobId === row.jobId)!;
-            const jobResult = job.status === 'queued' || job.status === 'waiting' ? 'Queued' : (job.outcome as SearchHit['result']);
-            return { ...row, at: new Date(queuedAt).toISOString(), result: of === 'job' ? jobResult : rollup(own) };
-        });
-    return {
-        pullRequests: results(found.pullRequests, 'run'),
-        runs: results(found.runs, 'run'),
-        jobs: results(found.jobs, 'job'),
-        branches: results(found.branches, 'run'),
-    };
+    const results = (of: SearchKind) =>
+        rows
+            .filter(({ kind }) => kind === of)
+            .map(({ kind, queuedAt, ...row }): SearchHit => {
+                const own = latestJobs(runs.get(`${row.repoId}:${row.runId}`)!);
+                const job = own.find(({ jobId }) => jobId === row.jobId)!;
+                const jobResult = job.status === 'queued' || job.status === 'waiting' ? 'Queued' : (job.outcome as SearchHit['result']);
+                return { ...row, at: new Date(queuedAt).toISOString(), result: kind === 'jobs' ? jobResult : rollup(own) };
+            });
+    return { pullRequests: results('pullRequests'), runs: results('runs'), jobs: results('jobs'), branches: results('branches') };
 }
