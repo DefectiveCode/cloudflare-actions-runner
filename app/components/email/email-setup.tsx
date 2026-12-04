@@ -112,8 +112,9 @@ function DomainSteps(): ReactNode {
             </Step>
             <Step number={4} title="Check the domain is ready">
                 <p className="text-sm">
-                    The domain's <strong>Configuration summary</strong> shows <strong>Sending status</strong> <strong>Enabled</strong> and <strong>DNS records</strong>{' '}
-                    <strong>Configured</strong>. This can be immediate; Cloudflare says usually 5 to 15 minutes, and up to 24 hours.
+                    The domain's <strong>Configuration summary</strong> shows <strong>Sending status</strong> <strong>Enabled</strong> and{' '}
+                    <strong>DNS records</strong> <strong>Configured</strong>. This can be immediate; Cloudflare says usually 5 to 15 minutes, and up
+                    to 24 hours.
                 </p>
                 <p className="text-sm">
                     Under <strong>Email Sending</strong> → <strong>Settings</strong>, each record shows <strong>Locked</strong> or{' '}
