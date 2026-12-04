@@ -128,7 +128,7 @@ test('a custom size is admitted in any order and starts the container with that 
     expect((await stub.snapshot(7)).jobs.map((job) => job.profile)).toEqual(['cpu=2/ram=8/disk=16', 'disk=2/cpu=0.5/ram=0.5']);
 });
 
-test('a completed job stops its container at once, and an unfinished step marks the runner lost whatever GitHub concludes', async () => {
+test('a completed job stops its container at once, and an unfinished step marks the runner lost only when GitHub concludes failure', async () => {
     const { stub, send, launches, container, until } = await installation('finished');
     await send(1);
     await send(2);
