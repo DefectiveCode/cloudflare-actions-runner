@@ -55,6 +55,7 @@ export const workflowRun = {
     status: 'requested',
     conclusion: null,
     workflow_id: 159038,
+    head_repository: { id: repository.id },
     actor: { id: 21031067, login: 'octocat', type: 'User' },
     triggering_actor: { id: 21031067, login: 'octocat', type: 'User' },
     pull_requests: [

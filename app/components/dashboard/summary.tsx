@@ -19,7 +19,7 @@ export function Summary({ records, snapshotAt }: { records: Records; snapshotAt:
             'Runner problems',
             totals.problems,
             null,
-            'Runners that failed to start, were never claimed, were stopped at the lifetime limit, or were lost mid-job. The runner caused these.',
+            'Runners that failed to start, were never claimed, were stopped at the lifetime limit or for a job that did not match, or were lost mid-job. The runner caused these.',
         ],
         ['Estimated cost', money(totals.cost), 'Includes live runners so far', costHelp],
     ] as const;

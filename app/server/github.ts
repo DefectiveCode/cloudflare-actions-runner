@@ -1,5 +1,6 @@
 import { App } from '@octokit/app';
 import { Octokit } from '@octokit/core';
+import { composePaginateRest } from '@octokit/plugin-paginate-rest';
 import { RequestError } from '@octokit/request-error';
 import { limitAsync, memoize, shuffle } from 'es-toolkit';
 import { createPrivateKey } from 'node:crypto';
@@ -8,7 +9,7 @@ import { runnerVersion } from '../lib/cloudflare';
 import { compareAccess, type AppGrants, type InstalledAccess } from '../lib/github-app';
 import { productRepository, type ProductRelease } from '../lib/product';
 import type { RunnerRelease } from '../lib/runner-version';
-import type { QueuedJobs, Repository, WorkflowJob } from './coordinator';
+import type { QueuedJobs, Repository, WorkflowJob, WorkflowRun } from './coordinator';
 
 export type RepositoryName = { owner: string; repo: string };
 
@@ -29,7 +30,13 @@ export type CheckRequest = RepositoryName & {
 
 export type GitHubUser = { githubId: string; login: string; image: string };
 
+export type Delivery = { id: number; guid: string; delivered_at: string; redelivery: boolean; status_code: number; event: string };
+
+export type DeliveryPage = { deliveries: Delivery[]; next?: string };
+
 export interface GitHubClient {
+    webhookDeliveries(since: number, cursor?: string): Promise<DeliveryPage>;
+    redeliver(deliveryId: number): Promise<void>;
     findUser(login: string): Promise<GitHubUser | null>;
     publishCheck(request: CheckRequest): Promise<number | undefined>;
     readonly connected: boolean;
@@ -52,6 +59,7 @@ const requestTimeoutMs = 10 * 1000;
 const backfillTimeoutMs = 25 * 1000;
 const backfillRequests = 50;
 const releasePages = 10;
+const deliveryPages = 20;
 
 const timedFetch = (input: string, init: RequestInit) =>
     fetch(input, { ...init, signal: AbortSignal.any([AbortSignal.timeout(requestTimeoutMs), ...(init.signal ? [init.signal] : [])]) });
@@ -70,10 +78,28 @@ export const disconnected: GitHubClient = {
     uninstall: refuse,
     access: refuse,
     publishCheck: refuse,
+    webhookDeliveries: refuse,
+    redeliver: refuse,
     findUser: (login) => findUser(login),
     runnerReleases: () => runnerReleases(),
     productRelease: () => productRelease(),
 };
+
+const secondaryLimitDelayMs = 60 * 1000;
+
+const headerSeconds = (value: string | number | undefined) => (/^\d+$/.test(String(value)) ? Number(value) : 0);
+
+export function rateLimitDelay(error: unknown) {
+    if (!(error instanceof RequestError) || (error.status !== 403 && error.status !== 429)) return;
+    const headers = error.response?.headers ?? {};
+    const exhausted = headers['x-ratelimit-remaining'] === '0';
+    const limited = error.status === 429 || headers['retry-after'] !== undefined || exhausted || /secondary rate limit/i.test(error.message);
+    if (!limited) return;
+    const retryAfter = headerSeconds(headers['retry-after']) * 1000;
+    if (retryAfter > 0) return retryAfter;
+    const untilReset = exhausted ? headerSeconds(headers['x-ratelimit-reset']) * 1000 - Date.now() : 0;
+    return untilReset > 0 ? untilReset : secondaryLimitDelayMs;
+}
 
 const deletion = (request: Promise<unknown>) =>
     request.then(
@@ -189,22 +215,25 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
             const client = await octokit();
             const [owner, repo] = repository.full_name.split('/');
             const jobs: WorkflowJob[] = [];
+            const runs: WorkflowRun[] = [];
             for (const status of activeRunStatuses) {
                 if (!spend()) break;
                 const { data } = await client.request('GET /repos/{owner}/{repo}/actions/runs', { owner, repo, status, per_page, request });
-                for (const { id } of data.workflow_runs) {
+                for (const found of data.workflow_runs) {
                     if (!spend()) break;
                     const run = await client.request('GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs', {
                         owner,
                         repo,
-                        run_id: Number(id),
+                        run_id: Number(found.id),
                         per_page,
                         request,
                     });
-                    jobs.push(...(run.data.jobs.filter((job) => job.status === 'queued') as unknown as WorkflowJob[]));
+                    const queued = run.data.jobs.filter((job) => job.status === 'queued') as unknown as WorkflowJob[];
+                    if (queued.length) runs.push({ ...found, pull_requests: found.pull_requests ?? [] } as unknown as WorkflowRun);
+                    jobs.push(...queued);
                 }
             }
-            return { repository, jobs };
+            return { repository, runs, jobs };
         };
 
         const settled = await Promise.allSettled(shuffle(await repositories()).map(limitAsync(queuedIn, repositoriesAtOnce)));
@@ -240,6 +269,21 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
         productRelease: () => productRelease(),
         uninstall: () => deletion(app.octokit.request('DELETE /app/installations/{installation_id}', { installation_id: installationId })),
         queuedJobs,
+        async webhookDeliveries(since: number, cursor?: string): Promise<DeliveryPage> {
+            const deliveries: Delivery[] = [];
+            let pages = 0;
+            const from = { per_page, ...(cursor && { cursor }) };
+            for await (const { data, headers } of composePaginateRest.iterator(app.octokit, 'GET /app/hook/deliveries', from)) {
+                deliveries.push(...(data as Delivery[]));
+                if (data.some(({ delivered_at }) => Date.parse(delivered_at) < since)) break;
+                const next = headers.link?.match(/<([^>]+)>;\s*rel="next"/)?.[1];
+                if (++pages === deliveryPages && next) return { deliveries, next: new URL(next).searchParams.get('cursor')! };
+            }
+            return { deliveries };
+        },
+        async redeliver(deliveryId: number) {
+            await app.octokit.request('POST /app/hook/deliveries/{delivery_id}/attempts', { delivery_id: deliveryId });
+        },
         async publishCheck({ owner, repo, checkRunId, headSha, ...fields }: CheckRequest) {
             const client = await octokit();
             const create = async () => {

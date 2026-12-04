@@ -6,9 +6,11 @@ import { Shell } from '~/components/app/shell';
 import { DailyChart } from '~/components/dashboard/daily-chart';
 import { HealthStrip } from '~/components/dashboard/health-strip';
 import { History } from '~/components/dashboard/history';
+import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { LiveBoard } from '~/components/dashboard/live-board';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { DashboardSkeleton } from '~/components/dashboard/skeletons';
+import { SpendingBanner } from '~/components/dashboard/spending-banner';
 import { Summary } from '~/components/dashboard/summary';
 import { UpdateBanner } from '~/components/dashboard/update-banner';
 import { defaultBoardQuery, defaultPeriod, periodLabel, periodRecords, periods, type BoardQuery, type Period, type Snapshot } from '~/lib/activity';
@@ -59,12 +61,14 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
     const shownBoard = boardSearch(filter);
     const { data: board } = useQuery(boardQuery(shownBoard));
     const history = useQuery(historyQuery(historySearch(filter, days)));
+    const [editingLimits, setEditingLimits] = useState(false);
     return (
         <Shell>
             <div className="pb-1">
                 <h1 className="page-title">Runner overview</h1>
                 <p className="text-muted-foreground mt-2 text-sm">Self-hosted runners for {installation.organization || 'your repositories'}.</p>
             </div>
+            <SpendingBanner spending={data.spending} />
             {admin && installation.update && <UpdateBanner {...installation.update} />}
             <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
             {board && (
@@ -73,6 +77,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                     snapshotAt={snapshotAt}
                     limits={data.limits}
                     query={shownBoard}
+                    onLimits={admin ? () => setEditingLimits(true) : undefined}
                     onQuery={({ show, group, page }) =>
                         navigate({
                             search: (current) => ({
@@ -87,6 +92,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                     }
                 />
             )}
+            {admin && <LimitsDialog limits={data.limits} open={editingLimits} onOpenChange={setEditingLimits} />}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
                 <h2 className="section-title">Activity</h2>
                 <Segmented

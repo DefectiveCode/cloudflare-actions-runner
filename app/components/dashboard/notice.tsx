@@ -11,3 +11,11 @@ export function Notice({ className, children, ...props }: ComponentProps<typeof 
         </Card>
     );
 }
+
+export function WarningCard({ role = 'alert', children }: { role?: 'alert' | 'status'; children: ReactNode }): ReactNode {
+    return (
+        <Notice role={role} className="bg-warning-surface text-warning">
+            <p>{children}</p>
+        </Notice>
+    );
+}

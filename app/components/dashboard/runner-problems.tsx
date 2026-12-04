@@ -17,7 +17,7 @@ import type { Job } from '~/lib/proof';
 import { isUpdating } from '~/lib/updating';
 import { runnerOutputQuery } from '~/lib/snapshot';
 
-const problemCostHelp = `Estimated compute of the launches in this period that ended as a runner problem: the container failed to start, no job claimed it in time, it hit the maximum lifetime before its job finished, or it was lost mid-job. Runners that finished their job are not counted, even when the job failed. ${costHelp}`;
+const problemCostHelp = `Estimated compute of the launches in this period that ended as a runner problem: the container failed to start, no job claimed it in time, it hit the maximum lifetime before its job finished, it was lost mid-job, or it was stopped because its job did not match. Runners that finished their job are not counted, even when the job failed. ${costHelp}`;
 
 function RunnerOutputSection({ name }: { name: string }): ReactNode {
     const { data, error, failureReason } = useQuery(runnerOutputQuery(name));

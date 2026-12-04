@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "3e0cd40e-b3a0-40d8-8d52-fa3e3dc4b16d",
+  "id": "aa65ab8b-c7ef-4f2f-850d-64cd34d98bbb",
   "prevIds": [
-    "74940a69-980b-4350-b4fd-5be015cb16bc"
+    "ffe348a8-7eed-4af4-97a4-fbce66367283"
   ],
   "ddl": [
     {
@@ -570,6 +570,16 @@
     },
     {
       "table": "launches",
+      "name": "started_at",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "launches",
       "name": "pickup_by",
       "type": "integer",
       "notNull": true,
@@ -662,26 +672,6 @@
       "table": "launches",
       "name": "exit_pending",
       "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "launches",
-      "name": "log",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "launches",
-      "name": "exit_detail",
-      "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
@@ -811,6 +801,16 @@
     {
       "table": "runs",
       "name": "pr_number",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "runs",
+      "name": "fork",
       "type": "integer",
       "notNull": false,
       "autoincrement": false,
