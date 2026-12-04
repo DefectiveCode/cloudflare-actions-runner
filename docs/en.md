@@ -155,6 +155,38 @@ Removing a member signs them out everywhere. The last admin cannot be removed or
 
 Jobs, runs and launches are kept indefinitely in one SQLite-backed Durable Object, which is [limited to 10 GB](https://developers.cloudflare.com/durable-objects/platform/limits/). Once it is full, writes fail. Nothing prunes old rows.
 
+## Email reports
+
+Optional. The installation can email a weekly report, a daily report and upgrade notices through [Cloudflare Email Service](https://developers.cloudflare.com/email-service/). Nothing is sent until an admin turns it on.
+
+### Turn it on
+
+1. In the Cloudflare dashboard, go to **Compute** > **Email Service** > **Email Sending** and [onboard a sending domain](https://developers.cloudflare.com/email-service/get-started/send-emails/). The domain must use Cloudflare DNS. Use a dedicated subdomain such as `runners.example.com`.
+
+    On a domain with no DMARC record, Cloudflare adds one with `p=reject`. That can make other mail your company already sends from the domain bounce.
+
+2. Add the [send binding](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/) to `wrangler.jsonc` in your copy of the repository, then deploy:
+
+    ```jsonc
+    "send_email": [{ "name": "EMAIL" }],
+    ```
+
+3. On the **Settings** page, save **Email for reports** for yourself. Under **Email setup**, save a from address on the onboarded domain and a time zone, then choose **Send test email**. Email turns on when Cloudflare accepts the test for sending. Changing the from address turns it off until another test succeeds.
+
+### Who gets what
+
+Each member enters **Email for reports** on the Settings page and confirms it with the link sent to that address, which works for 24 hours. The field starts with the public email of their GitHub profile, if it has one. Only confirmed addresses of current members receive mail.
+
+| Email          | When                                                                  | Default                                   |
+| -------------- | --------------------------------------------------------------------- | ----------------------------------------- |
+| Weekly report  | Mondays at 08:00, covering the week before                            | On for the admin who first turns email on |
+| Daily report   | Every day at 08:00, covering the day before; skipped with no activity | Off                                       |
+| Upgrade notice | When a newer version of the installation is known; admins only        | On                                        |
+
+Times use the sending time zone. A report not sent on its day, for example because email was turned on later that day, is not sent afterwards. A send that Cloudflare refuses is retried twice; one that gets no answer is not repeated, so nothing arrives twice. Both appear on the **Health** page. Estimated cost in reports is the same [estimate](#cost-estimates) the dashboard shows.
+
+Every report has an unsubscribe link and the [one-click unsubscribe headers](https://developers.cloudflare.com/email-service/reference/headers/). If you [protect the Worker with Cloudflare Access](#cloudflare-access), those links ask for the Access sign-in, and mail providers cannot unsubscribe in one click unless you add a **Bypass** application for the path `email/unsubscribe` and do not set `ACCESS_AUD`.
+
 # Cloudflare Access
 
 Optional. The dashboard already requires you to sign in. [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) adds a sign-in that Cloudflare checks before a request reaches your Worker. It needs [Zero Trust](https://developers.cloudflare.com/cloudflare-one/setup/) enabled on your account.

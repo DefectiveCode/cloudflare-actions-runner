@@ -2,6 +2,9 @@ import { Runner } from '../app/server/container';
 import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
 import type { CheckRequest, GitHubClient, JitRequest } from '../app/server/github';
 import { route } from '../app/server/route';
+import { readReport } from '../app/server/report';
+import type { UpgradeRelease } from '../app/lib/email';
+import type { ReportWindow } from '../app/lib/schedule';
 import type { Env } from '../app/server/env';
 import { installationId, repository, webhookSecret } from './payloads';
 
@@ -262,6 +265,96 @@ export class AdmissionCoordinator extends TestCoordinator {
     async releaseJit() {
         this.holding!.resolve();
         this.holding = undefined;
+    }
+}
+
+type Delivery = 'sent' | 'refused' | 'hung';
+
+class Outbox {
+    messages: EmailMessageBuilder[] = [];
+    next: Delivery[] = [];
+
+    async send(message: EmailMessageBuilder) {
+        const delivery = this.next.shift() ?? 'sent';
+        if (delivery === 'refused') throw Object.assign(new Error('Quota reached'), { code: 'E_DAILY_LIMIT_EXCEEDED' });
+        this.messages.push(message);
+        if (delivery === 'hung') await new Promise(() => {});
+        return { messageId: crypto.randomUUID() };
+    }
+}
+
+export class MailCoordinator extends TestCoordinator {
+    protected outbox: Outbox;
+    protected release: UpgradeRelease | null = null;
+
+    constructor(ctx: DurableObjectState, env: Env) {
+        const outbox = new Outbox();
+        super(ctx, { ...env, EMAIL: outbox as unknown as SendEmail });
+        this.outbox = outbox;
+    }
+
+    protected async availableUpgrade() {
+        return this.release;
+    }
+
+    async addMember(id: string, role: 'admin' | 'viewer') {
+        this.ctx.storage.sql.exec(
+            'INSERT INTO user (id, name, email, role, contact_email) VALUES (?, ?, ?, ?, ?)',
+            id,
+            id,
+            `${id}@github.invalid`,
+            role,
+            `public-${id}@example.com`
+        );
+        this.ctx.storage.sql.exec(
+            'INSERT INTO session (id, token, user_id, expires_at) VALUES (?, ?, ?, ?)',
+            `session-${id}`,
+            `token-${id}`,
+            id,
+            Date.now() + 86_400_000
+        );
+    }
+
+    async enabledSinceForever() {
+        const settings = this.ctx.storage.kv.get<object>('email');
+        this.ctx.storage.kv.put('email', { ...settings, enabledAt: 1 });
+    }
+
+    async deliveries(...next: Delivery[]) {
+        this.outbox.next = next;
+    }
+
+    async sentMail() {
+        return this.outbox.messages;
+    }
+
+    async takeMail() {
+        return this.outbox.messages.splice(0);
+    }
+
+    async mailAt(now: number) {
+        await this.sendReports(now);
+    }
+
+    async startMail(now: number) {
+        void this.sendReports(now);
+        while (!this.outbox.messages.length) await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+
+    async mailSettled() {
+        await this.mailing;
+    }
+
+    async offer(release: UpgradeRelease | null) {
+        this.release = release;
+    }
+
+    async report(window: ReportWindow) {
+        return readReport(this.ctx.storage.sql, window, new Date(window.to).toISOString());
+    }
+
+    async recreate() {
+        this.ctx.abort();
     }
 }
 
