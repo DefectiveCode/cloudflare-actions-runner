@@ -19,8 +19,7 @@ export function endIncident() {
     if (!failing.size) deadline = undefined;
 }
 
-export const retryWhileUpdating = (_: number, error: unknown) =>
-    typeof document !== 'undefined' && isUpdating(error) && withinUpdateWindow(Date.now());
+export const retryWhileUpdating = (_: number, error: Error) => typeof document !== 'undefined' && isUpdating(error) && withinUpdateWindow(Date.now());
 
 export const updatingRetry = { retry: retryWhileUpdating, retryDelay: updatingRetryMs };
 

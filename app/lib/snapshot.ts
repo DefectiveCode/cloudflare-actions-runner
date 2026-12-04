@@ -10,7 +10,6 @@ import { appManifest, appSchema, registrationUrl, type AppAccess } from './githu
 import { limitsSchema, type Limits } from './limits';
 import type { RunnerOutput } from './runner-log';
 import { updatingRetry } from './updating';
-import { updatingRetry } from './updating';
 import { historySchema, searchSchema, type HistoryQuery, type HistoryRows, type SearchResults } from './search';
 import { fallbackRefetchMs } from './session';
 import { installation } from '../server/coordinator';
