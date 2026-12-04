@@ -14,7 +14,7 @@ function DropdownMenuContent({ className, sideOffset = 4, ...props }: ComponentP
             <DropdownMenuPrimitive.Content
                 data-slot="dropdown-menu-content"
                 sideOffset={sideOffset}
-                className={cn('bg-popover text-popover-foreground z-50 min-w-32 overflow-hidden rounded-md border p-1 shadow-md', className)}
+                className={cn('bg-popover text-popover-foreground z-50 min-w-32 overflow-hidden rounded-md border p-1 shadow-float', className)}
                 {...props}
             />
         </DropdownMenuPrimitive.Portal>

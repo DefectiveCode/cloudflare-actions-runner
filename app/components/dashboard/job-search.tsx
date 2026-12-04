@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { JobBadge } from '~/components/dashboard/job-badge';
-import { JobDialog } from '~/components/dashboard/job-dialog';
 import { Button } from '~/components/ui/button';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandLoading } from '~/components/ui/command';
 import { DialogClose } from '~/components/ui/dialog';
@@ -10,20 +10,19 @@ import { Icon } from '~/components/ui/icon';
 import { clock, quantity, shortDate } from '~/lib/jobs';
 import { searchSchema, type Filter, type JobMatch } from '~/lib/search';
 import { searchQuery } from '~/lib/snapshot';
+import { cn } from '~/lib/utils';
 
 const subscribe = () => () => {};
 const isApple = () => /Mac|iPhone|iPad/.test(navigator.platform);
 const item = 'min-h-11 flex-col items-start gap-0.5 py-2';
 const detail = 'text-muted-foreground text-xs wrap-anywhere';
 
-export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilter: () => void }): ReactNode {
+export function JobSearch(): ReactNode {
     const navigate = useNavigate();
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [selected, setSelected] = useState('');
-    const [picked, setPicked] = useState<JobMatch | null>(null);
     const trigger = useRef<HTMLButtonElement>(null);
-    const handedOff = useRef(false);
     const apple = useSyncExternalStore(subscribe, isApple, () => true);
     const { data: found, isPending, isError } = useQuery({ ...searchQuery(query), enabled: open });
     const focusTrigger = (event: Event) => {
@@ -32,7 +31,6 @@ export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilt
     };
     function toggle(next: boolean): void {
         if (next) {
-            handedOff.current = false;
             setQuery('');
             setSelected('');
         }
@@ -49,45 +47,31 @@ export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilt
         window.addEventListener('keydown', shortcut);
         return () => window.removeEventListener('keydown', shortcut);
     }, [open]);
-    function openJob(match: JobMatch): void {
-        handedOff.current = true;
+    function openJob({ job }: JobMatch): void {
         setOpen(false);
-        setPicked(match);
+        void navigate({ to: '/runs/$repoId/$runId', params: { repoId: job.repoId, runId: job.runId }, search: { job: job.id } });
     }
     function filterHistory(filter: Filter): void {
         setOpen(false);
-        onFilter();
-        navigate({ to: '/', search: filter, hash: 'history' });
+        navigate({ to: '/', search: { ...filter, view: 'jobs' }, hash: 'history' });
     }
     return (
         <>
-            <Button
-                ref={trigger}
-                variant="outline"
-                aria-keyshortcuts="Meta+K Control+K"
-                className="min-h-10 border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white"
-                onClick={() => toggle(true)}
-            >
+            <Button ref={trigger} variant="outline" aria-keyshortcuts="Meta+K Control+K" className="min-h-10" onClick={() => toggle(true)}>
                 <Icon name="search" size={14} />
-                Search jobs
-                <kbd aria-hidden="true" className="rounded border border-white/25 px-1.5 font-sans text-xs text-white/70">
+                Search
+                <kbd aria-hidden="true" className="text-muted-foreground rounded border px-1.5 font-sans text-xs">
                     {apple ? '⌘K' : 'Ctrl K'}
                 </kbd>
             </Button>
             <CommandDialog
                 open={open}
                 onOpenChange={toggle}
-                title="Search jobs"
-                commandProps={{ shouldFilter: false, value: selected, onValueChange: setSelected, label: 'Search jobs' }}
+                title="Search"
+                commandProps={{ shouldFilter: false, value: selected, onValueChange: setSelected, label: 'Search' }}
                 contentProps={{
                     className: 'overflow-hidden p-0 gap-0 sm:max-w-2xl',
-                    onCloseAutoFocus: (event) => {
-                        if (handedOff.current) {
-                            event.preventDefault();
-                            return;
-                        }
-                        focusTrigger(event);
-                    },
+                    onCloseAutoFocus: focusTrigger,
                 }}
             >
                 <CommandInput
@@ -110,52 +94,67 @@ export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilt
                     {found && found.pullRequests.length > 0 && (
                         <CommandGroup heading="Pull requests">
                             {found.pullRequests.map(({ key, repository, branch, pullRequest, count, failed }) => (
-                                <CommandItem
-                                    key={key}
-                                    value={`pr:${key}`}
-                                    className={item}
-                                    onSelect={() => filterHistory({ repo: repository, pr: pullRequest!.number })}
-                                >
-                                    <span className="font-medium wrap-anywhere">
-                                        #{pullRequest!.number} {pullRequest!.title}
-                                    </span>
-                                    <span className={detail}>
-                                        {repository} · {branch} · {quantity(count, 'job')} · {failed} failed
-                                    </span>
-                                </CommandItem>
+                                <div key={key}>
+                                    <CommandItem
+                                        value={`pr:${key}`}
+                                        className={item}
+                                        onSelect={() => filterHistory({ repo: repository, pr: pullRequest!.number })}
+                                    >
+                                        <span className="font-medium wrap-anywhere">
+                                            #{pullRequest!.number} {pullRequest!.title}
+                                        </span>
+                                        <span className={detail}>
+                                            {quantity(count, 'job')} · {failed} failed
+                                        </span>
+                                    </CommandItem>
+                                    <p className={cn(detail, 'flex flex-wrap items-center gap-x-1.5 px-2 pb-2')}>
+                                        <PullRequestLink repository={repository} number={pullRequest!.number} /> ·{' '}
+                                        <RepositoryLink repository={repository} /> · <BranchLink repository={repository} branch={branch} />
+                                    </p>
+                                </div>
                             ))}
                         </CommandGroup>
                     )}
                     {found && found.branches.length > 0 && (
                         <CommandGroup heading="Branches">
                             {found.branches.map(({ key, repository, branch, count, last }) => (
-                                <CommandItem
-                                    key={key}
-                                    value={`branch:${key}`}
-                                    className={item}
-                                    onSelect={() => filterHistory({ repo: repository, branch })}
-                                >
-                                    <span className="font-medium wrap-anywhere">{branch}</span>
-                                    <span className={detail}>
-                                        {repository} · {quantity(count, 'job')} · last: {last}
-                                    </span>
-                                </CommandItem>
+                                <div key={key}>
+                                    <CommandItem
+                                        value={`branch:${key}`}
+                                        className={item}
+                                        onSelect={() => filterHistory({ repo: repository, branch })}
+                                    >
+                                        <span className="font-medium wrap-anywhere">{branch}</span>
+                                        <span className={detail}>
+                                            {quantity(count, 'job')} · last: {last}
+                                        </span>
+                                    </CommandItem>
+                                    <p className={cn(detail, 'flex flex-wrap items-center gap-x-1.5 px-2 pb-2')}>
+                                        <RepositoryLink repository={repository} /> · <BranchLink repository={repository} branch={branch} />
+                                    </p>
+                                </div>
                             ))}
                         </CommandGroup>
                     )}
                     {found && found.jobs.length > 0 && (
                         <CommandGroup heading="Jobs">
                             {found.jobs.map((match) => (
-                                <CommandItem key={match.job.id} value={`job:${match.job.id}`} className={item} onSelect={() => openJob(match)}>
-                                    <span className="flex flex-wrap items-center gap-2">
-                                        <span className="font-medium">{match.job.name}</span>
-                                        <JobBadge result={match.result} />
-                                    </span>
-                                    <span className={detail}>
-                                        {match.job.repository} · {match.job.branch} · {match.job.headSha.slice(0, 7)} ·{' '}
-                                        {shortDate(match.job.createdAt)} {clock(match.job.createdAt)}
-                                    </span>
-                                </CommandItem>
+                                <div key={match.job.id}>
+                                    <CommandItem value={`job:${match.job.id}`} className={item} onSelect={() => openJob(match)}>
+                                        <span className="flex flex-wrap items-center gap-2">
+                                            <span className="font-medium">{match.job.name}</span>
+                                            <JobBadge result={match.result} />
+                                        </span>
+                                        <span className={detail}>
+                                            {shortDate(match.job.createdAt)} {clock(match.job.createdAt)}
+                                        </span>
+                                    </CommandItem>
+                                    <p className={cn(detail, 'flex flex-wrap items-center gap-x-1.5 px-2 pb-2')}>
+                                        <RepositoryLink repository={match.job.repository} /> ·{' '}
+                                        <BranchLink repository={match.job.repository} branch={match.job.branch} /> ·{' '}
+                                        <CommitLink repository={match.job.repository} sha={match.job.headSha} />
+                                    </p>
+                                </div>
                             ))}
                         </CommandGroup>
                     )}
@@ -169,18 +168,6 @@ export function JobSearch({ snapshotAt, onFilter }: { snapshotAt: string; onFilt
                     </DialogClose>
                 </div>
             </CommandDialog>
-            {picked && (
-                <JobDialog
-                    key={picked.job.id}
-                    job={picked.job}
-                    pullRequest={picked.pullRequest}
-                    launch={picked.launch}
-                    snapshotAt={snapshotAt}
-                    open
-                    onOpenChange={(next) => !next && setPicked(null)}
-                    onCloseAutoFocus={focusTrigger}
-                />
-            )}
         </>
     );
 }

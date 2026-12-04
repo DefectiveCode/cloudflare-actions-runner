@@ -1,8 +1,9 @@
 import { App } from '@octokit/app';
 import { Octokit } from '@octokit/core';
 import { RequestError } from '@octokit/request-error';
-import { limitAsync, shuffle } from 'es-toolkit';
+import { limitAsync, memoize, shuffle } from 'es-toolkit';
 import { createPrivateKey } from 'node:crypto';
+import { compareAccess, type AppGrants, type InstalledAccess } from '../lib/github-app';
 import type { QueuedJobs, Repository, WorkflowJob } from './coordinator';
 
 export type RepositoryName = { owner: string; repo: string };
@@ -11,12 +12,28 @@ export type JitRequest = RepositoryName & { name: string; labels: string[] };
 
 export type Deletion = 'deleted' | 'absent';
 
+export type CheckRequest = RepositoryName & {
+    checkRunId: number | undefined;
+    headSha: string;
+    name: string;
+    details_url: string;
+    external_id: string;
+    status: 'queued' | 'in_progress' | 'completed';
+    conclusion?: 'success' | 'failure';
+    output: { title: string; summary: string };
+};
+
+export type GitHubUser = { githubId: string; login: string; image: string };
+
 export interface GitHubClient {
+    findUser(login: string): Promise<GitHubUser | null>;
+    publishCheck(request: CheckRequest): Promise<number | undefined>;
     readonly connected: boolean;
     jitConfig(request: JitRequest): Promise<{ runnerId: number; encodedJitConfig: string }>;
     deleteRunner(request: RepositoryName & { runnerId: number }): Promise<Deletion>;
     queuedJobs(): Promise<QueuedJobs[]>;
     uninstall(): Promise<Deletion>;
+    access(): Promise<InstalledAccess>;
 }
 
 type Credentials = { appId: number; privateKey: string; installationId: number };
@@ -38,7 +55,16 @@ const refuse = async (): Promise<never> => {
     throw new Error('GitHub App not connected');
 };
 
-export const disconnected: GitHubClient = { connected: false, jitConfig: refuse, deleteRunner: refuse, queuedJobs: refuse, uninstall: refuse };
+export const disconnected: GitHubClient = {
+    connected: false,
+    jitConfig: refuse,
+    deleteRunner: refuse,
+    queuedJobs: refuse,
+    uninstall: refuse,
+    access: refuse,
+    publishCheck: refuse,
+    findUser: (login) => findUser(login),
+};
 
 const deletion = (request: Promise<unknown>) =>
     request.then(
@@ -55,16 +81,44 @@ export async function convertManifest(code: string) {
         appId: data.id,
         slug: data.slug!,
         owner: (data.owner as { login: string }).login,
+        personal: (data.owner as { type?: string }).type === 'User',
         clientId: data.client_id!,
+        clientSecret: data.client_secret!,
         privateKey: createPrivateKey(data.pem).export({ type: 'pkcs8', format: 'pem' }) as string,
         webhookSecret: data.webhook_secret!,
     };
 }
 
-const appAuthenticated = (appId: number, privateKey: string) => new App({ appId, privateKey, Octokit: TimedOctokit });
+async function findUser(login: string, client: Octokit = new TimedOctokit()): Promise<GitHubUser | null> {
+    return client.request('GET /users/{username}', { username: login }).then(
+        ({ data }) => (data.type === 'User' ? { githubId: String(data.id), login: data.login, image: data.avatar_url } : null),
+        (error) => {
+            if (error instanceof RequestError && error.status === 404) return null;
+            throw error;
+        }
+    );
+}
+
+export async function readSignedInUser(accessToken: string) {
+    const client = new TimedOctokit({ auth: accessToken });
+    const { data: profile } = await client.request('GET /user');
+    const contactEmail = await client.request('GET /user/emails', { per_page }).then(
+        ({ data }) => data.find((address) => address.primary && address.verified)?.email ?? null,
+        (error) => {
+            if (error instanceof RequestError && (error.status === 403 || error.status === 404)) return null;
+            throw error;
+        }
+    );
+    return { profile, contactEmail };
+}
+
+const appAuthenticated = memoize(
+    ({ appId, privateKey }: Pick<Credentials, 'appId' | 'privateKey'>) => new App({ appId, privateKey, Octokit: TimedOctokit }),
+    { getCacheKey: ({ appId, privateKey }) => `${appId} ${privateKey}` }
+);
 
 export function isAppDeleted({ appId, privateKey }: Pick<Credentials, 'appId' | 'privateKey'>) {
-    return appAuthenticated(appId, privateKey)
+    return appAuthenticated({ appId, privateKey })
         .octokit.request('GET /app')
         .then(
             () => false,
@@ -76,7 +130,7 @@ export function isAppDeleted({ appId, privateKey }: Pick<Credentials, 'appId' | 
 }
 
 export function connectGitHub({ appId, privateKey, installationId }: Credentials) {
-    const app = appAuthenticated(appId, privateKey);
+    const app = appAuthenticated({ appId, privateKey });
     const octokit = () => app.getInstallationOctokit(installationId);
 
     const repositories = async () => {
@@ -124,6 +178,7 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
 
     return {
         connected: true,
+        octokit,
         repositories,
         async jitConfig({ owner, repo, name, labels }: JitRequest) {
             const { data } = await (
@@ -141,7 +196,30 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
             const client = await octokit();
             return deletion(client.request('DELETE /repos/{owner}/{repo}/actions/runners/{runner_id}', { owner, repo, runner_id: runnerId }));
         },
+        findUser: async (login: string) => findUser(login, await octokit()),
         uninstall: () => deletion(app.octokit.request('DELETE /app/installations/{installation_id}', { installation_id: installationId })),
         queuedJobs,
-    } satisfies GitHubClient & { repositories: () => Promise<Repository[]> };
+        async publishCheck({ owner, repo, checkRunId, headSha, ...fields }: CheckRequest) {
+            const client = await octokit();
+            const sent =
+                checkRunId === undefined
+                    ? client.request('POST /repos/{owner}/{repo}/check-runs', { owner, repo, head_sha: headSha, ...fields })
+                    : client.request('PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}', { owner, repo, check_run_id: checkRunId, ...fields });
+            return sent.then(
+                ({ data }) => Number(data.id),
+                (error) => {
+                    if (error instanceof RequestError && error.status === 403 && /not accessible by integration/i.test(error.message))
+                        return undefined;
+                    throw error;
+                }
+            );
+        },
+        async access(): Promise<InstalledAccess> {
+            const [{ data: own }, { data: installation }] = await Promise.all([
+                app.octokit.request('GET /app'),
+                app.octokit.request('GET /app/installations/{installation_id}', { installation_id: installationId }),
+            ]);
+            return { checks: compareAccess(own as AppGrants, installation as AppGrants), installationUrl: installation.html_url };
+        },
+    } satisfies GitHubClient & { octokit: typeof octokit; repositories: () => Promise<Repository[]> };
 }

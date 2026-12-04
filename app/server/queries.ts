@@ -1,8 +1,20 @@
-import { conclusions, finishedLingerMs, periodStart, runKey, type Run, type Snapshot } from '../lib/activity';
+import {
+    conclusions,
+    finishedLingerMs,
+    periodStart,
+    runKey,
+    type Change,
+    type ChangeOutcome,
+    type Run,
+    type Snapshot,
+    type Workflow,
+} from '../lib/activity';
+import { groupBy, sortBy, uniqBy } from 'es-toolkit';
 import { claimedProblemReasons, runnerVersion } from '../lib/cloudflare';
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
 import type { Job } from '../lib/proof';
+import { minimumSamples, sampleWindow, type Estimate } from '../lib/estimate';
 import { jobMatches, searchLimits, searchTerms, type JobGroup, type SearchResults } from '../lib/search';
 
 type JobRow = Omit<Job, 'steps'> & { prNumber: number | null; prTitle: string };
@@ -46,10 +58,10 @@ const periodLaunches =
 function records(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
     const rows = sql
         .exec(
-            `SELECT jobs.job_id AS id, jobs.run_id AS runId, jobs.attempt, jobs.name, repositories.full_name AS repository,
+            `SELECT jobs.job_id AS id, jobs.repo_id AS repoId, jobs.run_id AS runId, jobs.attempt, jobs.name, repositories.full_name AS repository,
                 COALESCE(${branch}, '') AS branch, jobs.html_url AS htmlUrl, jobs.status, jobs.conclusion,
                 ${iso('jobs.queued_at')} AS createdAt, ${iso('jobs.started_at')} AS startedAt, ${iso('jobs.completed_at')} AS completedAt,
-                launches.name AS runnerName, jobs.runner_id AS runnerId, COALESCE(launches.profile, substr(jobs.label, instr(jobs.label, '/runner=') + 8)) AS profile, jobs.label,
+                launches.name AS runnerName, jobs.runner_id AS runnerId, COALESCE(launches.profile, replace(substr(jobs.label, instr(jobs.label, '/') + 1), 'runner=', '')) AS profile, jobs.label,
                 COALESCE(${commit}, '') AS headSha, COALESCE(jobs.workflow_name, '') AS workflowName,
                 COALESCE(runs.workflow_path, '') AS workflowPath, COALESCE(runs.event, '') AS event, COALESCE(runs.actor, '') AS actor,
                 COALESCE(runs.title, '') AS displayTitle, NULL AS runnerGroup, runs.pr_number AS prNumber, COALESCE(runs.title, '') AS prTitle
@@ -80,6 +92,180 @@ function launchRecords(sql: SqlStorage, where: string, ...values: SqlStorageValu
             ...values
         )
         .toArray() as unknown as Snapshot['launches'][number][];
+}
+
+export function readRunCheck(sql: SqlStorage, repoId: number, runId: number, retries: number) {
+    const latest = 'jobs.attempt = (SELECT MAX(attempt) FROM jobs AS other WHERE other.repo_id = jobs.repo_id AND other.run_id = jobs.run_id)';
+    const { jobs } = records(sql, `jobs.repo_id = ? AND jobs.run_id = ? AND ${latest}`, repoId, runId);
+    if (!jobs.length) return null;
+    const label = `cloudflare=${runId}/`;
+    const launches = launchRecords(
+        sql,
+        'launches.repo_id = ? AND substr(launches.label, 1, ?) = ? AND launches.launched_at >= ?',
+        repoId,
+        label.length,
+        label,
+        Math.min(...jobs.map((job) => Date.parse(job.createdAt)))
+    );
+    if (!launches.length) return null;
+    const givenUp = sql
+        .exec<{ id: number }>(
+            `SELECT jobs.job_id AS id FROM jobs LEFT JOIN labels ON labels.repo_id = jobs.repo_id AND labels.label = jobs.label
+            WHERE jobs.repo_id = ? AND jobs.run_id = ? AND jobs.status = 'queued' AND (jobs.misses > ? OR labels.failures > ?)`,
+            repoId,
+            runId,
+            retries,
+            retries
+        )
+        .toArray();
+    return { jobs, launches, givenUp: new Set(givenUp.map(({ id }) => id)), attempt: jobs[0].attempt, headSha: jobs[0].headSha };
+}
+
+type ChangeJob = {
+    repoId: number;
+    repository: string;
+    branch: string;
+    prNumber: number | null;
+    title: string;
+    sha: string;
+    jobId: number;
+    status: string;
+    runId: number;
+    attempt: number;
+    workflow: string;
+    activeAt: number;
+    ranMs: number;
+    outcome: string;
+};
+
+function changeJobs(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
+    return sql
+        .exec(
+            `SELECT jobs.repo_id AS repoId, repositories.full_name AS repository, COALESCE(${branch}, '') AS branch, runs.pr_number AS prNumber,
+                COALESCE(runs.title, '') AS title, COALESCE(${commit}, '') AS sha, jobs.job_id AS jobId, jobs.status, jobs.run_id AS runId, jobs.attempt,
+                COALESCE(jobs.workflow_name, '') AS workflow, COALESCE(jobs.completed_at, jobs.started_at, jobs.queued_at) AS activeAt,
+                CASE WHEN launches.name IS NULL THEN 0 ELSE COALESCE(jobs.completed_at - jobs.started_at, 0) END AS ranMs, ${outcome} AS outcome
+            FROM ${jobSource}
+            WHERE (${where}) AND ${notSkipped}
+            ORDER BY ${newestFirst}`,
+            ...outcomeValues,
+            ...values
+        )
+        .toArray() as unknown as ChangeJob[];
+}
+
+const latestAttempts = (jobs: ChangeJob[]) =>
+    Object.values(groupBy(jobs, (job) => job.runId)).map((run) =>
+        run.filter((job) => job.attempt === Math.max(...run.map(({ attempt }) => attempt)))
+    );
+
+const rollup = (jobs: ChangeJob[]): ChangeOutcome =>
+    jobs.some((job) => job.outcome === 'Running')
+        ? 'Running'
+        : jobs.some((job) => job.outcome === 'Job failed' || job.outcome === 'Runner problem')
+          ? 'Failed'
+          : 'Succeeded';
+
+function readChanges(sql: SqlStorage, from: number): Change[] {
+    const grouped = groupBy(changeJobs(sql, 'jobs.queued_at >= ?', from), (job) =>
+        job.prNumber === null ? `${job.repoId}:${job.branch}` : `${job.repoId}#${job.prNumber}`
+    );
+    const changes = Object.entries(grouped).map(([key, jobs]): Change => {
+        const [newest] = jobs;
+        const runs = sortBy(latestAttempts(jobs.filter((job) => job.sha === newest.sha)), [(run) => -run[0].runId]);
+        const relevant = runs.find((run) => rollup(run) === 'Failed') ?? runs.find((run) => rollup(run) === 'Running') ?? runs[0];
+        const current = runs.flat();
+        return {
+            key,
+            repoId: newest.repoId,
+            repository: newest.repository,
+            branch: newest.branch,
+            pullRequest: newest.prNumber === null ? undefined : { number: newest.prNumber, title: newest.title },
+            sha: newest.sha,
+            runId: relevant[0].runId,
+            workflows: runs.length,
+            activeAt: new Date(Math.max(...jobs.map(({ activeAt }) => activeAt))).toISOString(),
+            seconds: Math.round(current.reduce((total, job) => total + job.ranMs, 0) / 1000),
+            outcome: rollup(current),
+        };
+    });
+    return sortBy(changes, [({ activeAt }) => -Date.parse(activeAt)]);
+}
+
+const workflowState = (jobs: ChangeJob[], starting: ReadonlySet<number>) => {
+    if (jobs.some((job) => job.status === 'in_progress')) return 'running';
+    if (jobs.some((job) => job.status === 'queued' && starting.has(job.jobId))) return 'starting';
+    if (jobs.some((job) => job.status !== 'completed')) return 'queued';
+    return rollup(jobs) === 'Failed' ? 'failed' : 'succeeded';
+};
+
+export function readWorkflows(sql: SqlStorage, repoId: number, runId: number, starting: ReadonlySet<number>): Workflow[] {
+    const commitRuns = sql
+        .exec<{ runId: number; path: string }>(
+            `WITH commits AS (
+                SELECT run_id, head_sha, COALESCE(workflow_path, '') AS path FROM runs WHERE repo_id = ?1
+                UNION ALL
+                SELECT run_id, head_sha, '' FROM jobs
+                WHERE repo_id = ?1 AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id)
+            )
+            SELECT run_id AS runId, path FROM commits WHERE head_sha IN (SELECT head_sha FROM commits WHERE run_id = ?2)`,
+            repoId,
+            runId
+        )
+        .toArray();
+    const jobs = changeJobs(
+        sql,
+        'jobs.repo_id = ? AND jobs.run_id IN (SELECT value FROM json_each(?))',
+        repoId,
+        JSON.stringify(commitRuns.map((run) => run.runId))
+    );
+    return sortBy(
+        uniqBy(commitRuns, (run) => run.runId),
+        ['runId']
+    ).map(({ runId: id, path }) => {
+        const [own] = latestAttempts(jobs.filter((job) => job.runId === id));
+        const file = path
+            .split('@')[0]
+            .split('/')
+            .at(-1)!
+            .replace(/\.ya?ml$/, '');
+        return { runId: id, name: own?.[0].workflow || file || `Run ${id}`, state: own ? workflowState(own, starting) : null };
+    });
+}
+
+const workflowFile = (table: string) => `substr(${table}.workflow_path, 1, instr(${table}.workflow_path || '@', '@') - 1)`;
+
+export function estimateSql(where: string) {
+    return `WITH targets AS (
+            SELECT jobs.job_id, jobs.repo_id, jobs.name, ${workflowFile('runs')} AS path
+            FROM jobs
+            LEFT JOIN runs ON runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.attempt = jobs.attempt
+            WHERE ${where}
+        ), samples AS (
+            SELECT keys.repo_id, keys.name, keys.path, done.completed_at - done.started_at AS ms,
+                ROW_NUMBER() OVER (PARTITION BY keys.repo_id, keys.path, keys.name ORDER BY done.completed_at DESC, done.job_id DESC) AS recent
+            FROM (SELECT DISTINCT repo_id, name, path FROM targets WHERE path IS NOT NULL) AS keys
+            JOIN jobs AS done ON done.repo_id = keys.repo_id AND done.name = keys.name AND done.status = 'completed'
+                AND done.conclusion = 'success' AND done.started_at IS NOT NULL
+            JOIN runs AS ran ON ran.repo_id = done.repo_id AND ran.run_id = done.run_id AND ran.attempt = done.attempt
+                AND ${workflowFile('ran')} = keys.path
+        ), ranked AS (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY repo_id, path, name ORDER BY ms) AS position,
+                COUNT(*) OVER (PARTITION BY repo_id, path, name) AS total
+            FROM samples WHERE recent <= ${sampleWindow}
+        ), medians AS (
+            SELECT repo_id, path, name, total, AVG(ms) AS ms FROM ranked
+            WHERE position IN ((total + 1) / 2, (total + 2) / 2)
+            GROUP BY repo_id, path, name
+        )
+        SELECT targets.job_id AS id, COALESCE(medians.total, 0) AS samples,
+            CASE WHEN medians.total >= ${minimumSamples} THEN MAX(1, CAST(ROUND(medians.ms / 1000.0) AS INTEGER)) END AS expectedSeconds
+        FROM targets LEFT JOIN medians USING (repo_id, path, name)`;
+}
+
+export function readEstimates(sql: SqlStorage, where: string, ...values: SqlStorageValue[]): Record<number, Estimate> {
+    const rows = sql.exec<{ id: number; samples: number; expectedSeconds: number | null }>(estimateSql(where), ...values).toArray();
+    return Object.fromEntries(rows.map(({ id, ...estimate }) => [id, estimate]));
 }
 
 export function readSnapshot(
@@ -125,6 +311,15 @@ export function readSnapshot(
             appSlug: app?.slug ?? null,
             repositories: installed,
             runnerVersion,
+            lastJobs: Object.fromEntries(
+                sql
+                    .exec<{ repository: string; at: string }>(
+                        `SELECT repositories.full_name AS repository, ${iso('MAX(jobs.queued_at)')} AS at
+                        FROM jobs JOIN repositories ON repositories.repo_id = jobs.repo_id GROUP BY jobs.repo_id`
+                    )
+                    .toArray()
+                    .map(({ repository, at }) => [repository, at])
+            ),
         },
         health: { status: onboardingHealth(onboarding), lastEventAt },
         limits,
@@ -141,6 +336,8 @@ export function readSnapshot(
             )
             .toArray() as unknown as Snapshot['liveRunners'],
         launches: launchRecords(sql, `launches.rowid IN (${periodLaunches})`, from, lingering),
+        changes: readChanges(sql, from),
+        estimates: readEstimates(sql, "jobs.status = 'in_progress'"),
         stalled: sql
             .exec(
                 `SELECT repositories.full_name AS repository, labels.label, NULL AS jobId

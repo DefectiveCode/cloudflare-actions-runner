@@ -1,68 +1,47 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { createHash } from 'node:crypto';
-import { toJSON } from 'seroval';
 import { releaseLimits } from '../app/lib/limits';
+import { onLiveMessage, runGraphKey } from '../app/lib/live-refresh';
 import { changedMessage, livePath, sessionCookie, sessionEnded, signedOutMessage } from '../app/lib/session';
+import { auth, authorize, buildApp, call as invoke, claim, deploy, redeem, startManifest, stateIn, visit as open } from './app';
 import { fakeGitHub, replacementSecret, storedSecret } from './github-api';
 import { repository, webhookSecret, workflowJob } from './payloads';
-import { bundle, claim, coordinator, deliver, password, start, storage } from './runtime';
+import { coordinator, deliver, storage } from './runtime';
 
-const functions: Record<string, string> = {};
-let script: string;
 let runtime: Miniflare;
 let origin: URL;
 let cookie: string;
 
-function deploy({ bindings, ...options }: Record<string, unknown> = {}) {
-    return start(script, {
-        ...options,
-        assets: { directory: 'dist/client', binding: 'ASSETS', routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true } },
-        bindings: { CF_VERSION_METADATA: { id: 'first' }, ...(bindings as object) },
-        durableObjects: {
-            COORDINATOR: { className: 'Coordinator', useSQLite: true },
-        },
-    });
-}
+const signIn = async (base: URL) => (await authorize(base, 'owner')).cookie!;
+
+const call = (name: string, method: 'GET' | 'POST', headers: Record<string, string>, data?: unknown, base = origin) =>
+    invoke(base, name, method, headers, data);
 
 beforeAll(async () => {
-    const build = Bun.spawn(['bun', 'run', '--bun', 'vite', 'build'], { stdout: 'ignore', stderr: 'ignore' });
-    expect(await build.exited).toBe(0);
-    for await (const file of new Bun.Glob('dist/server/assets/worker-entry-*.js').scan()) {
-        for (const [, id, name] of (await Bun.file(file).text()).matchAll(/"([0-9a-f]{64})": \{\s+functionName: "(\w+)_createServerFn_handler"/g)) {
-            functions[name] = id;
-        }
-    }
-    script = await bundle('dist/server/index.js');
+    await buildApp();
     runtime = deploy();
     origin = await runtime.ready;
-    cookie = `${sessionCookie}=${(await claim(runtime)).token}`;
+    cookie = (await claim(runtime)).cookie;
 }, 180_000);
 afterAll(() => runtime.dispose());
 
-function call(name: string, method: 'GET' | 'POST', headers: Record<string, string>, data?: unknown, base = origin) {
-    const url = new URL(`/_serverFn/${functions[name]}`, base);
-    const payload = data ? JSON.stringify(toJSON({ data })) : undefined;
-    if (payload && method === 'GET') url.searchParams.set('payload', payload);
-    return fetch(url, {
-        method,
-        redirect: 'manual',
-        headers: { 'x-tsr-serverFn': 'true', Origin: base.origin, ...(data ? { 'Content-Type': 'application/json' } : {}), ...headers },
-        body: method === 'POST' ? payload : undefined,
-    });
-}
-
-test('claiming through the server function sets a host-only session cookie', async () => {
+test('claiming sets host-only claim and session cookies', async () => {
     const fresh = deploy();
     const base = await fresh.ready;
     const { code } = await (await coordinator(fresh)).issueSetupCode();
-    const response = await call('claimInstallation', 'POST', {}, { code, password, confirmation: password }, base);
-    expect(response.status).toBe(200);
-    const session = response.headers.get('Set-Cookie')!;
-    expect(session).toMatch(new RegExp(`^${sessionCookie}=[0-9a-f]{64}; Max-Age=604800; Path=/; HttpOnly; Secure; SameSite=Lax$`));
-    const dashboard = await fetch(new URL('/', base), { redirect: 'manual', headers: { Cookie: session.split(';')[0] } });
-    expect(dashboard.status).toBe(200);
+    const { response } = await redeem(base, code!);
+    const claimSet = response.headers.get('Set-Cookie')!;
+    expect(claimSet).toStartWith('__Host-runner_claim=');
+    for (const attribute of ['Expires=', 'Path=/', 'HttpOnly', 'Secure', 'SameSite=Lax']) expect(claimSet).toContain(attribute);
     await fresh.dispose();
+
+    const second = deploy();
+    const { cookie: session, base: origin } = await claim(second);
+    expect(session).toStartWith(`${sessionCookie}=`);
+    expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: session } })).status).toBe(200);
+    await second.dispose();
 });
 
 test('a requested setup code is logged and leaves earlier codes usable', async () => {
@@ -78,16 +57,17 @@ test('a requested setup code is logged and leaves earlier codes usable', async (
     const { code: earlier } = await owner.issueSetupCode();
     expect((await call('requestSetupCode', 'POST', {}, undefined, base)).status).toBe(200);
     expect(await logged.promise).not.toBe(earlier);
-    expect(await owner.claim(earlier!, password, 'owner')).toHaveProperty('token');
+    expect((await redeem(base, earlier!)).response.status).toBe(200);
     await fresh.dispose();
 });
 
 test('signed-out pages and server functions are sent to sign-in', async () => {
-    for (const path of ['/', '/setup', '/deploy']) {
+    for (const path of ['/', '/setup', '/health', '/builder', '/team', '/uninstall']) {
         const response = await fetch(new URL(path, origin), { redirect: 'manual', headers: { Cookie: `${sessionCookie}=forged` } });
         expect([path, response.status, response.headers.get('Location')]).toEqual([path, 307, '/sign-in']);
     }
-    expect(await (await call('verifyOwner', 'GET', {})).text()).toContain('/sign-in');
+    expect(await (await call('verifyMember', 'GET', {})).text()).toContain('/sign-in');
+    expect(await (await call('getAppAccess', 'GET', {})).text()).toContain('/sign-in');
     await (await coordinator(runtime)).recordJob('read', repository, workflowJob as never);
     const completed = { ...workflowJob, status: 'completed', conclusion: 'success', completed_at: '2026-11-30T03:57:53Z' };
     await (await coordinator(runtime)).recordJob('read-completed', repository, completed as never);
@@ -104,6 +84,22 @@ test('signed-out pages and server functions are sent to sign-in', async () => {
     expect(await (await call('getSnapshot', 'GET', { Cookie: cookie }, { days: 2 })).text()).toContain('invalid_value');
     expect(await (await call('search', 'GET', { Cookie: cookie }, { query: 'a'.repeat(101) })).text()).toContain('too_big');
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(200);
+});
+
+test('unknown or malformed search params fall back to defaults instead of the error page', async () => {
+    for (const path of [
+        '/?view=job',
+        '/?page=abc&show=nope&group=pr&outcome=Failed&pr=x&repo=5&branch=true&other=1',
+        '/runs/1/2?job=abc',
+        '/runs/1/2?node=%7B%22a%22%3A1%7D&job=%5B1%2C2%5D',
+        '/health?view=job',
+        '/builder?size=huge',
+        '/setup?step=9',
+    ]) {
+        const response = await fetch(new URL(path, origin), { headers: { Cookie: cookie } });
+        const body = await response.text();
+        expect([path, response.status, body.includes('Something went wrong')]).toEqual([path, 200, false]);
+    }
 });
 
 test('the owner saves any limits at or above the minimums', async () => {
@@ -145,9 +141,13 @@ test('the owner saves any limits at or above the minimums', async () => {
 });
 
 test('a mutation from a foreign origin is refused and changes nothing', async () => {
-    expect((await call('signOut', 'POST', { Cookie: cookie, Origin: 'https://attacker.example' })).status).toBe(403);
+    const limits = await (await coordinator(runtime)).settings();
+    const foreign = { Cookie: cookie, Origin: 'https://attacker.example' };
+    expect((await call('saveLimits', 'POST', foreign, { ...limits, concurrent: 2 })).status).toBe(403);
+    expect((await auth(origin, 'sign-out', { cookie, headers: { Origin: 'https://attacker.example' } })).status).toBe(403);
+    expect(await (await coordinator(runtime)).settings()).toEqual(limits);
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(200);
-    const signedOut = await call('signOut', 'POST', { Cookie: cookie });
+    const signedOut = await auth(origin, 'sign-out', { cookie });
     expect(signedOut.status).toBe(200);
     expect(signedOut.headers.get('Set-Cookie')).toContain(`${sessionCookie}=;`);
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(307);
@@ -160,9 +160,15 @@ function upgrade(runtime: Miniflare, base: URL, headers: Record<string, string>)
 async function connect(runtime: Miniflare, base: URL, headers: Record<string, string>) {
     const socket = (await upgrade(runtime, base, headers)).webSocket!;
     const messages: string[] = [];
+    const signals: unknown[] = [];
+    const signalled = Promise.withResolvers<void>();
     const closed = Promise.withResolvers<number>();
     let arrived = Promise.withResolvers<void>();
     socket.addEventListener('message', ({ data }) => {
+        if (String(data).startsWith('{')) {
+            signals.push(JSON.parse(String(data)));
+            return signalled.resolve();
+        }
         messages.push(String(data));
         arrived.resolve();
     });
@@ -172,15 +178,15 @@ async function connect(runtime: Miniflare, base: URL, headers: Record<string, st
         await arrived.promise;
         arrived = Promise.withResolvers();
     };
-    return { socket, messages, next, closed: closed.promise };
+    return { socket, messages, signals, signalled: signalled.promise, next, closed: closed.promise };
 }
 
 async function twoSessions() {
     const fresh = deploy();
     const base = await fresh.ready;
-    const { owner, token } = await claim(fresh);
-    const { token: other } = (await owner.signIn(password, 'owner')) as { token: string };
-    const session = (value: string) => ({ Cookie: `${sessionCookie}=${value}`, Origin: base.origin });
+    const { owner, cookie: token } = await claim(fresh);
+    const other = await signIn(base);
+    const session = (value: string) => ({ Cookie: value, Origin: base.origin });
     return { fresh, base, owner, token, other, session };
 }
 
@@ -200,7 +206,7 @@ test.concurrent(
         await Promise.all([leaving.next(), staying.next()]);
         expect(leaving.messages).toEqual([changedMessage]);
 
-        expect((await call('signOut', 'POST', session(token), undefined, base)).status).toBe(200);
+        expect((await auth(base, 'sign-out', { cookie: token })).status).toBe(200);
         await leaving.next();
         await owner.recordJob('after-sign-out', repository, { ...workflowJob, id: 25 } as never);
         await staying.next();
@@ -219,16 +225,66 @@ test.concurrent(
         const { fresh, base, owner, token, other, session } = await twoSessions();
         const expiring = await connect(fresh, base, session(token));
         const staying = await connect(fresh, base, session(other));
-        await (
-            await storage(fresh)
-        ).exec('UPDATE sessions SET expires_at = 1 WHERE lower(hex(id)) = ?', createHash('sha256').update(token).digest('hex'));
+        const sessionToken = decodeURIComponent(token.split('=')[1]).split('.')[0];
+        await (await storage(fresh)).exec('UPDATE session SET expires_at = 1 WHERE token = ?', sessionToken);
         await Promise.all([24, 25, 26].map((id) => owner.recordJob(`burst-${id}`, repository, { ...workflowJob, id } as never)));
         await staying.next();
         expect(await expiring.closed).toBe(sessionEnded);
         expect(expiring.messages).toEqual([signedOutMessage]);
+        await staying.signalled;
         await Bun.sleep(300);
         expect(staying.messages).toEqual([changedMessage]);
+        expect(staying.signals).toHaveLength(1);
         staying.socket.close();
+        await fresh.dispose();
+    },
+    60_000
+);
+
+test.concurrent(
+    'a job on someone else’s runner signals its run to open pages without being stored',
+    async () => {
+        const { fresh, base, owner, token, session } = await twoSessions();
+        const page = await connect(fresh, base, session(token));
+        await owner.recordJob('hosted', repository, { ...workflowJob, id: 31, run_id: 77, labels: ['ubuntu-latest'] } as never);
+        await page.signalled;
+        expect(page.signals).toEqual([{ repoId: repository.id, runId: 77, at: expect.any(Number) }]);
+        expect(page.messages).toEqual([]);
+        const sql = await storage(fresh);
+        expect(await sql.exec('SELECT job_id FROM jobs')).toEqual([]);
+        expect(await sql.exec('SELECT id FROM deliveries')).toEqual([]);
+        page.socket.close();
+        await fresh.dispose();
+    },
+    60_000
+);
+
+test.concurrent(
+    'a burst of job events for one run refetches its graph once, and events for other runs never do',
+    async () => {
+        const { fresh, base, owner, token, session } = await twoSessions();
+        const page = await connect(fresh, base, session(token));
+        const client = new QueryClient();
+        let fetches = 0;
+        new QueryObserver(client, { queryKey: [...runGraphKey, repository.id, 77], queryFn: async () => ++fetches }).subscribe(() => {});
+        await Bun.sleep(5);
+        const events = async (first: number, runId: number) => {
+            for (let id = first; id < first + 6; id++) {
+                await owner.recordJob(`event-${id}`, repository, { ...workflowJob, id, run_id: runId, labels: ['ubuntu-latest'] } as never);
+                await Bun.sleep(60);
+            }
+            await Bun.sleep(1300);
+            const received = page.signals.splice(0);
+            await Promise.all(received.map((signal) => onLiveMessage(client, JSON.stringify(signal))));
+            return received.length;
+        };
+        fetches = 0;
+        expect(await events(100, 77)).toBe(1);
+        expect(fetches).toBe(1);
+        expect(await events(200, 78)).toBe(1);
+        expect(fetches).toBe(1);
+        client.clear();
+        page.socket.close();
         await fresh.dispose();
     },
     60_000
@@ -238,17 +294,19 @@ async function githubSetup() {
     const github = fakeGitHub();
     const fresh = deploy({ outboundService: (request: Request) => github.handle(request) });
     const base = await fresh.ready;
-    const { token } = await claim(fresh);
+    const { cookie: token } = await claim(fresh);
     const owner = await coordinator(fresh);
     const sql = await storage(fresh);
-    const signedIn = { Cookie: `${sessionCookie}=${token}` };
+    await sql.exec('DELETE FROM app');
+    github.calls.length = 0;
+    const signedIn = { Cookie: token };
     const app = { organization: 'DefectiveCode', name: 'runner-defectivecode' };
     const server = async (name: string, method: 'GET' | 'POST' = 'POST', data?: unknown) => (await call(name, method, signedIn, data, base)).text();
-    const stateIn = (text: string) => text.match(/state=([0-9a-f]{64})/)![1];
     const registerState = async () => {
-        const text = await server('startManifest', 'POST', app);
+        const text = await startManifest(base, token);
         expect(text).toContain('https://github.com/organizations/DefectiveCode/settings/apps/new?state=');
         expect(text).toContain(`${base.origin}/github/created`);
+        expect(text).toContain(`${base.origin}/api/auth/callback/github`);
         return stateIn(text);
     };
     const installState = async () => {
@@ -256,10 +314,7 @@ async function githubSetup() {
         expect(text).toContain('/installations/new?state=');
         return stateIn(text);
     };
-    const visit = async (path: string, headers: Record<string, string> = signedIn) => {
-        const response = await fetch(new URL(path, base), { redirect: 'manual', headers });
-        return [response.status, response.headers.get('Location'), await response.text()] as const;
-    };
+    const visit = (path: string, cookie: string | undefined = token) => open(base, path, cookie);
     const created = (state: string, code = 'good-code') => `/github/created?code=${code}&state=${state}`;
     const installed = (state: string, id = 99) => `/github/installed?installation_id=${id}&setup_action=install&state=${state}`;
     const snapshot = () => server('getSnapshot', 'GET', { days: 7 });
@@ -295,16 +350,17 @@ async function githubSetup() {
 }
 
 test('the app is registered once with a single-use state, and only its stored secret verifies webhooks', async () => {
-    const { github, fresh, base, owner, sql, app, registerState, visit, created, snapshot, ping, signedIn } = await githubSetup();
+    const { github, fresh, base, sql, app, registerState, visit, created, snapshot, ping, signedIn } = await githubSetup();
     expect(await ping(webhookSecret)).toBe(401);
     expect(await (await call('startManifest', 'POST', {}, app, base)).text()).toContain('/sign-in');
     expect(await (await call('startManifest', 'POST', signedIn, { ...app, organization: 'a/../b' }, base)).text()).toContain('invalid_format');
 
+    const other = await signIn(base);
+    github.calls.length = 0;
     const state = await registerState();
     const second = await registerState();
-    expect((await visit(created(state), {})).slice(0, 2)).toEqual([303, '/sign-in']);
-    const { token: other } = (await owner.signIn(password, 'owner')) as { token: string };
-    expect((await visit(created(state), { Cookie: `${sessionCookie}=${other}` }))[0]).toBe(403);
+    expect((await visit(created(state), '')).slice(0, 2)).toEqual([303, '/sign-in']);
+    expect((await visit(created(state), other))[0]).toBe(403);
     expect((await visit(created('forged')))[0]).toBe(403);
     const expired = await registerState();
     await sql.exec('UPDATE github_states SET expires_at = 1 WHERE hash = ?', createHash('sha256').update(expired).digest());
@@ -320,7 +376,10 @@ test('the app is registered once with a single-use state, and only its stored se
     expect([status, message]).toEqual([409, expect.stringContaining('"runner-second"; delete it on GitHub')]);
     expect(await sql.exec('SELECT slug FROM app')).toEqual([{ slug: 'runner-test' }]);
     expect(await ping(replacementSecret)).toBe(401);
-    expect(await snapshot()).toContain('registered');
+    const registered = await snapshot();
+    expect(registered).toContain('registered');
+    expect(registered).not.toContain('oauth-client-secret');
+    expect(await sql.exec('SELECT client_id, client_secret FROM app')).toEqual([{ client_id: 'client', client_secret: 'oauth-client-secret' }]);
     await fresh.dispose();
 }, 60_000);
 
@@ -391,6 +450,38 @@ test('an app GitHub no longer knows can be created again', async () => {
     await fresh.dispose();
 }, 60_000);
 
+test('health checks the installed app against GitHub and links to where it is fixed', async () => {
+    const { github, fresh, register, visit, installed, server } = await githubSetup();
+    expect(await server('getAppAccess', 'GET')).not.toContain('settings/installations');
+    const state = await register();
+    await visit(installed(state));
+    github.state.requested = { permissions: { contents: 'read' }, events: [] };
+    const access = await server('getAppAccess', 'GET');
+    for (const part of ['settings/installations/99', 'settings/apps/runner-test/permissions', 'pending', 'missing']) expect(access).toContain(part);
+    await fresh.dispose();
+});
+
+test('artifacts and job logs are only reached through repositories in our own records', async () => {
+    const { fresh, base, register, visit, installed, send, server } = await githubSetup();
+    const download = (repo: number, artifact: number, cookie?: string) => visit(`/artifacts/${repo}/${artifact}`, cookie);
+    expect((await download(repository.id, 11, '')).slice(0, 2)).toEqual([303, '/sign-in']);
+    expect((await download(repository.id, 11))[0]).toBe(404);
+
+    expect((await visit(installed(await register())))[0]).toBe(303);
+    expect(await send('workflow_job', { action: 'queued', installation: { id: 99 }, repository, workflow_job: workflowJob })).toBe(204);
+    expect((await download(repository.id, 11)).slice(0, 2)).toEqual([302, 'https://artifacts.example/signed']);
+    expect((await download(repository.id + 1, 11))[0]).toBe(404);
+    expect((await download(repository.id, 12))[0]).toBe(404);
+    expect((await download(repository.id, 13))[0]).toBe(404);
+
+    const listed = await server('getRunArtifacts', 'GET', { repoId: repository.id, runId: 7 });
+    expect(listed).toContain('build-output');
+    expect(await server('getJobLog', 'GET', { repoId: repository.id, jobId: 11 })).toContain('hello from the log');
+    expect(await (await call('getJobLog', 'GET', {}, { repoId: repository.id, jobId: 11 }, base)).text()).toContain('/sign-in');
+    expect(await server('getJobLog', 'GET', { repoId: repository.id + 1, jobId: 11 })).toContain('is not connected');
+    await fresh.dispose();
+}, 60_000);
+
 test('static assets are served by the Worker, behind the Access check', async () => {
     expect(JSON.parse(await Bun.file('dist/server/wrangler.json').text()).assets).toEqual({
         binding: 'ASSETS',
@@ -408,13 +499,16 @@ test('static assets are served by the Worker, behind the Access check', async ()
 test('uninstalling needs the typed word on the server', async () => {
     const fresh = deploy();
     const base = await fresh.ready;
-    const { token } = await claim(fresh);
-    const headers = { Cookie: `${sessionCookie}=${token}` };
+    const { cookie: token } = await claim(fresh);
+    const headers = { Cookie: token };
     const owner = await coordinator(fresh);
+    const signedIn = async () => (await owner.member(token, base.origin)) !== null;
 
     expect(await (await call('uninstall', 'POST', headers, { confirmation: 'Uninstall' }, base)).text()).toContain('Type uninstall to confirm.');
-    expect(await owner.session(token)).toBe(true);
+    expect(await signedIn()).toBe(true);
     expect((await call('uninstall', 'POST', headers, { confirmation: 'uninstall' }, base)).status).toBe(200);
-    expect(await owner.session(token)).toBe(false);
+    expect(await signedIn()).toBe(false);
+    const sql = await storage(fresh);
+    expect(await sql.exec('SELECT 1 FROM user UNION ALL SELECT 1 FROM session UNION ALL SELECT 1 FROM account')).toEqual([]);
     await fresh.dispose();
 });

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
 import {
     boardRuns,
+    type Board,
     buckets,
     claimedLaunches,
     conclusions,
@@ -26,7 +27,7 @@ import { bundle, coordinator, start, storage } from './runtime';
 let runtime: Miniflare;
 
 beforeAll(async () => {
-    runtime = start(await bundle('tests/fixture.ts'), { durableObjects: { COORDINATOR: { className: 'TestCoordinator', useSQLite: true } } });
+    runtime = start(await bundle('tests/fixture.ts'), { durableObjects: { CONTROLLER: { className: 'TestCoordinator', useSQLite: true } } });
     await runtime.ready;
 });
 afterAll(() => runtime.dispose());
@@ -123,7 +124,13 @@ test('card totals equal the chart sums and history rows for each period', async 
     const [first] = buckets(periodRecords(data, 7), data.snapshotAt, 7);
     expect(first).toMatchObject({ run: 1, succeeded: 1 });
     expect(data.jobs.find(({ id }) => id === 7)).toMatchObject({ status: 'completed', runnerId: null, runnerName: null });
-    expect(data.installation).toEqual({ organization: 'DefectiveCode', appSlug: null, repositories: [], runnerVersion });
+    expect(data.installation).toEqual({
+        organization: 'DefectiveCode',
+        appSlug: null,
+        repositories: [],
+        runnerVersion,
+        lastJobs: { [repository.full_name]: iso(Math.max(later, at(1, 3600))) },
+    });
     expect(await Bun.file('container/Dockerfile').text()).toContain(`actions-runner:${runnerVersion}@`);
     for (const days of [1, 7, 30]) {
         const records = periodRecords(days === 30 ? await snapshot(30) : data, days);
@@ -302,7 +309,12 @@ test('only a job that succeeded, stopped and was deregistered verifies an instal
     expect(await snapshot(7)).toMatchObject({
         health: { status: 'verified' },
         onboarding: { githubApp: 'registered', repositories: 1, firstJob: 'succeeded' },
-        installation: { organization: 'DefectiveCode', appSlug: 'runner-test', repositories: [repository.full_name] },
+        installation: {
+            organization: 'DefectiveCode',
+            appSlug: 'runner-test',
+            repositories: [repository.full_name],
+            lastJobs: { [repository.full_name]: iso(at(1)) },
+        },
     });
 });
 
@@ -396,4 +408,69 @@ test('the board keeps live and just-finished jobs, grouped by run with running r
             undefined
         )
     ).toBe('Queued');
+});
+
+test('history groups by pull request or branch, judging only the latest commit and its latest attempts', async () => {
+    const { stub, job, run, launch, snapshot } = await installation('changes');
+    const old = 'a'.repeat(40);
+    const next = 'b'.repeat(40);
+    const finish = async (id: number, runId: number, queued: number, conclusion = 'success', attempt = 1) => {
+        await job(id, { run: runId, attempt, runner: id, queued, completed: queued + 60_000, conclusion });
+        await launch(`runner-${id}`, { runner: id, launched: queued, claimed: true, stopped: queued + 70_000, reason: 'completed' });
+    };
+    await run(1, 'feat/one', { sha: old, pr: 17, title: 'Add rate limiter' });
+    await run(2, 'feat/one', { sha: next, pr: 17, title: 'Add rate limiter' });
+    await run(3, 'feat/one', { sha: next, pr: 17, title: 'Add rate limiter' });
+    await run(4, 'main', { sha: next });
+    await run(5, 'chore/rerun', { sha: next, pr: 18 });
+    await run(5, 'chore/rerun', { sha: next, pr: 18, attempt: 2 });
+    await finish(1, 1, at(1, 100), 'failure');
+    await finish(2, 2, at(1, 200));
+    await finish(3, 3, at(1, 300), 'cancelled');
+    await job(4, { run: 4, runner: 4, queued: at(1, 400) });
+    await finish(5, 5, at(1, 10), 'failure');
+    await finish(6, 5, at(1, 500), 'success', 2);
+
+    const changes = async () => (await snapshot(7)).changes;
+    const grouped = await changes();
+    expect(grouped.map(({ pullRequest, branch, outcome, workflows, runId }) => [pullRequest?.number ?? branch, outcome, workflows, runId])).toEqual([
+        [18, 'Succeeded', 1, 5],
+        ['main', 'Running', 1, 4],
+        [17, 'Succeeded', 2, 3],
+    ]);
+    expect(grouped[2]).toMatchObject({ sha: next, seconds: 60, pullRequest: { title: 'Add rate limiter' } });
+
+    await finish(7, 2, at(1, 250), 'failure');
+    expect((await changes()).find(({ pullRequest }) => pullRequest?.number === 17)).toMatchObject({ outcome: 'Failed', runId: 2 });
+    expect(await stub.workflows(repository.id, 3)).toEqual([
+        { runId: 2, name: workflowJob.workflow_name, state: 'failed' },
+        { runId: 3, name: workflowJob.workflow_name, state: 'succeeded' },
+        { runId: 4, name: workflowJob.workflow_name, state: 'running' },
+        { runId: 5, name: workflowJob.workflow_name, state: 'succeeded' },
+    ]);
+});
+
+test('workflow tabs read running or starting from their jobs, and a starting job reaches the run graph', async () => {
+    const { stub, query, job, run, launch } = await installation('tabs');
+    await stub.install([repository.full_name]);
+    for (const id of [1, 2, 3]) await run(id, 'feat/tabs', { sha: 'c'.repeat(40) });
+    await job(1, { run: 1, runner: 1, queued: Date.now() - 60_000 });
+    await job(11, { run: 1, queued: Date.now() - 60_000 });
+    await job(2, { run: 2, queued: Date.now() - 50_000 });
+    await job(3, { run: 3, queued: Date.now() - 40_000 });
+    await launch('booting', { launched: Date.now() });
+    await query('UPDATE launches SET label = ?', runnerLabel(2, 'standard-3'));
+    expect((await stub.workflows(repository.id, 1)).map(({ runId, state }) => [runId, state])).toEqual([
+        [1, 'running'],
+        [2, 'starting'],
+        [3, 'queued'],
+    ]);
+    expect((await stub.runSource(repository.id, 2))!.starting).toEqual([2]);
+});
+
+test('the coordinator serves one page of the board at a time', async () => {
+    const { stub, job } = await installation('board-pages');
+    for (let id = 1; id <= 14; id++) await job(id, { queued: Date.now() - id * 1000 });
+    const second = (await stub.board({ show: 'all', group: 'job', page: 2 })) as unknown as Board;
+    expect([second.total, second.pages, second.page, second.cards.length, second.pending]).toEqual([14, 2, 2, 2, 14]);
 });

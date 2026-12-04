@@ -10,7 +10,7 @@ let runtime: Miniflare;
 async function boot() {
     const booted = start(await bundle('tests/fixture.ts'), {
         durableObjects: {
-            COORDINATOR: { className: 'AdmissionCoordinator', useSQLite: true },
+            CONTROLLER: { className: 'AdmissionCoordinator', useSQLite: true },
             RUNNERS: { className: 'TestContainer', useSQLite: true },
         },
     });
@@ -112,6 +112,20 @@ test('the label picks the machine type each launch records and starts, and an un
     expect(launched.map((row) => row.profile)).toEqual([...types]);
     expect(await Promise.all(launched.map(async (row) => (await starts(row.name))[0]))).toMatchObject(types.map((instance) => ({ instance })));
     expect((await stub.snapshot(7)).jobs.map((job) => [job.id, job.profile])).toEqual(types.map((type, index) => [index + 1, type]));
+});
+
+test('a custom size is admitted in any order and starts the container with that instance', async () => {
+    const { stub, send, launches, starts } = await installation('custom');
+    await stub.saveSettings({ concurrent: 20, unclaimed: 5, lifetime: 60, retries: 3 });
+    const labels = ['cloudflare=1/cpu=2/ram=8/disk=16', 'cloudflare=2/disk=2/cpu=0.5/ram=0.5', 'cloudflare=3/cpu=2/ram=8'];
+    for (const [index, label] of labels.entries()) await send(index + 1, { run_id: index + 1, labels: [label] });
+    const launched = await launches();
+    expect(launched.map((row) => row.profile)).toEqual(['cpu=2/ram=8/disk=16', 'disk=2/cpu=0.5/ram=0.5']);
+    expect(await Promise.all(launched.map(async (row) => (await starts(row.name))[0]))).toMatchObject([
+        { instance: { vcpu: 2, memoryMib: 8192, diskMb: 16000 } },
+        { instance: { vcpu: 0.5, memoryMib: 512, diskMb: 2000 } },
+    ]);
+    expect((await stub.snapshot(7)).jobs.map((job) => job.profile)).toEqual(['cpu=2/ram=8/disk=16', 'disk=2/cpu=0.5/ram=0.5']);
 });
 
 test('a completed job stops its container at once, and an unfinished step marks the runner lost only when GitHub concludes failure', async () => {
@@ -656,7 +670,7 @@ test('uninstalling stops containers, then removes registrations, then the instal
 
     await stub.refuseDelete(false);
     await stub.idle();
-    expect(await stub.uninstall()).toEqual({ app: { owner: 'DefectiveCode', slug: 'runner-test' } });
+    expect(await stub.uninstall()).toEqual({ app: { owner: 'DefectiveCode', slug: 'runner-test', personal: false } });
     const removed = await stub.removed();
     expect(removed.at(-1)).toBe('installation');
     expect(removed.slice(0, -1).every((entry) => entry.endsWith('with 0 containers running'))).toBe(true);

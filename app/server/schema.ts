@@ -8,7 +8,9 @@ export const app = sqliteTable(
         appId: integer('app_id').notNull(),
         slug: text().notNull(),
         owner: text().notNull(),
+        personal: integer({ mode: 'boolean' }).default(false).notNull(),
         clientId: text('client_id').notNull(),
+        clientSecret: text('client_secret').notNull(),
         privateKey: text('private_key').notNull(),
         webhookSecret: text('webhook_secret').notNull(),
         installationId: integer('installation_id'),
@@ -20,6 +22,15 @@ export const attempts = sqliteTable('attempts', {
     key: text().notNull(),
     at: integer().notNull(),
 });
+
+export const claims = sqliteTable(
+    'claim',
+    {
+        hash: blob({ mode: 'buffer' }).notNull(),
+        expiresAt: integer('expires_at').notNull(),
+    },
+    (table) => [primaryKey({ columns: [table.hash], name: 'claim_pk' })]
+);
 
 export const deliveries = sqliteTable(
     'deliveries',
@@ -34,7 +45,7 @@ export const githubStates = sqliteTable(
     'github_states',
     {
         hash: blob({ mode: 'buffer' }).notNull(),
-        sessionId: blob('session_id', { mode: 'buffer' }).notNull(),
+        sessionId: text('session_id').notNull(),
         purpose: text().notNull(),
         expiresAt: integer('expires_at').notNull(),
     },
@@ -66,6 +77,7 @@ export const jobs = sqliteTable(
     (table) => [
         index('jobs_status_queued_at').on(table.status, table.queuedAt),
         index('jobs_runner').on(table.repoId, table.runnerId),
+        index('jobs_history').on(table.repoId, table.name, table.status, table.completedAt),
         primaryKey({ columns: [table.repoId, table.jobId, table.attempt], name: 'jobs_pk' }),
     ]
 );
@@ -110,18 +122,6 @@ export const launches = sqliteTable(
     ]
 );
 
-export const owner = sqliteTable(
-    'owner',
-    {
-        id: integer().primaryKey(),
-        hash: blob({ mode: 'buffer' }).notNull(),
-        salt: blob({ mode: 'buffer' }).notNull(),
-        iterations: integer().notNull(),
-        createdAt: integer('created_at').notNull(),
-    },
-    (table) => [check('owner_check_2', sql`id = 1`)]
-);
-
 export const repositories = sqliteTable('repositories', {
     repoId: integer('repo_id').primaryKey(),
     fullName: text('full_name').notNull(),
@@ -150,16 +150,6 @@ export const runs = sqliteTable(
         prNumber: integer('pr_number'),
     },
     (table) => [primaryKey({ columns: [table.repoId, table.runId, table.attempt], name: 'runs_pk' })]
-);
-
-export const sessions = sqliteTable(
-    'sessions',
-    {
-        id: blob({ mode: 'buffer' }).notNull(),
-        createdAt: integer('created_at').notNull(),
-        expiresAt: integer('expires_at').notNull(),
-    },
-    (table) => [primaryKey({ columns: [table.id], name: 'sessions_pk' })]
 );
 
 export const setupCode = sqliteTable(

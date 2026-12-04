@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { BranchLink, CommitLink, RepositoryLink } from '~/components/app/github-link';
 import { DetailDialog, Section, type DetailControl } from '~/components/dashboard/detail-dialog';
 import { JobBadge } from '~/components/dashboard/job-badge';
 import { Field, Help, Truncated } from '~/components/dashboard/job-field';
@@ -6,7 +7,7 @@ import { Button } from '~/components/ui/button';
 import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
 import { conclusions, cost, costHelp, money, result, type Launch, type PullRequest } from '~/lib/activity';
-import { instanceSpec } from '~/lib/cloudflare';
+import { instanceSpec, profileText } from '~/lib/cloudflare';
 import { duration, outcome, pullRequestUrl, runtime, secondsBetween, shortRefs, started, utc, wait } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 
@@ -47,10 +48,10 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: 
             <Section title="Overview">
                 <dl className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
                     <Field label="Repository" help="The GitHub repository whose workflow queued this job.">
-                        <Truncated value={job.repository} />
+                        <RepositoryLink repository={job.repository} />
                     </Field>
                     <Field label="Branch" help="The branch the workflow ran against.">
-                        <Truncated value={job.branch} />
+                        <BranchLink repository={job.repository} branch={job.branch} />
                     </Field>
                     <Field label="Pull request" help="The pull request GitHub linked to this workflow run, if any." className="sm:col-span-2">
                         {pullRequest ? (
@@ -68,16 +69,7 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: 
                         )}
                     </Field>
                     <Field label="Commit" help="The commit the run checked out, shown as its first seven characters.">
-                        <a
-                            href={`https://github.com/${job.repository}/commit/${job.headSha}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title={job.headSha}
-                            className="inline-flex items-center gap-1.5 font-mono underline underline-offset-4"
-                        >
-                            {job.headSha.slice(0, 7)}
-                            <Icon name="arrow-up-right-from-square" size={11} />
-                        </a>
+                        <CommitLink repository={job.repository} sha={job.headSha} />
                     </Field>
                     <Field label="Trigger" help="The GitHub event that started the run, and the account behind it.">
                         <Truncated value={`${job.event} by ${job.actor}`} />
@@ -99,7 +91,7 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: 
             <Section title="Runner">
                 <dl className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
                     <Field label="Machine type" help={`The Cloudflare instance type requested in runs-on: ${instanceSpec(job.profile)}.`}>
-                        <Truncated value={job.profile} />
+                        <Truncated value={profileText(job.profile)} />
                     </Field>
                     <Field label="Requested label" help="The runs-on label the job asked for, which names the run and machine type.">
                         <Truncated value={job.label} className="font-mono text-xs leading-5" />
@@ -165,7 +157,8 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: 
             </Section>
             <Button asChild className="min-h-11 justify-self-start">
                 <a href={job.htmlUrl} target="_blank" rel="noopener noreferrer">
-                    View job on GitHub <Icon name="arrow-up-right-from-square" size={14} />
+                    {job.status === 'completed' ? 'View job on GitHub' : 'View live log on GitHub'}{' '}
+                    <Icon name="arrow-up-right-from-square" size={14} />
                 </a>
             </Button>
         </DetailDialog>

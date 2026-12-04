@@ -3,7 +3,7 @@ import { route } from './server/route';
 import type { Env } from './server/env';
 
 export { Runner } from './server/container';
-export { Coordinator } from './server/coordinator';
+export { Coordinator as Controller } from './server/coordinator';
 
 async function serve(request: Request, env: Env) {
     if (request.method === 'GET' || request.method === 'HEAD') {

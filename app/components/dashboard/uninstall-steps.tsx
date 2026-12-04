@@ -1,40 +1,99 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { CopyCommand } from '~/components/app/copy-command';
 import { SectionCard } from '~/components/app/section-card';
-import { External } from '~/components/dashboard/setup-steps';
-import { workersDashboardUrl } from '~/lib/cloudflare';
+import { Segmented } from '~/components/app/segmented';
+import { External } from '~/components/dashboard/external';
+import { containersDashboardUrl, durableObjectsDashboardUrl, workerName, workerSettingsUrl, workersDashboardUrl } from '~/lib/cloudflare';
+import { appSettingsUrl } from '~/lib/github-app';
 import type { Uninstalled } from '~/server/coordinator';
 
+const ways = [
+    ['dashboard', 'Dashboard'],
+    ['cli', 'CLI'],
+] as const;
+
+type Way = (typeof ways)[number][0];
+
 export function UninstallSteps({ app }: Uninstalled): ReactNode {
+    const [way, setWay] = useState<Way>('dashboard');
+    const cli = way === 'cli';
     return (
         <div className="space-y-4 text-sm">
+            <div className="flex">
+                <Segmented label="Show steps for" value={way} options={ways} onChange={setWay} />
+            </div>
             <SectionCard title="Delete the Worker">
-                <p>
-                    In your copy of the repository, run this. It reads the Worker's name from <code className="font-mono">wrangler.jsonc</code>. When
-                    it offers to delete the Worker's container applications too, answer yes.
-                </p>
-                <CopyCommand value="npx wrangler delete" />
-                <p>Or delete the Worker in the Cloudflare dashboard. That leaves its container application behind: find its ID and delete it.</p>
-                <External href={workersDashboardUrl}>Open Workers & Pages</External>
-                <CopyCommand value="npx wrangler containers list" />
-                <CopyCommand value="npx wrangler containers delete <CONTAINER_ID>" />
+                {cli ? (
+                    <>
+                        <p>
+                            In your copy of the repository, run this. It reads the Worker's name from{' '}
+                            <code className="font-mono">wrangler.jsonc</code>. When it offers to delete the Worker's containers too, answer yes.
+                        </p>
+                        <CopyCommand value="npx wrangler delete" />
+                        <p>If you answered no, find the container application's ID and delete it.</p>
+                        <CopyCommand value="npx wrangler containers list" />
+                        <CopyCommand value="npx wrangler containers delete <CONTAINER_ID>" />
+                    </>
+                ) : (
+                    <>
+                        <p>
+                            Open the Worker's settings and choose <strong>Delete</strong>. It is named <code className="font-mono">{workerName}</code>{' '}
+                            unless you renamed it when you deployed.
+                        </p>
+                        <div className="flex flex-wrap gap-x-5">
+                            <External href={workerSettingsUrl(workerName)}>Open this Worker's settings</External>
+                            <External href={workersDashboardUrl}>Open Workers & Pages</External>
+                        </div>
+                        <p>
+                            Deleting the Worker here can leave its container application behind. Check Containers, and if it is still listed, delete
+                            it with the commands under CLI.
+                        </p>
+                        <External href={containersDashboardUrl}>Open Containers</External>
+                    </>
+                )}
             </SectionCard>
             <SectionCard title="Delete the container images">
-                <p>List the images, then delete each one that belongs to this installation.</p>
-                <CopyCommand value="npx wrangler containers images list" />
-                <CopyCommand value="npx wrangler containers images delete <IMAGE>:<TAG>" />
+                <p>
+                    {cli
+                        ? 'List the images, then delete each one that belongs to this installation.'
+                        : 'Images in Cloudflare’s registry are removed from the command line. Switch to CLI for the two commands.'}
+                </p>
+                {cli && (
+                    <>
+                        <CopyCommand value="npx wrangler containers images list" />
+                        <CopyCommand value="npx wrangler containers images delete <IMAGE>:<TAG>" />
+                    </>
+                )}
+            </SectionCard>
+            <SectionCard title="Check Durable Object storage">
+                <p>
+                    Deleting the Worker removes its associated resources, including its stored data. Confirm that no Durable Object namespace from
+                    this Worker is still listed.{cli && ' There is no wrangler command that lists them.'}
+                </p>
+                <External href={durableObjectsDashboardUrl}>Open Durable Objects</External>
             </SectionCard>
             {app && (
                 <SectionCard title="Delete the GitHub App">
                     <p>
                         An app cannot delete itself. Open <strong>{app.slug}</strong> in {app.owner}, choose <strong>Advanced</strong>, then{' '}
-                        <strong>Delete GitHub App</strong>.
+                        <strong>Delete GitHub App</strong>.{cli && ' The gh command line cannot delete an app, so this step stays in GitHub.'}
                     </p>
-                    <External href={`https://github.com/organizations/${app.owner}/settings/apps/${app.slug}`}>Open the app's settings</External>
+                    <External href={appSettingsUrl(app)}>Open the app's settings</External>
                 </SectionCard>
             )}
             <SectionCard title="Delete the repository (optional)">
-                <p>If you no longer want it, delete your copy of the repository once the steps above are done.</p>
+                {cli ? (
+                    <>
+                        <p>If you no longer want your copy of the repository, give gh permission to delete, then delete it.</p>
+                        <CopyCommand value="gh auth refresh -s delete_repo" />
+                        <CopyCommand value="gh repo delete <OWNER>/<REPOSITORY>" />
+                    </>
+                ) : (
+                    <p>
+                        If you no longer want your copy of the repository, open it on GitHub and choose <strong>Settings</strong>, then{' '}
+                        <strong>Delete this repository</strong>.
+                    </p>
+                )}
             </SectionCard>
         </div>
     );

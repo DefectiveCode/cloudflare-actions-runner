@@ -1,6 +1,8 @@
 import { countBy, groupBy, sortBy } from 'es-toolkit';
 import { z } from 'zod';
-import { claimedProblemReasons, instanceTypes, type InstanceType, type StopReason } from './cloudflare';
+import type { Estimate } from './estimate';
+import type { DisplayState } from './graph';
+import { claimedProblemReasons, sizeOf, type Profile, type StopReason } from './cloudflare';
 import { elapsedMs } from './jobs';
 import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
@@ -32,7 +34,7 @@ export type Launch = Readonly<{
     jobId: number | null;
     repository: string;
     runnerName: string;
-    profile: InstanceType;
+    profile: Profile;
     launchedAt: string;
     claimedAt: string | null;
     stoppedAt: string | null;
@@ -50,11 +52,31 @@ export type Installation = Readonly<{
     appSlug: string | null;
     repositories: readonly string[];
     runnerVersion: string;
+    lastJobs: Readonly<Record<string, string>>;
 }>;
 
 export type PullRequest = Readonly<{ number: number; title: string }>;
 
 export type Run = Readonly<{ pullRequest?: PullRequest }>;
+
+export const changeOutcomes = ['Running', 'Failed', 'Succeeded'] as const;
+export type ChangeOutcome = (typeof changeOutcomes)[number];
+
+export type Change = Readonly<{
+    key: string;
+    repoId: number;
+    repository: string;
+    branch: string;
+    pullRequest: PullRequest | undefined;
+    sha: string;
+    runId: number;
+    workflows: number;
+    activeAt: string;
+    seconds: number;
+    outcome: ChangeOutcome;
+}>;
+
+export type Workflow = Readonly<{ runId: number; name: string; state: DisplayState | null }>;
 
 export type Snapshot = Readonly<{
     snapshotAt: string;
@@ -67,6 +89,8 @@ export type Snapshot = Readonly<{
     stalled: readonly Readonly<{ repository: string; label: string; jobId: number | null }>[];
     jobs: readonly Job[];
     runs: Readonly<Record<string, Run>>;
+    changes: readonly Change[];
+    estimates: Readonly<Record<number, Estimate>>;
 }>;
 
 export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped';
@@ -98,7 +122,7 @@ export const finishedLingerMs = 30_000;
 
 export type BoardState = QueueState | 'running' | 'finished';
 
-export type BoardRow = Readonly<{ job: Job; launch: Launch | undefined; state: BoardState }>;
+export type BoardRow = Readonly<{ job: Job; launch: Launch | undefined; state: BoardState; estimate?: Estimate }>;
 
 export function boardRuns(snapshot: Snapshot, now: string): BoardRow[][] {
     const claimed = claimedLaunches(snapshot.launches);
@@ -112,7 +136,7 @@ export function boardRuns(snapshot: Snapshot, now: string): BoardRow[][] {
     const rows = snapshot.jobs.flatMap((job): BoardRow[] => {
         const launch = claimed.get(job.id);
         const own = state(job, launch);
-        return own ? [{ job, launch, state: own }] : [];
+        return own ? [{ job, launch, state: own, estimate: snapshot.estimates?.[job.id] }] : [];
     });
     const newest = Object.values(groupBy(rows.reverse(), ({ job }) => runKey(job))).map((run) => run.reverse());
     return sortBy(newest, [(run) => (run.some((row) => row.state === 'running') ? 0 : run.some((row) => row.state !== 'finished') ? 1 : 2)]);
@@ -134,10 +158,70 @@ export function idleRunners(snapshot: Snapshot, rows: readonly BoardRow[]) {
     }).length;
 }
 
+export const boardPageSize = 12;
+
+export type BoardCard = Readonly<{ key: string; rows: readonly BoardRow[]; pullRequest: PullRequest | undefined }>;
+
+export type Board = Readonly<{
+    cards: readonly BoardCard[];
+    page: number;
+    pages: number;
+    total: number;
+    running: number;
+    pending: number;
+    idle: number;
+}>;
+
+const rowOrder = (row: BoardRow) => (row.state === 'running' ? 0 : row.state === 'finished' ? 2 : 1);
+
+export const boardShows = [
+    ['all', 'All'],
+    ['running', 'Running'],
+    ['pending', 'Pending'],
+] as const;
+
+export const boardGroups = [
+    ['pr', 'By PR'],
+    ['job', 'By job'],
+] as const;
+
+export type BoardQuery = Readonly<{ show: (typeof boardShows)[number][0]; group: (typeof boardGroups)[number][0]; page: number }>;
+
+export const defaultBoardQuery: BoardQuery = { show: 'all', group: 'pr', page: 1 };
+
+const isPending = (row: BoardRow) => row.state !== 'running' && row.state !== 'finished';
+
+export function boardPage(snapshot: Snapshot, now: string, { show, group, page }: BoardQuery): Board {
+    const rows = boardRuns(snapshot, now).flat();
+    const shown = rows.filter((row) => show === 'all' || (show === 'running' ? row.state === 'running' : isPending(row)));
+    const pullRequest = ({ job }: BoardRow) => snapshot.runs[runKey(job)].pullRequest;
+    const key = (row: BoardRow) => {
+        if (group === 'job') return `job:${row.job.id}`;
+        const pull = pullRequest(row);
+        return pull ? `${row.job.repository}#${pull.number}` : `${row.job.repository}:${row.job.branch}`;
+    };
+    const cards = sortBy(Object.values(groupBy(shown, key)), [(own) => Math.min(...own.map(rowOrder))]);
+    const pages = Math.max(1, Math.ceil(cards.length / boardPageSize));
+    const current = Math.min(page, pages);
+    return {
+        cards: cards.slice((current - 1) * boardPageSize, current * boardPageSize).map((own) => ({
+            key: key(own[0]),
+            rows: sortBy(own, [rowOrder]),
+            pullRequest: pullRequest(own[0]),
+        })),
+        page: current,
+        pages,
+        total: cards.length,
+        running: rows.filter((row) => row.state === 'running').length,
+        pending: rows.filter(isPending).length,
+        idle: idleRunners(snapshot, rows),
+    };
+}
+
 export const listPrices = { since: '2026-11-13', vcpuSecond: 0.00002, memoryGibSecond: 0.0000025, diskGbSecond: 0.00000007 };
 
-export function ratePerSecond(instance: InstanceType) {
-    const { vcpu, memoryGib, diskGb } = instanceTypes[instance];
+export function ratePerSecond(profile: Profile) {
+    const { vcpu, memoryGib, diskGb } = sizeOf(profile);
     return vcpu * listPrices.vcpuSecond + memoryGib * listPrices.memoryGibSecond + diskGb * listPrices.diskGbSecond;
 }
 

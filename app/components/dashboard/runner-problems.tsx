@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { RepositoryLink } from '~/components/app/github-link';
 import { DetailDialog, Section } from '~/components/dashboard/detail-dialog';
 import { Field, Help, Truncated } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
@@ -6,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
 import { cost, costHelp, isProblem, money, problemReasons, totalCost, type ProblemLaunch, type ProblemReason, type Records } from '~/lib/activity';
-import { instanceSpec } from '~/lib/cloudflare';
+import { instanceSpec, profileText } from '~/lib/cloudflare';
 import { clock, duration, secondsBetween, shortDate, utc } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 
@@ -22,7 +23,7 @@ function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job
                             <Icon name="chevron-right" size={10} className="text-muted-foreground" />
                         </span>
                         <span className="text-muted-foreground block text-xs font-normal wrap-anywhere">
-                            {launch.repository} · {shortDate(launch.launchedAt)} {clock(launch.launchedAt)}
+                            {shortDate(launch.launchedAt)} {clock(launch.launchedAt)}
                         </span>
                     </span>
                     <span className="shrink-0 text-xs tabular-nums">{money(cost(launch, snapshotAt))}</span>
@@ -40,10 +41,10 @@ function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job
                         <Truncated value={launch.runnerName} />
                     </Field>
                     <Field label="Machine type" help={`${instanceSpec(launch.profile)}.`}>
-                        <Truncated value={launch.profile} />
+                        <Truncated value={profileText(launch.profile)} />
                     </Field>
                     <Field label="Repository" help="The repository whose job caused this runner to launch.">
-                        <Truncated value={launch.repository} />
+                        <RepositoryLink repository={launch.repository} />
                     </Field>
                     {job && (
                         <Field label="Job" help="The job this runner was given.">
@@ -81,7 +82,7 @@ export function RunnerProblems({ records, jobs, snapshotAt }: { records: Records
         <Card role="region" aria-labelledby="problems-title" className="min-w-0 gap-3 py-4 sm:py-5">
             <CardHeader className="px-4 sm:px-5">
                 <p className="eyebrow">Ours, not your workflow</p>
-                <CardTitle className="text-xl">
+                <CardTitle className="section-title">
                     <h2 id="problems-title">Runner problems</h2>
                 </CardTitle>
                 <p className="text-muted-foreground flex items-center gap-1 text-xs">
@@ -107,6 +108,9 @@ export function RunnerProblems({ records, jobs, snapshotAt }: { records: Records
                         {problems.map((launch) => (
                             <li key={launch.id}>
                                 <ProblemDialog launch={launch} job={jobs.find((job) => job.id === launch.jobId)} snapshotAt={snapshotAt} />
+                                <p className="text-muted-foreground px-2 pb-2 text-xs">
+                                    <RepositoryLink repository={launch.repository} />
+                                </p>
                             </li>
                         ))}
                     </ul>

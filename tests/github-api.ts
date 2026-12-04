@@ -8,10 +8,26 @@ export const privateKey = (type: 'pkcs1' | 'pkcs8') => keys.export({ type, forma
 export const storedSecret = 'stored-webhook-secret';
 export const replacementSecret = 'replacement-webhook-secret';
 
-const conversions: Record<string, { id: number; slug: string; webhook_secret: string }> = {
+const conversions: Record<string, { id: number; slug: string; webhook_secret: string; owner?: object }> = {
+    'personal-code': { id: 9, slug: 'runner-personal', webhook_secret: storedSecret, owner: { login: 'octocat', type: 'User' } },
     'good-code': { id: 7, slug: 'runner-test', webhook_secret: storedSecret },
     'second-code': { id: 8, slug: 'runner-second', webhook_secret: replacementSecret },
 };
+
+export const githubUsers: Record<string, { id: number; login: string }> = {
+    owner: { id: 1000001, login: 'owner' },
+    octocat: { id: 21031067, login: 'octocat' },
+    hubot: { id: 480938, login: 'hubot' },
+};
+
+const profile = ({ id, login }: { id: number; login: string }) => ({
+    id,
+    login,
+    type: 'User',
+    name: `${login} name`,
+    email: `public-${login}@example.com`,
+    avatar_url: `https://avatars.example/${id}`,
+});
 
 const runs: Record<string, number> = { queued: 5, in_progress: 6 };
 
@@ -19,22 +35,58 @@ export function fakeGitHub() {
     const calls: { call: string; body?: unknown }[] = [];
     const installed = [{ id: repository.id, full_name: repository.full_name }];
 
-    const state: { deleted: boolean; uninstalled?: boolean; failing?: string; beforeRepositories?: () => Promise<unknown> } = { deleted: false };
+    const state: {
+        deleted: boolean;
+        checks?: number;
+        requested?: object;
+        granted?: object;
+        uninstalled?: boolean;
+        failing?: string;
+        beforeRepositories?: () => Promise<unknown>;
+        beforeUser?: () => Promise<unknown>;
+        beforeProfile?: () => Promise<unknown>;
+        beforeConversion?: () => Promise<unknown>;
+        emails?: object[];
+        emailStatus?: number;
+        userAuthorization?: string | null;
+    } = { deleted: false };
 
     async function handle(request: Request) {
-        const { pathname, search, searchParams } = new URL(request.url);
+        const { hostname, pathname, search, searchParams } = new URL(request.url);
         const text = await request.text();
         const call = `${request.method} ${pathname}${search}`;
-        calls.push(text ? { call, body: JSON.parse(text) } : { call });
+        calls.push(text ? { call, body: text.startsWith('{') ? JSON.parse(text) : text } : { call });
+
+        if (hostname === 'github.com' && pathname === '/login/oauth/access_token') {
+            const code = new URLSearchParams(text).get('code');
+            return Response.json({ access_token: `user-token-${code}`, token_type: 'bearer' });
+        }
+        if (pathname === '/user/emails') {
+            if (state.emailStatus) return Response.json({ message: 'refused' }, { status: state.emailStatus });
+            const login = request.headers.get('Authorization')!.split('user-token-')[1];
+            return Response.json(state.emails ?? [{ email: `${login}@example.com`, primary: true, verified: true }]);
+        }
+        if (pathname === '/user') {
+            await state.beforeProfile?.();
+            const login = request.headers.get('Authorization')!.split('user-token-')[1];
+            return Response.json(profile(githubUsers[login]));
+        }
+        const username = pathname.match(/^\/users\/(.+)$/)?.[1]?.toLowerCase();
+        if (username) {
+            state.userAuthorization = request.headers.get('Authorization');
+            await state.beforeUser?.();
+            return githubUsers[username] ? Response.json(profile(githubUsers[username])) : Response.json({ message: 'Not Found' }, { status: 404 });
+        }
 
         const conversion = conversions[pathname.match(/^\/app-manifests\/(.+)\/conversions$/)?.[1] ?? ''];
         if (conversion) {
+            await state.beforeConversion?.();
             return Response.json(
                 {
+                    owner: { login: 'DefectiveCode', type: 'Organization' },
                     ...conversion,
                     client_id: 'client',
-                    client_secret: 'never-stored',
-                    owner: { login: 'DefectiveCode' },
+                    client_secret: 'oauth-client-secret',
                     pem: privateKey('pkcs1'),
                 },
                 { status: 201 }
@@ -43,13 +95,22 @@ export function fakeGitHub() {
         if (pathname === '/app/installations/99/access_tokens') {
             return Response.json({ token: 'installation-token', expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 });
         }
+        if (pathname.includes('/check-runs')) {
+            if (state.checks === 403) return Response.json({ message: 'Resource not accessible by integration' }, { status: 403 });
+            if (state.checks) return Response.json({ message: 'You have exceeded a secondary rate limit' }, { status: state.checks });
+            return Response.json({ id: 88 }, { status: request.method === 'POST' ? 201 : 200 });
+        }
         if (request.method === 'DELETE' && pathname === '/app/installations/99') {
             if (!request.headers.get('Authorization')?.startsWith('bearer ey')) return Response.json({ message: 'jwt required' }, { status: 401 });
             if (state.uninstalled) return Response.json({ message: 'Not Found' }, { status: 404 });
             state.uninstalled = true;
             return new Response(null, { status: 204 });
         }
-        if (pathname === '/app') return Response.json({ message: 'app' }, { status: state.deleted ? 404 : 200 });
+        if (pathname === '/app') return Response.json({ message: 'app', ...state.requested }, { status: state.deleted ? 404 : 200 });
+        if (request.method === 'GET' && pathname === '/app/installations/99') {
+            if (!request.headers.get('Authorization')?.startsWith('bearer ey')) return Response.json({ message: 'jwt required' }, { status: 401 });
+            return Response.json({ id: 99, html_url: 'https://github.com/organizations/DefectiveCode/settings/installations/99', ...state.granted });
+        }
         if (state.failing && pathname.startsWith(`/repos/${state.failing}/`)) return Response.json({ message: 'broken' }, { status: 500 });
         if (pathname === '/installation/repositories') await state.beforeRepositories?.();
         if (pathname === '/installation/repositories') return Response.json({ total_count: installed.length, repositories: installed });
@@ -58,6 +119,16 @@ export function fakeGitHub() {
         }
         if (pathname.endsWith('/actions/runs')) {
             return Response.json({ total_count: 1, workflow_runs: [{ id: runs[searchParams.get('status')!] }] });
+        }
+        const actions = `/repos/${repository.full_name}/actions`;
+        const signed = (location: string) => new Response(null, { status: 302, headers: { location } });
+        if (hostname === 'logs.example') return new Response('2026-12-02T20:46:13.0000000Z hello from the log');
+        if (pathname === `${actions}/jobs/11/logs`) return signed('https://logs.example/signed');
+        if (pathname === `${actions}/artifacts/11/zip`) return signed('https://artifacts.example/signed');
+        if (pathname === `${actions}/artifacts/12/zip`) return Response.json({ message: 'Artifact has expired' }, { status: 410 });
+        if (pathname === `${actions}/runs/7/artifacts`) {
+            const artifact = { id: 11, name: 'build-output', size_in_bytes: 1500, expired: false, expires_at: '2027-03-02T00:00:00Z' };
+            return Response.json({ total_count: 1, artifacts: [artifact] });
         }
         const run = Number(pathname.match(/\/runs\/(\d+)\/jobs$/)?.[1]);
         if (run) {

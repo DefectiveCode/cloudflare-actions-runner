@@ -1,11 +1,11 @@
 import { Runner } from '../app/server/container';
 import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
-import type { GitHubClient, JitRequest } from '../app/server/github';
+import type { CheckRequest, GitHubClient, JitRequest } from '../app/server/github';
 import { route } from '../app/server/route';
 import type { Env } from '../app/server/env';
 import { installationId, repository, webhookSecret } from './payloads';
 
-export { Coordinator };
+export { Coordinator as Controller };
 
 export class TestCoordinator extends Coordinator {
     protected passes = 0;
@@ -47,7 +47,7 @@ export class TestCoordinator extends Coordinator {
 
     async install(repositories: string[]) {
         this.ctx.storage.sql.exec(
-            "INSERT INTO app (id, app_id, slug, owner, client_id, private_key, webhook_secret, installation_id) VALUES (1, 1, 'runner-test', 'DefectiveCode', 'client', 'key', ?, ?)",
+            "INSERT INTO app (id, app_id, slug, owner, client_id, client_secret, private_key, webhook_secret, installation_id) VALUES (1, 1, 'runner-test', 'DefectiveCode', 'client', 'secret', 'key', ?, ?)",
             webhookSecret,
             installationId
         );
@@ -81,6 +81,9 @@ export class AdmissionCoordinator extends TestCoordinator {
     protected holdingDelete?: PromiseWithResolvers<void>;
     protected holding?: PromiseWithResolvers<void>;
     protected removals?: string[];
+    protected checkRequests: CheckRequest[] = [];
+    protected checkOutcomes: ('refused' | 'error' | 'sent')[] = [];
+    protected holdingCheck?: PromiseWithResolvers<void>;
 
     protected github: GitHubClient = {
         connected: true,
@@ -105,6 +108,15 @@ export class AdmissionCoordinator extends TestCoordinator {
             return 'deleted';
         },
         queuedJobs: async () => [],
+        findUser: async () => null,
+        access: async () => ({ checks: [], installationUrl: '' }),
+        publishCheck: async (request) => {
+            this.checkRequests.push(request);
+            const outcome = this.checkOutcomes.shift();
+            if (this.holdingCheck) await this.holdingCheck.promise;
+            if (outcome === 'error') throw new Error('GitHub is unavailable');
+            return outcome === 'refused' ? undefined : (request.checkRunId ?? 700 + this.checkRequests.length);
+        },
         uninstall: async () => {
             this.removals?.push('installation');
             return 'deleted';
@@ -136,6 +148,29 @@ export class AdmissionCoordinator extends TestCoordinator {
             0
         );
         return { rows, keys: [...this.ctx.storage.kv.list()].map(([key]) => key), alarm: await this.ctx.storage.getAlarm() };
+    }
+
+    async checks() {
+        while (this.publishing) await this.publishing;
+        return this.checkRequests;
+    }
+
+    async answerChecks(...outcomes: ('refused' | 'error' | 'sent')[]) {
+        this.checkOutcomes = outcomes;
+    }
+
+    async holdCheck() {
+        this.holdingCheck = Promise.withResolvers();
+    }
+
+    async releaseCheck() {
+        this.holdingCheck!.resolve();
+        this.holdingCheck = undefined;
+    }
+
+    async skipCheckBackoff() {
+        const { kv } = this.ctx.storage;
+        for (const [name, record] of [...kv.list<object>({ prefix: 'check:' })]) kv.put(name, { ...record, retryAt: undefined });
     }
 
     async failJit(count: number) {

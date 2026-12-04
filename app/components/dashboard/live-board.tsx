@@ -1,21 +1,27 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Segmented } from '~/components/app/segmented';
+import { CommitLink, GitHubLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
+import { Link } from '@tanstack/react-router';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { JobDialog } from '~/components/dashboard/job-dialog';
 import { Help } from '~/components/dashboard/job-field';
+import { EstimateBar } from '~/components/dashboard/estimate-bar';
+import { StatusDot } from '~/components/dashboard/status-dot';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
-import { Progress } from '~/components/ui/progress';
-import { duration, pullRequestUrl, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
+import { profileText } from '~/lib/cloudflare';
+import { lifetimeWarning, progressOf, progressText } from '~/lib/estimate';
+import { branchUrl, duration, elapsedMs, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
 import {
-    boardRuns,
-    claimedLaunches,
-    idleRunners,
+    boardGroups,
+    boardShows,
+    finishedLingerMs,
     result,
-    runKey,
+    type Board,
+    type BoardQuery,
     type BoardRow,
     type PullRequest,
     type QueueState,
@@ -43,144 +49,204 @@ const dots: Record<QueueState | 'running', string> = {
     dropped: 'bg-muted-foreground/40',
 };
 
-const collapseFinishedAbove = 3;
+const rowLimit = 4;
 
 const presence = { layout: 'position', initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0 } } as const;
 
-type JobRowProps = BoardRow & { now: string; lifetime: number; onOpen: (jobId: number, trigger: HTMLElement) => void };
+type JobRowProps = BoardRow & { now: string; lifetime: number };
 
-function JobRow({ job, launch, state, now, lifetime, onOpen }: JobRowProps): ReactNode {
+function JobRow({ job, launch, state, estimate, now, lifetime, name = job.name }: JobRowProps & { name?: string }): ReactNode {
     const succeeded = result(job, launch) === 'Succeeded';
     const ran = runtime(job, now);
     const queue = state === 'running' || state === 'finished' ? null : queueCopy[state];
-    const used = state === 'running' ? (secondsBetween(launch!.launchedAt, now) / (lifetime * 60)) * 100 : 0;
+    const used = state === 'running' ? secondsBetween(launch!.launchedAt, now) / (lifetime * 60) : 0;
+    const progress = state === 'running' && estimate ? progressOf(ran!, estimate) : undefined;
+    const notes = [
+        progress?.kind === 'over' && progressText(progress),
+        used >= lifetimeWarning && `${Math.round(used * 100)}% of the ${lifetime} min runner lifetime used`,
+    ].filter(Boolean);
     return (
-        <div className="flex items-center gap-1">
-            <Button
-                variant="ghost"
-                className="h-auto min-h-11 min-w-0 flex-1 flex-col items-stretch gap-1.5 px-2 py-2 text-left whitespace-normal"
-                onClick={(event) => onOpen(job.id, event.currentTarget)}
-            >
-                <span className="flex items-center gap-2">
-                    {state === 'finished' ? (
-                        <Icon name={succeeded ? 'check' : 'xmark'} size={12} className={succeeded ? 'text-success' : 'text-destructive'} />
-                    ) : (
-                        <span aria-hidden="true" className="relative mx-px flex size-2.5 shrink-0">
-                            {(state === 'running' || state === 'starting') && (
-                                <span className={cn('absolute inset-0 rounded-full motion-safe:animate-ping', dots[state])} />
+        <div className="relative z-10">
+            <div className="flex items-center gap-1">
+                <Button
+                    asChild
+                    variant="ghost"
+                    className="h-auto min-h-9 min-w-0 flex-1 flex-col items-stretch px-2 py-1.5 text-left whitespace-normal"
+                >
+                    <Link to="/runs/$repoId/$runId" params={{ repoId: job.repoId, runId: job.runId }} search={{ job: job.id }}>
+                        <span className="flex w-full items-center gap-2">
+                            {state === 'finished' ? (
+                                <Icon name={succeeded ? 'check' : 'xmark'} size={12} className={succeeded ? 'text-success' : 'text-destructive'} />
+                            ) : (
+                                <StatusDot className={dots[state]} ping={state === 'running' || state === 'starting'} />
                             )}
-                            <span className={cn('relative size-full rounded-full', dots[state])} />
+                            <span className="min-w-0 flex-1 truncate" title={name}>
+                                {name}
+                            </span>
+                            <span
+                                className={cn(
+                                    'text-muted-foreground truncate text-right text-xs font-normal tabular-nums',
+                                    state === 'running' ? 'flex max-w-[72%] justify-end whitespace-pre' : 'max-w-[55%]'
+                                )}
+                            >
+                                {queue && `${queue.label} · ${duration(secondsBetween(job.createdAt, now))}`}
+                                {state === 'running' && (
+                                    <>
+                                        <span className="sr-only">Running · </span>
+                                        <span className="truncate font-mono" title={profileText(job.profile)}>
+                                            {profileText(job.profile)}
+                                        </span>
+                                        <span className="shrink-0"> · {duration(ran!)}</span>
+                                    </>
+                                )}
+                                {state === 'finished' && (
+                                    <>
+                                        {succeeded ? result(job, launch) : <span className="sr-only">{result(job, launch)} </span>}
+                                        {ran !== null && `${succeeded ? ' · ' : ''}${duration(ran)}`}
+                                    </>
+                                )}
+                            </span>
                         </span>
+                    </Link>
+                </Button>
+                {queue?.help && <Help field={queue.label}>{queue.help}</Help>}
+            </div>
+            {(progress || notes.length > 0) && (
+                <div className="pointer-events-none space-y-1 px-2 pb-1">
+                    {progress && <EstimateBar progress={progress} />}
+                    {notes.length > 0 && (
+                        <p className={cn('truncate text-xs', used >= lifetimeWarning ? 'text-warning' : 'text-muted-foreground')}>
+                            {notes.join(' · ')}
+                        </p>
                     )}
-                    <span className="min-w-0 flex-1 wrap-anywhere">{job.name}</span>
-                    <span className="text-muted-foreground text-right text-xs font-normal tabular-nums">
-                        {queue && `${queue.label} · ${duration(secondsBetween(job.createdAt, now))}`}
-                        {state === 'running' && (
-                            <>
-                                <span className="sr-only">Running · </span>
-                                <span className="font-mono">{job.profile}</span> · {duration(ran!)}
-                            </>
-                        )}
-                        {state === 'finished' && (
-                            <>
-                                {result(job, launch)}
-                                {ran !== null && ` · ${duration(ran)}`}
-                            </>
-                        )}
-                    </span>
-                </span>
-                {state === 'running' && (
-                    <Progress
-                        value={used}
-                        aria-label={`${Math.round(used)}% of the ${lifetime} minute lifetime used`}
-                        indicatorClassName={cn(used >= 75 && 'bg-(--chart-warning)')}
-                    />
-                )}
-            </Button>
-            {queue?.help && <Help field={queue.label}>{queue.help}</Help>}
+                </div>
+            )}
         </div>
     );
 }
 
-type RunCardProps = Omit<JobRowProps, keyof BoardRow> & { rows: BoardRow[]; pullRequest: PullRequest | undefined };
-
-function RunCard({ rows, pullRequest, ...row }: RunCardProps): ReactNode {
-    const { job } = rows[0];
-    const finished = rows.filter(({ state }) => state === 'finished');
-    const collapsed = finished.length > collapseFinishedAbove;
-    const shown = collapsed ? rows.filter(({ state }) => state !== 'finished') : rows;
-    const failed = finished.filter((item) => ['Job failed', 'Runner problem'].includes(result(item.job, item.launch))).length;
+function External({ href, label }: { href: string; label: string }): ReactNode {
     return (
-        <Card className="gap-2 py-3 shadow-none">
+        <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={label}
+            className="text-muted-foreground hover:text-foreground relative z-10 shrink-0 p-1"
+        >
+            <Icon name="arrow-up-right-from-square" size={11} />
+        </a>
+    );
+}
+
+type RunCardProps = Omit<JobRowProps, keyof BoardRow> & {
+    rows: readonly BoardRow[];
+    pullRequest: PullRequest | undefined;
+    group: BoardQuery['group'];
+};
+
+function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode {
+    const { job } = rows[0];
+    const title = group === 'job' ? job.workflowName : pullRequest?.title || job.branch;
+    const workflows = new Set(rows.map((item) => item.job.workflowName)).size;
+    const hidden = rows.slice(rowLimit);
+    const failed = hidden.filter((item) => ['Job failed', 'Runner problem'].includes(result(item.job, item.launch))).length;
+    return (
+        <Card className="hover:bg-muted/60 has-[[data-primary]:focus-visible]:ring-ring relative h-full gap-2 overflow-hidden py-3 shadow-none transition-colors has-[[data-primary]:focus-visible]:ring-2">
             <div className="min-w-0 space-y-1 px-4 text-sm">
-                <h3 className="font-semibold">
-                    <a
-                        href={runUrl(job)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 wrap-anywhere underline-offset-4 hover:underline"
+                <h3 className="flex items-center gap-2 text-[15px] font-semibold">
+                    <Link
+                        to="/runs/$repoId/$runId"
+                        params={{ repoId: job.repoId, runId: job.runId }}
+                        data-primary
+                        className="min-w-0 truncate outline-none after:absolute after:inset-0 after:rounded-xl"
                     >
-                        {job.workflowName}
-                        <Icon name="arrow-up-right-from-square" size={11} />
-                    </a>
+                        {title}
+                    </Link>
+                    <External href={runUrl(job)} label={`View ${job.workflowName} run on GitHub`} />
                 </h3>
-                <p className="text-muted-foreground text-xs wrap-anywhere">
-                    {job.repository} · {job.branch} · <span className="font-mono">{job.headSha.slice(0, 7)}</span>
+                <p className="text-muted-foreground flex items-center gap-x-1.5 overflow-hidden font-mono text-[13px] whitespace-nowrap [&_a]:relative [&_a]:z-10">
+                    <RepositoryLink repository={job.repository} /> · <CommitLink repository={job.repository} sha={job.headSha} />
                 </p>
-                {pullRequest && (
-                    <p className="text-xs">
-                        <a
-                            href={pullRequestUrl(job.repository, pullRequest.number)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 wrap-anywhere underline underline-offset-4"
-                        >
-                            #{pullRequest.number} {pullRequest.title}
-                            <Icon name="arrow-up-right-from-square" size={11} />
-                        </a>
-                    </p>
-                )}
+                <p className="flex items-center gap-x-2 overflow-hidden text-xs whitespace-nowrap [&_a]:relative [&_a]:z-10">
+                    {pullRequest && <PullRequestLink repository={job.repository} number={pullRequest.number} />}
+                    {pullRequest && group === 'job' && <span className="min-w-0 truncate">{pullRequest.title}</span>}
+                    <GitHubLink
+                        href={branchUrl(job.repository, job.branch)}
+                        title={job.branch}
+                        className="text-muted-foreground min-w-0 font-mono text-[13px]"
+                    >
+                        <span className="truncate">{job.branch}</span>
+                    </GitHubLink>
+                </p>
             </div>
-            <ul className="relative px-2">
+            <ul className="px-2">
                 <AnimatePresence initial={false}>
-                    {shown.map((item) => (
+                    {rows.slice(0, rowLimit).map((item) => (
                         <motion.li key={item.job.id} {...presence}>
-                            <JobRow {...item} {...row} />
+                            <JobRow {...item} {...row} name={workflows > 1 ? `${item.job.workflowName} / ${item.job.name}` : undefined} />
                         </motion.li>
                     ))}
-                    {collapsed && (
-                        <motion.li key="finished" {...presence} className="text-muted-foreground px-2 py-2 text-xs">
-                            {quantity(finished.length, 'finished job')}
-                            {failed > 0 && ` · ${failed} failed`}
-                        </motion.li>
-                    )}
                 </AnimatePresence>
             </ul>
+            {hidden.length > 0 && (
+                <p className="text-muted-foreground mt-auto px-4 text-xs">
+                    +{hidden.length} more
+                    {failed > 0 && ` · ${failed} failed`}
+                </p>
+            )}
         </Card>
     );
 }
 
-export function LiveBoard({ snapshot }: { snapshot: Snapshot }): ReactNode {
-    const { jobs, launches, runs, limits } = snapshot;
-    const now = useNow(snapshot.snapshotAt);
-    const [picked, setPicked] = useState<number | null>(null);
-    const trigger = useRef<HTMLElement>(null);
-    const cards = boardRuns(snapshot, now);
-    const states = cards.flat().map(({ state }) => state);
-    const running = states.filter((state) => state === 'running').length;
-    const pending = states.filter((state) => state !== 'running' && state !== 'finished').length;
-    const idle = idleRunners(snapshot, cards.flat());
-    const job = jobs.find(({ id }) => id === picked);
-    const open = (jobId: number, element: HTMLElement) => {
-        trigger.current = element;
-        setPicked(jobId);
-    };
+function useScroller(content: unknown) {
+    const element = useRef<HTMLUListElement>(null);
+    const [edges, setEdges] = useState({ start: true, end: true });
+    const measure = useCallback(() => {
+        const box = element.current;
+        if (!box) return;
+        const start = box.scrollLeft <= 1;
+        const end = box.scrollLeft + box.clientWidth >= box.scrollWidth - 1;
+        setEdges((current) => (current.start === start && current.end === end ? current : { start, end }));
+    }, []);
+    useEffect(() => {
+        const observer = new ResizeObserver(measure);
+        if (element.current) observer.observe(element.current);
+        measure();
+        return () => observer.disconnect();
+    }, [measure, content]);
+    const scroll = (direction: 1 | -1) => element.current?.scrollBy({ left: direction * element.current.clientWidth * 0.9 });
+    return { element, edges, measure, scroll };
+}
+
+type LiveBoardProps = {
+    board: Board;
+    query: BoardQuery;
+    snapshotAt: string;
+    limits: Snapshot['limits'];
+    onQuery: (query: BoardQuery) => void;
+};
+
+const empty = { all: 'No running or pending jobs.', running: 'No running jobs.', pending: 'No pending jobs.' };
+
+export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoardProps): ReactNode {
+    const onPage = (page: number) => onQuery({ ...query, page });
+    const now = useNow(snapshotAt);
+    const cards = board.cards.flatMap((card) => {
+        const rows = card.rows.filter(({ job, state }) => state !== 'finished' || elapsedMs(job.completedAt!, now) < finishedLingerMs);
+        return rows.length ? [{ ...card, rows }] : [];
+    });
+    const { element, edges, measure, scroll } = useScroller(board);
+    const { running, pending, idle, page, pages, total } = board;
+    useEffect(() => {
+        element.current?.scrollTo({ left: 0, behavior: 'instant' });
+    }, [element, page, query.show, query.group]);
     return (
         <Card role="region" aria-labelledby="live-title" className="min-w-0 gap-3 py-4 sm:py-5">
             <CardHeader className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 sm:px-5">
                 <div>
                     <p className="eyebrow">Right now</p>
-                    <CardTitle className="mt-2 text-xl">
+                    <CardTitle className="section-title mt-2">
                         <h2 id="live-title">Live board</h2>
                     </CardTitle>
                 </div>
@@ -197,40 +263,64 @@ export function LiveBoard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                     <Badge variant="outline" className="text-muted-foreground font-mono">
                         {running} running · {pending} pending · limit {limits.concurrent}
                     </Badge>
+                    <Segmented label="Show jobs" value={query.show} options={boardShows} onChange={(show) => onQuery({ ...query, show, page: 1 })} />
+                    <Segmented
+                        label="Group cards"
+                        value={query.group}
+                        options={boardGroups}
+                        onChange={(group) => onQuery({ ...query, group, page: 1 })}
+                    />
+                    <div className="flex gap-1">
+                        <Button variant="outline" size="icon" aria-label="Scroll board left" disabled={edges.start} onClick={() => scroll(-1)}>
+                            <Icon name="chevron-left" size={12} />
+                        </Button>
+                        <Button variant="outline" size="icon" aria-label="Scroll board right" disabled={edges.end} onClick={() => scroll(1)}>
+                            <Icon name="chevron-right" size={12} />
+                        </Button>
+                    </div>
                 </div>
             </CardHeader>
             <CardContent className="px-4 sm:px-5">
-                {cards.length === 0 && <p className="text-muted-foreground py-6 text-sm">No running or pending jobs.</p>}
+                {cards.length === 0 && <p className="text-muted-foreground py-6 text-sm">{empty[query.show]}</p>}
                 <MotionConfig reducedMotion="user">
-                    <ul className="relative grid items-start gap-3 md:grid-cols-2">
+                    <ul
+                        ref={element}
+                        tabIndex={0}
+                        aria-label="Cards on the board"
+                        onScroll={measure}
+                        className="relative -m-1 flex snap-x snap-mandatory scroll-px-1 gap-3 overflow-x-auto p-1 motion-safe:scroll-smooth"
+                    >
                         <AnimatePresence initial={false} mode="popLayout">
-                            {cards.map((rows) => {
-                                const key = runKey(rows[0].job);
-                                return (
-                                    <motion.li key={key} {...presence} className="min-w-0">
-                                        <RunCard rows={rows} pullRequest={runs[key].pullRequest} now={now} lifetime={limits.lifetime} onOpen={open} />
-                                    </motion.li>
-                                );
-                            })}
+                            {cards.map(({ key, rows, pullRequest }) => (
+                                <motion.li
+                                    key={key}
+                                    {...presence}
+                                    className={cn('w-[min(22rem,85vw)] shrink-0 snap-start', query.group === 'job' ? 'h-48' : 'h-[26rem]')}
+                                >
+                                    <RunCard rows={rows} pullRequest={pullRequest} group={query.group} now={now} lifetime={limits.lifetime} />
+                                </motion.li>
+                            ))}
                         </AnimatePresence>
                     </ul>
                 </MotionConfig>
+                {pages > 1 && (
+                    <nav aria-label="Live board pages" className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                        <p role="status" className="text-muted-foreground text-xs tabular-nums">
+                            {quantity(total, 'card')} · page {page} of {pages}
+                        </p>
+                        <div className="flex gap-2">
+                            <Button variant="outline" className="min-h-10" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+                                <Icon name="chevron-left" size={12} />
+                                Previous
+                            </Button>
+                            <Button variant="outline" className="min-h-10" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+                                Next
+                                <Icon name="chevron-right" size={12} />
+                            </Button>
+                        </div>
+                    </nav>
+                )}
             </CardContent>
-            {job && (
-                <JobDialog
-                    key={job.id}
-                    job={job}
-                    pullRequest={runs[runKey(job)].pullRequest}
-                    launch={claimedLaunches(launches).get(job.id)}
-                    snapshotAt={now}
-                    open
-                    onOpenChange={(next) => !next && setPicked(null)}
-                    onCloseAutoFocus={(event) => {
-                        event.preventDefault();
-                        trigger.current?.focus({ preventScroll: true });
-                    }}
-                />
-            )}
         </Card>
     );
 }

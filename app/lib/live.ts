@@ -2,22 +2,20 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { WebSocket } from 'partysocket';
-import { livePath, sessionEnded, signedOutMessage } from './session';
-import { searchKey, snapshotKey } from './snapshot';
+import { onLiveMessage, onLiveOpen } from './live-refresh';
+import { livePath, sessionEnded, signedOutMessage, signInPath } from './session';
 
 export function useLiveUpdates(): void {
     const queryClient = useQueryClient();
     const navigate = useNavigate();
     useEffect(() => {
         const socket = new WebSocket(`${location.origin.replace(/^http/, 'ws')}${livePath}`);
-        const refresh = () =>
-            Promise.all([queryClient.invalidateQueries({ queryKey: snapshotKey }), queryClient.invalidateQueries({ queryKey: searchKey })]);
         const leave = () => {
             socket.close();
-            void navigate({ to: '/sign-in' }).then(() => queryClient.clear());
+            void navigate({ to: signInPath }).then(() => queryClient.clear());
         };
-        socket.addEventListener('open', refresh);
-        socket.addEventListener('message', ({ data }) => (data === signedOutMessage ? leave() : refresh()));
+        socket.addEventListener('open', () => onLiveOpen(queryClient));
+        socket.addEventListener('message', ({ data }) => (data === signedOutMessage ? leave() : onLiveMessage(queryClient, data)));
         socket.addEventListener('close', ({ code }) => code === sessionEnded && leave());
         return () => socket.close();
     }, [queryClient, navigate]);

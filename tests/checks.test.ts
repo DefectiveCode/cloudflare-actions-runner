@@ -1,0 +1,203 @@
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+import type { Miniflare } from 'miniflare';
+import type { Launch } from '../app/lib/activity';
+import { checkName, checkOutput, checkState } from '../app/lib/check';
+import type { Job } from '../app/lib/proof';
+import type { CheckRequest } from '../app/server/github';
+import type { AdmissionCoordinator } from './fixture';
+import { repository, workflowJob, workflowRun } from './payloads';
+import { bundle, coordinator, start, storage } from './runtime';
+
+let runtime: Miniflare;
+const origin = 'https://runners.example';
+const url = `${origin}/runs/${repository.id}/42`;
+
+beforeAll(async () => {
+    runtime = start(await bundle('tests/fixture.ts'), {
+        durableObjects: {
+            CONTROLLER: { className: 'AdmissionCoordinator', useSQLite: true },
+            RUNNERS: { className: 'TestContainer', useSQLite: true },
+        },
+    });
+    await runtime.ready;
+});
+afterAll(() => runtime.dispose());
+
+const running = (runnerId: unknown) => ({ status: 'in_progress', started_at: '2026-11-30T03:57:00Z', runner_id: runnerId });
+const done = (runnerId: unknown) => ({ ...running(runnerId), status: 'completed', conclusion: 'success', completed_at: '2026-11-30T03:57:53Z' });
+
+async function installation(name: string) {
+    const stub = (await coordinator(runtime, name)) as unknown as AdmissionCoordinator;
+    let deliveries = 0;
+    const send = (id: number, changes: object = {}) =>
+        stub.recordJob(`delivery-${deliveries++}`, repository, { ...workflowJob, id, name: `job ${id}`, ...changes } as never, origin);
+    const finishRun = () => stub.recordRun(`delivery-${deliveries++}`, repository, { ...workflowRun, status: 'completed' } as never, origin);
+    const checks = async () => (await stub.checks()) as unknown as CheckRequest[];
+    const sent = async () => (await checks()).map(({ checkRunId, status, conclusion }) => [checkRunId ?? 'new', status, conclusion ?? null]);
+    const runners = async () =>
+        (await (await storage(runtime, 'AdmissionCoordinator', name)).exec('SELECT runner_id FROM launches ORDER BY rowid')).map(
+            (row) => row.runner_id
+        );
+    return { stub, send, finishRun, checks, sent, runners };
+}
+
+test('one check follows a run: created on admission, started on the first claim, completed when the run ends', async () => {
+    const { stub, send, finishRun, checks, sent, runners } = await installation('lifecycle');
+    await send(1);
+    await send(2);
+    expect(await sent()).toEqual([['new', 'queued', null]]);
+    expect((await checks())[0]).toMatchObject({
+        owner: 'DefectiveCode',
+        repo: 'cloudflare-actions-runner',
+        headSha: workflowJob.head_sha,
+        name: `Defective Runners / ${workflowJob.workflow_name}`,
+        details_url: url,
+        external_id: `${repository.id}:42`,
+    });
+    const [one, two] = await runners();
+    await send(1, running(one));
+    await send(2, running(two));
+    await send(1, done(one));
+    await send(2, done(two));
+    await stub.tick();
+    expect(await sent()).toEqual([
+        ['new', 'queued', null],
+        [701, 'in_progress', null],
+    ]);
+    await finishRun();
+    await stub.tick();
+    expect((await sent()).slice(2)).toEqual([[701, 'completed', 'success']]);
+    const { output } = (await checks())[2];
+    expect(output.title).toStartWith('2 jobs on Cloudflare · 1m 46s · ');
+    expect(output.summary).toContain(`| [job 1](${url}?job=1) | standard-3 | 53s | Succeeded |`);
+    await stub.tick();
+    expect(await sent()).toHaveLength(3);
+});
+
+test('changes that arrive while a call is in flight become one update', async () => {
+    const { stub, send, runners, sent } = await installation('coalesce');
+    await stub.holdCheck();
+    await send(1);
+    await send(2);
+    const [one, two] = await runners();
+    await send(1, running(one));
+    await send(2, running(two));
+    await stub.releaseCheck();
+    expect(await sent()).toEqual([
+        ['new', 'queued', null],
+        [701, 'in_progress', null],
+    ]);
+});
+
+test('a lost runner fails the check and is listed, while a failed job of your own does not', async () => {
+    const { stub, send, finishRun, checks, runners } = await installation('lost');
+    await send(1);
+    await send(2);
+    const [one, two] = await runners();
+    await send(1, { ...done(one), conclusion: 'failure' });
+    await send(2, { ...done(two), conclusion: 'failure', steps: [{ name: 'Run', number: 1, status: 'in_progress', conclusion: null }] });
+    await finishRun();
+    await stub.tick();
+    const last = (await checks()).at(-1)!;
+    expect([last.status, last.conclusion]).toEqual(['completed', 'failure']);
+    expect(last.output.summary).toContain('| Job failed |');
+    expect(last.output.summary).toContain('**Runner problems**\n\n- Runner lost: job 2');
+    console.log(`${last.output.title}\n\n${last.output.summary}`);
+});
+
+test('a re-run gets its own check, even after its first publish failed and the run had already finished', async () => {
+    const { stub, send, finishRun, sent, runners } = await installation('rerun');
+    await send(1);
+    const [one] = await runners();
+    await send(1, done(one));
+    await finishRun();
+    await stub.tick();
+    expect((await sent()).at(-1)).toEqual([701, 'completed', 'success']);
+    const before = (await sent()).length;
+    await stub.answerChecks('error');
+    await send(1, { run_attempt: 2, created_at: new Date().toISOString() });
+    const second = (await runners()).at(-1);
+    await send(1, { ...done(second), run_attempt: 2, created_at: new Date().toISOString() });
+    await stub.recordRun('second-finish', repository, { ...workflowRun, run_attempt: 2, status: 'completed' } as never, origin);
+    await stub.skipCheckBackoff();
+    await stub.tick();
+    expect((await sent()).slice(before).at(-1)).toEqual(['new', 'completed', 'success']);
+});
+
+test('a refused permission is tried once for the run and never holds up runners', async () => {
+    const { stub, send, runners, sent } = await installation('refused');
+    await stub.answerChecks('refused');
+    await send(1);
+    await send(2);
+    const [one] = await runners();
+    await send(1, running(one));
+    await stub.tick();
+    expect(await sent()).toEqual([['new', 'queued', null]]);
+    expect(await runners()).toHaveLength(2);
+});
+
+test('a failed call waits out its backoff and is then retried', async () => {
+    const { stub, send, runners, sent } = await installation('retry');
+    await stub.answerChecks('error');
+    await send(1);
+    await send(2);
+    expect(await sent()).toHaveLength(1);
+    expect(await runners()).toHaveLength(2);
+    await stub.skipCheckBackoff();
+    await stub.tick();
+    expect(await sent()).toEqual([
+        ['new', 'queued', null],
+        ['new', 'queued', null],
+    ]);
+});
+
+const job = (id: number, changes: Partial<Job> = {}) =>
+    ({ id, name: `job ${id}`, profile: 'lite', status: 'completed', conclusion: 'success', startedAt: null, completedAt: null, ...changes }) as Job;
+const launch = (jobId: number | null, stopReason: Launch['stopReason']) =>
+    ({
+        id: `runner-${jobId}`,
+        jobId,
+        runnerName: `runner-${jobId}`,
+        profile: 'lite',
+        launchedAt: '2026-11-30T03:57:00Z',
+        claimedAt: jobId === null ? null : '2026-11-30T03:57:00Z',
+        stoppedAt: '2026-11-30T03:58:00Z',
+        stopReason,
+    }) as Launch;
+const source = (jobs: Job[], launches: Launch[], { givenUp = [] as number[], finished = true } = {}) => ({
+    jobs,
+    launches,
+    givenUp: new Set(givenUp),
+    finished,
+    now: '2026-11-30T03:59:00Z',
+    url,
+});
+
+test('only runner problems conclude as failure', () => {
+    const conclusion = (...args: Parameters<typeof source>) => checkState(source(...args)).conclusion;
+    const unserved = job(1, { status: 'queued', conclusion: null });
+    expect(conclusion([job(1, { conclusion: 'failure' })], [launch(1, 'completed')])).toBe('success');
+    expect(conclusion([job(1)], [launch(null, 'failed_to_start'), launch(1, 'completed')])).toBe('success');
+    expect(conclusion([job(1, { conclusion: 'failure' })], [launch(1, 'lifetime_limit')])).toBe('failure');
+    expect(conclusion([job(1, { conclusion: 'failure' })], [launch(1, 'lost')])).toBe('failure');
+    expect(conclusion([unserved], [launch(null, 'unclaimed_timeout')], { givenUp: [1], finished: false })).toBe('failure');
+    expect(checkState(source([job(1)], [launch(1, 'completed')], { finished: false })).status).toBe('in_progress');
+});
+
+test('each workflow gets its own check name, from its file when it has no name', () => {
+    const named = (workflowName: string, workflowPath = '.github/workflows/ci.yml@refs/heads/main') => checkName({ workflowName, workflowPath });
+    expect(named('CI')).toBe('Defective Runners / CI');
+    expect(named('Release')).toBe('Defective Runners / Release');
+    expect(named('')).toBe('Defective Runners / ci.yml');
+    expect(named('.github/workflows/lint.yml')).toBe('Defective Runners / lint.yml');
+    expect(named('', '')).toBe('Defective Runners');
+});
+
+test('job names cannot break the table and a huge run stays within GitHub’s limit', () => {
+    const odd = checkOutput(source([job(1, { name: 'a | b [c]\nd' })], []), { status: 'queued' });
+    expect(odd.summary).toContain('[a \\| b \\[c\\] d](');
+    const many = Array.from({ length: 2000 }, (_, index) => job(index, { name: `matrix ${'x'.repeat(60)} ${index}` }));
+    const { summary } = checkOutput(source(many, []), { status: 'queued' });
+    expect(summary.length).toBeLessThanOrEqual(65_535);
+    expect(summary).toMatch(/…and \d+ more jobs on \[the run page\]/);
+});
