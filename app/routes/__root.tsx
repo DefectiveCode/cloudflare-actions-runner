@@ -3,6 +3,7 @@ import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from '@tanst
 import type { QueryClient } from '@tanstack/react-query';
 import { TooltipProvider } from '~/components/ui/tooltip';
 import { productName } from '~/lib/brand';
+import { themeScript } from '~/lib/theme';
 import appCss from '~/styles/app.css?url';
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -28,9 +29,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootComponent(): ReactNode {
     return (
-        <html lang="en">
+        <html lang="en" suppressHydrationWarning>
             <head>
                 <HeadContent />
+                <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeScript }} />
             </head>
             <body>
                 <TooltipProvider>
