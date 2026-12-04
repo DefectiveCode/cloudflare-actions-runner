@@ -12,7 +12,7 @@ import {
     type Snapshot,
     type Workflow,
 } from '../lib/activity';
-import { groupBy, sortBy, uniqBy } from 'es-toolkit';
+import { groupBy, maxBy, sortBy, uniqBy } from 'es-toolkit';
 import { claimedProblemReasons, runnerVersion } from '../lib/cloudflare';
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
@@ -131,6 +131,7 @@ type ChangeJob = {
     title: string;
     sha: string;
     jobId: number;
+    name: string;
     status: string;
     runId: number;
     attempt: number;
@@ -144,7 +145,7 @@ function changeJobs(sql: SqlStorage, where: string, ...values: SqlStorageValue[]
     return sql
         .exec(
             `SELECT jobs.repo_id AS repoId, repositories.full_name AS repository, COALESCE(${branch}, '') AS branch, runs.pr_number AS prNumber,
-                COALESCE(runs.title, '') AS title, COALESCE(${commit}, '') AS sha, jobs.job_id AS jobId, jobs.status, jobs.run_id AS runId, jobs.attempt,
+                COALESCE(runs.title, '') AS title, COALESCE(${commit}, '') AS sha, jobs.job_id AS jobId, jobs.name, jobs.status, jobs.run_id AS runId, jobs.attempt,
                 COALESCE(jobs.workflow_name, '') AS workflow, COALESCE(jobs.completed_at, jobs.started_at, jobs.queued_at) AS activeAt,
                 CASE WHEN launches.name IS NULL THEN 0 ELSE COALESCE(jobs.completed_at - jobs.started_at, 0) END AS ranMs, ${outcome} AS outcome
             FROM ${jobSource}
@@ -160,6 +161,9 @@ const latestAttempts = (jobs: ChangeJob[]) =>
     Object.values(groupBy(jobs, (job) => job.runId)).map((run) =>
         run.filter((job) => job.attempt === Math.max(...run.map(({ attempt }) => attempt)))
     );
+
+const latestJobs = (jobs: ChangeJob[]) =>
+    Object.values(groupBy(jobs, (job) => job.name)).map((attempts) => maxBy(attempts, ({ attempt }) => attempt)!);
 
 const rollup = (jobs: ChangeJob[]): ChangeOutcome =>
     jobs.some((job) => job.outcome === 'Running')
@@ -435,7 +439,10 @@ function ranked(sql: SqlStorage, group: string, where: string, fields: Fields, l
                 JOIN repositories ON repositories.repo_id = jobs.repo_id
                 LEFT JOIN runs ON runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.attempt = jobs.attempt
                 WHERE ${notSkipped}
-                    AND jobs.attempt = (SELECT MAX(attempt) FROM jobs AS other WHERE other.repo_id = jobs.repo_id AND other.run_id = jobs.run_id)
+                    AND jobs.attempt = (
+                        SELECT MAX(attempt) FROM jobs AS other
+                        WHERE other.repo_id = jobs.repo_id AND other.run_id = jobs.run_id AND other.name IS jobs.name
+                    )
             ), scored AS (
                 SELECT *, (
                     SELECT iif(COUNT(${rank}) = COUNT(*), IFNULL(MAX(${rank}), 0), NULL) FROM json_each(?) AS term
@@ -482,7 +489,7 @@ export function searchRecords(sql: SqlStorage, query: string): SearchResults {
     const runs = Map.groupBy(states, (job) => `${job.repoId}:${job.runId}`);
     const results = (rows: SearchRow[], of: 'run' | 'job') =>
         rows.map(({ queuedAt, ...row }): SearchHit => {
-            const [own] = latestAttempts(runs.get(`${row.repoId}:${row.runId}`)!);
+            const own = latestJobs(runs.get(`${row.repoId}:${row.runId}`)!);
             const job = own.find(({ jobId }) => jobId === row.jobId)!;
             const jobResult = job.status === 'queued' || job.status === 'waiting' ? 'Queued' : (job.outcome as SearchHit['result']);
             return { ...row, at: new Date(queuedAt).toISOString(), result: of === 'job' ? jobResult : rollup(own) };

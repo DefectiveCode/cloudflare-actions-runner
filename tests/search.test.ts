@@ -251,3 +251,13 @@ test('an exact pull request number outranks a newer branch with that exact name'
     expect(runIds((await search('12')).runs).slice(0, 3)).toEqual([501, 500, 3010]);
     await unseed();
 });
+
+test('a job that a partial rerun did not repeat stays findable, and a repeated one shows its latest attempt', async () => {
+    await seed(3020, { run: 3020, name: 'compile', attempt: 1 });
+    await seed(3021, { run: 3020, name: 'integration', attempt: 1 });
+    await seed(3022, { run: 3020, name: 'integration', attempt: 2 });
+    expect((await search('compile')).jobs).toMatchObject([{ jobId: 3020, result: 'Succeeded' }]);
+    expect(jobIds((await search('integration')).jobs)).toEqual([3022]);
+    expect((await search('3020')).runs).toMatchObject([{ runId: 3020, result: 'Succeeded' }]);
+    await unseed();
+});
