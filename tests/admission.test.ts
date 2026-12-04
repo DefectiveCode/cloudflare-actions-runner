@@ -886,6 +886,9 @@ test('one report marked final is kept even inside the window, and only one', asy
     await container(name).post('again', 'POST', final);
     await container(name).post('and again');
     expect(await kept()).toBe('last words');
+    await container(name).skipReportWindow();
+    await container(name).post('a second final', 'POST', final);
+    expect(await kept()).toBe('last words');
     await host.dispose();
 });
 
