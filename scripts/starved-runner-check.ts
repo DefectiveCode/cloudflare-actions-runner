@@ -18,7 +18,7 @@ if (!repo || !app) throw new Error('Usage: bun scripts/starved-runner-check.ts -
 const workflow = 'starved-runner.yml';
 const starvingStep = 'Exhaust memory';
 const starvingScript = 'free -m';
-const exhaustion = /tail: memory exhausted|Out of memory: Killed process|\boom_kill [1-9]/;
+const exhaustion = /tail: memory exhausted|oom_kill rose from \d+ to \d+/;
 const minute = 60_000;
 const cancelWithinMs = 30_000;
 const pollMs = Number(values['poll-seconds']) * 1000;

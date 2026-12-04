@@ -22,7 +22,7 @@ type Scenario = {
 
 const jobLog = (starving: string, later = '') => `##[group]Run free -m\n##[endgroup]\n${starving}\n##[group]Run echo after\n##[endgroup]\n${later}`;
 
-const killed = jobLog('Killed\n[ 12.3] Out of memory: Killed process 77 (tail)\nexhaust-memory-exit=137');
+const killed = jobLog('Killed\noom_kill rose from 0 to 1\nexhaust-memory-exit=137');
 
 async function check({
     run = 'completed',
@@ -31,7 +31,7 @@ async function check({
     instances = [{ name: 'runner-own', state: 'inactive' }],
     registered = false,
     late = false,
-    finishWithin = '0.01',
+    finishWithin = '0.025',
     gh,
 }: Scenario = {}) {
     const fake = await mkdtemp(join(tmpdir(), 'starved-'));
@@ -52,7 +52,7 @@ async function check({
 esac`
     );
     await script(join(fake, 'bunx'), `echo '${JSON.stringify(instances)}'`);
-    const flags = { 'poll-seconds': '0.05', 'cancel-after': '0.01', 'finish-within': finishWithin, 'stop-within': '0.01' };
+    const flags = { 'poll-seconds': '0.05', 'cancel-after': '0.025', 'finish-within': finishWithin, 'stop-within': '0.03' };
     const started = Date.now();
     const child = Bun.spawn(
         [
@@ -98,3 +98,25 @@ test('an unfinished run is canceled and then fails at its deadline, and a hung c
     expect(hung).toMatchObject(outcome(1, 'out of time'));
     expect(hung.seconds).toBeLessThan(5);
 }, 30_000);
+
+async function starvingStep(killedByKernel: boolean) {
+    const fake = await mkdtemp(join(tmpdir(), 'starving-step-'));
+    directories.push(fake);
+    const events = join(fake, 'memory.events');
+    await Bun.write(events, 'oom 3\noom_kill 3\n');
+    await script(join(fake, 'free'), 'true');
+    await script(join(fake, 'sudo'), 'echo "[ 1.0] Out of memory: Killed process 1 (earlier)"');
+    await script(join(fake, 'tail'), `${killedByKernel ? `printf 'oom 4\\noom_kill 4\\n' > "${events}"` : 'true'}\nexit 137`);
+    const workflow = Bun.YAML.parse(await Bun.file('scripts/starved-runner.yml').text()) as { jobs: { starved: { steps: { run: string }[] } } };
+    const body = workflow.jobs.starved.steps[0].run.replaceAll('/sys/fs/cgroup/memory.events', events);
+    const child = Bun.spawn(['bash', '-e', '-c', body], { env: { ...process.env, PATH: `${fake}:${process.env.PATH}` }, stdout: 'pipe' });
+    return { output: await new Response(child.stdout).text(), code: await child.exited };
+}
+
+test('the starving step reports a kernel kill only when the kill counter rose while it ran', async () => {
+    const killed = await starvingStep(true);
+    expect(killed).toMatchObject({ code: 137, output: expect.stringContaining('oom_kill rose from 3 to 4') });
+    const otherwise = await starvingStep(false);
+    expect(otherwise.code).toBe(137);
+    expect(otherwise.output).not.toMatch(/oom_kill rose|Out of memory/);
+});

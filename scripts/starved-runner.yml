@@ -10,9 +10,11 @@ jobs:
       - name: Exhaust memory
         run: |
           free -m
+          kills() { awk '$1 == "oom_kill" { print $2 }' /sys/fs/cgroup/memory.events; }
+          before=$(kills)
           status=0
           tail /dev/zero || status=$?
+          after=$(kills)
+          if [ "$after" -gt "$before" ]; then echo "oom_kill rose from $before to $after"; fi
           echo "exhaust-memory-exit=$status"
-                  sudo dmesg | grep -i 'out of memory' | tail -n 5 || true
-                  grep oom_kill /sys/fs/cgroup/memory.events || true
           exit "$status"
