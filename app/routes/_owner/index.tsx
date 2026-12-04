@@ -21,7 +21,6 @@ import {
     type Period,
     type Snapshot,
 } from '~/lib/activity';
-import { utc } from '~/lib/jobs';
 import { filterChanges, filterLabel, filterRecords, filterSchema, type Filter } from '~/lib/search';
 import { boardQuery, snapshotQuery } from '~/lib/snapshot';
 
@@ -77,14 +76,9 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
     const history = useMemo(() => (label ? filterRecords(data, filter) : records), [data, filter, label, records]);
     return (
         <Shell>
-            <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2 pb-1">
-                <div>
-                    <h1 className="page-title">Runner overview</h1>
-                    <p className="text-muted-foreground mt-2 text-sm">Self-hosted runners for {installation.organization || 'your repositories'}.</p>
-                </div>
-                <time dateTime={snapshotAt} className="text-muted-foreground text-xs">
-                    As of {utc(snapshotAt)}
-                </time>
+            <div className="pb-1">
+                <h1 className="page-title">Runner overview</h1>
+                <p className="text-muted-foreground mt-2 text-sm">Self-hosted runners for {installation.organization || 'your repositories'}.</p>
             </div>
             <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
             {board && (
