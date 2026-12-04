@@ -78,7 +78,9 @@ export const jobs = sqliteTable(
         index('jobs_status_queued_at').on(table.status, table.queuedAt),
         index('jobs_runner').on(table.repoId, table.runnerId),
         index('jobs_run').on(table.repoId, table.runId),
-        index('jobs_rerun').on(table.repoId, table.runId).where(sql`attempt > 1`),
+        index('jobs_rerun')
+            .on(table.repoId, table.runId)
+            .where(sql`attempt > 1`),
         index('jobs_history').on(table.repoId, table.name, table.status, table.completedAt),
         primaryKey({ columns: [table.repoId, table.jobId, table.attempt], name: 'jobs_pk' }),
     ]
