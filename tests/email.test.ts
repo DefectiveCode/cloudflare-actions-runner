@@ -3,6 +3,7 @@ import type { Miniflare } from 'miniflare';
 import { runnerLabel } from '../app/lib/cloudflare';
 import { duePeriods } from '../app/lib/schedule';
 import { renderReport } from '../app/server/email-templates';
+import { periodJobs, periodValues, recordsSql } from '../app/server/queries';
 import type { MailCoordinator } from './fixture';
 import { repository, workflowJob, workflowRun } from './payloads';
 import { bundle, coordinator, start, storage } from './runtime';
@@ -216,6 +217,18 @@ test('a failure followed by a pass in another run of the same commit is a recove
     const report = await owner.report({ previous: monday - 14 * day, from: monday - 7 * day, to: monday });
     expect([report.current.recovered, report.previous.recovered]).toEqual([1, 0]);
     expect(report.recovered.map(({ runId }) => runId)).toEqual([recovery]);
+});
+
+test('the report period is selected through the launch-time and queue-time indexes', async () => {
+    await mailbox('plan');
+    const sql = await storage(runtime, 'MailCoordinator', 'plan');
+    const plan = await sql.exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${recordsSql(periodJobs)}`, ...periodValues(1, 2));
+    const details = plan.map(({ detail }) => detail);
+    console.log(details.join('\n'));
+
+    expect(details.filter((detail) => /^SCAN (jobs|launches)\b/.test(detail))).toEqual([]);
+    expect(details.join(' ')).toContain('launches_launched_at');
+    expect(details.join(' ')).toContain('jobs_status_queued_at');
 });
 
 test('email stays off until a test send succeeds, and only the emailed link confirms an address', async () => {

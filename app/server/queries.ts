@@ -78,10 +78,9 @@ function supersededIds(sql: SqlStorage, where = '1', ...values: SqlStorageValue[
 const periodLaunches =
     'SELECT rowid FROM launches WHERE launched_at >= ? UNION ALL SELECT rowid FROM launches WHERE stopped_at IS NULL OR stopped_at >= ?';
 
-function records(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
-    const rows = sql
-        .exec(
-            `SELECT jobs.job_id AS id, jobs.repo_id AS repoId, jobs.run_id AS runId, jobs.attempt, jobs.name, repositories.full_name AS repository,
+export const recordsSql = (
+    where: string
+) => `SELECT jobs.job_id AS id, jobs.repo_id AS repoId, jobs.run_id AS runId, jobs.attempt, jobs.name, repositories.full_name AS repository,
                 COALESCE(${branch}, '') AS branch, jobs.html_url AS htmlUrl, jobs.status, jobs.conclusion,
                 ${iso('jobs.queued_at')} AS createdAt, ${iso('jobs.started_at')} AS startedAt, ${iso('jobs.completed_at')} AS completedAt,
                 launches.name AS runnerName, jobs.runner_id AS runnerId, COALESCE(launches.profile, replace(substr(jobs.label, instr(jobs.label, '/') + 1), 'runner=', '')) AS profile, jobs.label,
@@ -90,10 +89,10 @@ function records(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
                 COALESCE(runs.title, '') AS displayTitle, NULL AS runnerGroup, runs.pr_number AS prNumber, COALESCE(runs.title, '') AS prTitle
             FROM ${jobSource}
             WHERE (${where}) AND ${notSkipped}
-            ORDER BY jobs.queued_at, jobs.job_id, jobs.attempt`,
-            ...values
-        )
-        .toArray() as unknown as JobRow[];
+            ORDER BY jobs.queued_at, jobs.job_id, jobs.attempt`;
+
+function records(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
+    const rows = sql.exec(recordsSql(where), ...values).toArray() as unknown as JobRow[];
     const runs: Record<string, Run> = Object.fromEntries(
         rows.map((row) => [runKey(row), row.prNumber === null ? {} : { pullRequest: { number: row.prNumber, title: row.prTitle } }])
     );
@@ -117,12 +116,21 @@ function launchRecords(sql: SqlStorage, where: string, ...values: SqlStorageValu
         .toArray() as unknown as Snapshot['launches'][number][];
 }
 
+export const periodJobs = `jobs.rowid IN (
+    SELECT jobs.rowid FROM launches CROSS JOIN jobs ON ${assigned} WHERE launches.launched_at >= ? AND launches.launched_at < ?
+    UNION ALL
+    SELECT jobs.rowid FROM jobs LEFT JOIN launches ON ${assigned}
+    WHERE jobs.status IN ('waiting', 'queued', 'in_progress', 'completed') AND jobs.queued_at >= ? AND jobs.queued_at < ? AND launches.name IS NULL
+)`;
+
+export const periodValues = (from: number, to: number) => [from, to, from, to];
+
 export function readPeriod(sql: SqlStorage, from: number, to: number) {
-    const where = 'COALESCE(launches.launched_at, jobs.queued_at) >= ? AND COALESCE(launches.launched_at, jobs.queued_at) < ?';
+    const values = periodValues(from, to);
     const superseded = supersededIds(sql, 'queued_at >= ?', from);
     return {
-        jobs: records(sql, where, from, to).jobs,
-        latest: records(sql, `${where} AND ${notSuperseded}`, from, to, superseded).jobs,
+        jobs: records(sql, periodJobs, ...values).jobs,
+        latest: records(sql, `${periodJobs} AND ${notSuperseded}`, ...values, superseded).jobs,
         launches: launchRecords(sql, 'launches.launched_at >= ? AND launches.launched_at < ?', from, to),
     };
 }
