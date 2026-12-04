@@ -129,6 +129,7 @@ test('card totals equal the chart sums and history rows for each period', async 
         appSlug: null,
         repositories: [],
         runnerVersion,
+        runnerSupport: null,
         lastJobs: { [repository.full_name]: iso(Math.max(later, at(1, 3600))) },
     });
     expect(await Bun.file('container/Dockerfile').text()).toContain(`actions-runner:${runnerVersion}@`);

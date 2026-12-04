@@ -12,6 +12,7 @@ import { appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { authPath, changedMessage, claimCookie, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
+import type { RunnerRelease } from '../lib/runner-version';
 import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { invite, rateLimit, session, user, verification } from './auth-schema';
@@ -33,6 +34,7 @@ const backoffCapMs = 5 * 60 * 1000;
 const broadcastWindowMs = 100;
 const runSignalWindowMs = 1000;
 const githubStateMs = 60 * 60 * 1000;
+const releaseCheckMs = 24 * 60 * 60 * 1000;
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
 WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
@@ -380,6 +382,7 @@ export class Coordinator extends DurableObject<Env> {
             app: app && { slug: app.slug, owner: app.owner },
             installed: this.ctx.storage.kv.get<string[]>('installed_repositories') ?? [],
             limitsConfirmed: this.ctx.storage.kv.get('settings') !== undefined,
+            releases: this.ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [],
         });
     }
 
@@ -627,11 +630,22 @@ export class Coordinator extends DurableObject<Env> {
         await this.arm();
         await this.maintain(decisions);
         pruneChecks(this.ctx.storage);
+        if (tickDue) await this.refreshRunnerReleases().catch((error) => console.error('Runner releases were not checked', error));
         if (tickDue)
             await this.backfillQueued(() => this.within(this.github.queuedJobs())).catch((error) => console.error('Backfill skipped', error));
         await this.reconcile();
         kv.delete('recovery_at');
         await this.arm();
+    }
+
+    protected async refreshRunnerReleases() {
+        const { kv } = this.ctx.storage;
+        const now = Date.now();
+        if (now - (kv.get<number>('releases_checked_at') ?? 0) < releaseCheckMs) return;
+        const releases = await this.within(this.github.runnerReleases());
+        kv.put('runner_releases', releases);
+        kv.put('releases_checked_at', now);
+        this.changed();
     }
 
     protected async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {

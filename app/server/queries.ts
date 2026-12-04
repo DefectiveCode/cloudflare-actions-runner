@@ -13,6 +13,7 @@ import { groupBy, sortBy, uniqBy } from 'es-toolkit';
 import { claimedProblemReasons, runnerVersion } from '../lib/cloudflare';
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
+import { runnerSupport, type RunnerRelease } from '../lib/runner-version';
 import type { Job } from '../lib/proof';
 import { minimumSamples, sampleWindow, type Estimate } from '../lib/estimate';
 import { jobMatches, searchLimits, searchTerms, type JobGroup, type SearchResults } from '../lib/search';
@@ -276,7 +277,8 @@ export function readSnapshot(
         app,
         installed,
         limitsConfirmed,
-    }: { limits: Limits; app?: { slug: string; owner: string }; installed: string[]; limitsConfirmed: boolean }
+        releases,
+    }: { limits: Limits; app?: { slug: string; owner: string }; installed: string[]; limitsConfirmed: boolean; releases: RunnerRelease[] }
 ): Snapshot {
     const snapshotAt = new Date().toISOString();
     const from = Date.parse(periodStart(snapshotAt, days));
@@ -311,6 +313,7 @@ export function readSnapshot(
             appSlug: app?.slug ?? null,
             repositories: installed,
             runnerVersion,
+            runnerSupport: runnerSupport(runnerVersion, releases, snapshotAt),
             lastJobs: Object.fromEntries(
                 sql
                     .exec<{ repository: string; at: string }>(

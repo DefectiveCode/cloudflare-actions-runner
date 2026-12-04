@@ -80,6 +80,7 @@ export class AdmissionCoordinator extends TestCoordinator {
     protected duringDelete?: () => Promise<void>;
     protected holdingDelete?: PromiseWithResolvers<void>;
     protected holding?: PromiseWithResolvers<void>;
+    protected releaseChecks = 0;
     protected removals?: string[];
     protected checkRequests: CheckRequest[] = [];
     protected checkOutcomes: ('refused' | 'error' | 'sent')[] = [];
@@ -109,6 +110,10 @@ export class AdmissionCoordinator extends TestCoordinator {
         },
         queuedJobs: async () => [],
         findUser: async () => null,
+        runnerReleases: async () => {
+            this.releaseChecks++;
+            return [{ version: '999.0.0', publishedAt: new Date().toISOString() }];
+        },
         access: async () => ({ checks: [], installationUrl: '' }),
         publishCheck: async (request) => {
             this.checkRequests.push(request);
@@ -127,6 +132,10 @@ export class AdmissionCoordinator extends TestCoordinator {
         const names = this.ctx.storage.sql.exec<{ name: string }>('SELECT name FROM launches').toArray();
         const running = await Promise.all(names.map(({ name }) => this.env.RUNNERS.getByName(name).isRunning()));
         return running.filter(Boolean).length;
+    }
+
+    async releaseCheckCount() {
+        return this.releaseChecks;
     }
 
     async watchRemovals() {

@@ -7,6 +7,7 @@ import { elapsedMs } from './jobs';
 import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
 import type { Job } from './proof';
+import type { RunnerSupport } from './runner-version';
 
 export const problemReasons = {
     failed_to_start: {
@@ -52,6 +53,7 @@ export type Installation = Readonly<{
     appSlug: string | null;
     repositories: readonly string[];
     runnerVersion: string;
+    runnerSupport: RunnerSupport | null;
     lastJobs: Readonly<Record<string, string>>;
 }>;
 

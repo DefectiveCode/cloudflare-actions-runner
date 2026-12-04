@@ -18,6 +18,7 @@ import {
     faMagnifyingGlass,
     faMinus,
     faSliders,
+    faTriangleExclamation,
     faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 
@@ -25,6 +26,7 @@ const iconMap: Record<string, typeof faXmark> = {
     github: faGithub,
     xmark: faXmark,
     sliders: faSliders,
+    'triangle-exclamation': faTriangleExclamation,
     check: faCheck,
     minus: faMinus,
     ban: faBan,
