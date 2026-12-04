@@ -22,7 +22,7 @@ const dots: Record<SearchHit['result'], string> = {
     'Runner problem': 'bg-chart-problems',
     Canceled: 'bg-muted-foreground/40',
     Queued: 'bg-muted-foreground/40',
-    Running: 'bg-(--wait)',
+    Running: 'bg-success',
 };
 
 type Group = {
