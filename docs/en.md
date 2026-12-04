@@ -175,7 +175,7 @@ Optional. The installation can email a weekly report, a daily report and upgrade
 
 ### Who gets what
 
-Each member enters **Email for reports** on the Settings page and confirms it with the link sent to that address, which works for 24 hours. The field starts with the public email of their GitHub profile, if it has one. Only confirmed addresses of current members receive mail.
+Each member enters **Email for reports** on the Settings page and confirms it with the link sent to that address, which works for 24 hours. Choosing a different address cancels earlier confirmation links, and unsubscribe links work only while the address they were sent to is the one selected. The field starts with the public email of their GitHub profile, if it has one. Only confirmed addresses of current members receive mail.
 
 | Email          | When                                                                  | Default                                   |
 | -------------- | --------------------------------------------------------------------- | ----------------------------------------- |

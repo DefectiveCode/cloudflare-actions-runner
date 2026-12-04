@@ -217,15 +217,40 @@ test('email stays off until a test send succeeds, and only the emailed link conf
     expect((await owner.emailSettings('ada')).enabled).toBe(false);
 }, 30_000);
 
-test('confirmation emails are rate limited per member', async () => {
-    const { owner, enable } = await mailbox('limited');
+test('links belong to the address selection they were issued for, and confirmation emails are rate limited', async () => {
+    const { owner, enable, subscribe } = await mailbox('bound');
     await enable();
-    await owner.addMember('vic', 'viewer');
-    const answers = [];
-    for (let attempt = 0; attempt < 6; attempt++) answers.push(await owner.saveReportAddress('vic', 'target@example.com', origin));
+    await subscribe('vic', 'viewer');
+    await owner.mailAt(mondayMorning);
+    const unsubscribe = tokenIn(
+        (await owner.takeMail()).find(({ to }) => to === 'vic@example.com')!,
+        '/email/unsubscribe'
+    );
 
-    expect(answers.at(-1)).toBe('Too many attempts. Try again in 15 minutes.');
-    expect((await owner.takeMail()).length).toBe(5);
+    await owner.saveReportAddress('vic', 'other@example.com', origin);
+    await owner.takeMail();
+    expect(await owner.emailLink('unsubscribe', unsubscribe)).toBeNull();
+    expect(await owner.unsubscribeEmail(unsubscribe)).toBe(false);
+    await owner.saveReportAddress('vic', 'vic@example.com', origin);
+    await owner.takeMail();
+    expect(await owner.emailLink('unsubscribe', unsubscribe)).toEqual({ type: 'weekly' });
+
+    await owner.addMember('pat', 'viewer');
+    const select = async (address: string) => {
+        await owner.saveReportAddress('pat', address, origin);
+        return tokenIn((await owner.takeMail())[0], '/email/verify');
+    };
+    const first = await select('pat@example.com');
+    const resent = await select('pat@example.com');
+    await select('elsewhere@example.com');
+    const again = await select('pat@example.com');
+    expect(await owner.confirmEmail(first)).toBeNull();
+    expect(await owner.confirmEmail(resent)).toBeNull();
+    expect(await owner.confirmEmail(again)).toEqual({ address: 'pat@example.com' });
+
+    await select('target@example.com');
+    expect(await owner.saveReportAddress('pat', 'target@example.com', origin)).toBe('Too many attempts. Try again in 15 minutes.');
+    expect(await owner.takeMail()).toEqual([]);
 });
 
 test('opening an emailed link changes nothing; submitting it does, without a session', async () => {
@@ -250,7 +275,8 @@ test('opening an emailed link changes nothing; submitting it does, without a ses
     await owner.mailAt(mondayMorning);
     const mine = (await owner.takeMail()).find(({ to }) => to === 'vic@example.com')!;
     const unsubscribe = `/email/unsubscribe?token=${tokenIn(mine, '/email/unsubscribe')}`;
-    expect((await open(unsubscribe))[0]).toBe(200);
+    const [shown, asking] = await open(unsubscribe);
+    expect([shown, asking.includes('Weekly report'), asking.includes('vic@example.com')]).toEqual([200, true, false]);
     expect((await owner.emailSettings('vic')).subscriptions.weekly).toBe(true);
     expect((await open(unsubscribe, { method: 'POST', body: new URLSearchParams('List-Unsubscribe=One-Click') }))[0]).toBe(200);
     expect((await owner.emailSettings('vic')).subscriptions.weekly).toBe(false);
@@ -280,7 +306,7 @@ test('only verified, subscribed, current members get mail, and one-click unsubsc
         'List-Unsubscribe': `<${origin}/email/unsubscribe?token=${token}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
     });
-    expect(await owner.emailLink('unsubscribe', token)).toEqual({ address: 'vic@example.com', type: 'weekly' });
+    expect(await owner.emailLink('unsubscribe', token)).toEqual({ type: 'weekly' });
     expect((await owner.emailSettings('vic')).subscriptions.weekly).toBe(true);
     expect(await owner.unsubscribeEmail(token)).toBe(true);
 

@@ -38,7 +38,7 @@ export type EmailSettings = Readonly<{
     subscriptions: Subscriptions;
 }>;
 
-export type EmailLink = Readonly<{ address: string; type?: ReportType }>;
+export type EmailLink = Readonly<{ address?: string; type?: ReportType }>;
 
 export type SendFailure = Readonly<{
     type: ReportType;

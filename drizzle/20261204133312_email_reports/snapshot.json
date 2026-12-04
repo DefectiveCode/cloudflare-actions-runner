@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "08fb1164-0833-41cb-9428-42ef3662c263",
+  "id": "7c3c6f98-6391-4c1c-9cd0-00d4eac93933",
   "prevIds": [
     "74940a69-980b-4350-b4fd-5be015cb16bc"
   ],
@@ -259,6 +259,16 @@
     {
       "table": "email_recipients",
       "name": "address",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "email_recipients",
+      "name": "selection",
       "type": "text",
       "notNull": true,
       "autoincrement": false,

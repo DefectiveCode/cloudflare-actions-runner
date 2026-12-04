@@ -177,6 +177,7 @@ export const emailRecipients = sqliteTable(
     {
         userId: recipient(),
         address: text().notNull(),
+        selection: text().notNull(),
         verifiedAt: integer('verified_at'),
         weekly: integer({ mode: 'boolean' }).default(defaultSubscriptions.weekly).notNull(),
         daily: integer({ mode: 'boolean' }).default(defaultSubscriptions.daily).notNull(),

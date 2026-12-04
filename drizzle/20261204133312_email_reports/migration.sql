@@ -1,6 +1,7 @@
 CREATE TABLE `email_recipients` (
 	`user_id` text NOT NULL,
 	`address` text NOT NULL,
+	`selection` text NOT NULL,
 	`verified_at` integer,
 	`weekly` integer DEFAULT false NOT NULL,
 	`daily` integer DEFAULT false NOT NULL,

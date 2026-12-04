@@ -83,19 +83,19 @@ export class Mailer {
 
     async saveAddress(userId: string, address: string, origin: string) {
         const previous = this.recipient(userId);
+        const unchanged = previous?.address === address;
+        const selection = unchanged ? previous.selection : crypto.randomUUID();
+        const verifiedAt = unchanged ? previous.verifiedAt : null;
         this.options.db
             .insert(emailRecipients)
-            .values({ userId, address })
-            .onConflictDoUpdate({
-                target: emailRecipients.userId,
-                set: { address, verifiedAt: previous?.address === address ? previous.verifiedAt : null },
-            })
+            .values({ userId, address, selection })
+            .onConflictDoUpdate({ target: emailRecipients.userId, set: { address, selection, verifiedAt } })
             .run();
         const recipient = this.recipient(userId)!;
         const settings = this.stored();
         if (recipient.verifiedAt || !this.options.binding || !settings?.enabledAt) return null;
         const { renderVerification } = await templates();
-        const content = await renderVerification({ origin: this.origin(origin), url: await this.verifyUrl(userId, address, origin) });
+        const content = await renderVerification({ origin: this.origin(origin), url: await this.verifyUrl(recipient, origin) });
         const outcome = await this.post(settings.from, address, content);
         return outcome && `The confirmation email could not be sent. ${outcome.message}`;
     }
@@ -111,7 +111,7 @@ export class Mailer {
         const recipient = this.recipient(userId);
         if (!recipient) return 'Save your own email for reports first. The test is sent to it.';
         const { renderTest } = await templates();
-        const url = recipient.verifiedAt ? undefined : await this.verifyUrl(userId, recipient.address, origin);
+        const url = recipient.verifiedAt ? undefined : await this.verifyUrl(recipient, origin);
         const outcome = await this.post(settings.from, recipient.address, await renderTest({ origin: this.origin(origin), url }));
         if (outcome) return `The test email was not sent. ${outcome.message}`;
         const current = this.stored();
@@ -125,7 +125,8 @@ export class Mailer {
 
     async readLink(purpose: LinkPurpose, token: string): Promise<EmailLink | null> {
         const found = await this.linked(purpose, token);
-        return found && { address: found.recipient.address, type: found.type };
+        if (!found) return null;
+        return purpose === 'verify' ? { address: found.recipient.address } : { type: found.type };
     }
 
     async confirm(token: string) {
@@ -153,7 +154,8 @@ export class Mailer {
             () => null
         );
         const recipient = payload && this.recipient(payload.sub!);
-        if (!recipient || (purpose === 'verify' && payload.address !== recipient.address)) return null;
+        const bound = purpose === 'verify' ? 'selection' : 'address';
+        if (!recipient || payload[bound] !== recipient[bound]) return null;
         return { recipient, type: payload.type as ReportType | undefined };
     }
 
@@ -204,7 +206,7 @@ export class Mailer {
         for (const { userId, address } of this.subscribers(due.type)) {
             if (this.options.storage.kv.get('uninstalling')) return;
             if (!this.claimable(due, userId, now)) continue;
-            const prepared = await this.prepare(due, settings, userId, report).catch((error: Error) => error);
+            const prepared = await this.prepare(due, settings, userId, address, report).catch((error: Error) => error);
             if (prepared instanceof Error) {
                 console.error(`The ${due.type} email could not be prepared`, prepared.message);
                 this.unprepared(due, userId, now, prepared.message);
@@ -235,14 +237,14 @@ export class Mailer {
         return this.subscribers(due.type, userId)[0]?.address === address;
     }
 
-    protected async prepare(due: Due, settings: Stored, userId: string, report: () => ReturnType<typeof readReport>) {
+    protected async prepare(due: Due, settings: Stored, userId: string, address: string, report: () => ReturnType<typeof readReport>) {
         if (due.type === 'daily' && report().empty) return null;
-        return this.compose(due, settings, userId, report);
+        return this.compose(due, settings, userId, report, address);
     }
 
-    protected async compose(due: Due, settings: Stored, userId: string, report: () => ReturnType<typeof readReport>) {
+    protected async compose(due: Due, settings: Stored, userId: string, report: () => ReturnType<typeof readReport>, address: string) {
         const origin = this.origin(settings.origin!);
-        const token = await new SignJWT({ type: due.type })
+        const token = await new SignJWT({ type: due.type, address })
             .setProtectedHeader({ alg: 'HS256' })
             .setSubject(userId)
             .setAudience('unsubscribe')
@@ -349,8 +351,8 @@ export class Mailer {
         );
     }
 
-    protected async verifyUrl(userId: string, address: string, origin: string) {
-        const token = await new SignJWT({ address })
+    protected async verifyUrl({ userId, selection }: typeof emailRecipients.$inferSelect, origin: string) {
+        const token = await new SignJWT({ selection })
             .setProtectedHeader({ alg: 'HS256' })
             .setSubject(userId)
             .setAudience('verify')

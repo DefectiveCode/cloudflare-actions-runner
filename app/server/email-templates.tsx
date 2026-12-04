@@ -343,7 +343,7 @@ const linkPages: Record<LinkPurpose, { title: string; question: (link: EmailLink
     },
     unsubscribe: {
         title: 'Unsubscribe',
-        question: ({ address, type }) => `Stop sending “${reportNames[type!]}” to ${address}?`,
+        question: ({ type }) => `Stop sending “${reportNames[type!]}” to the address this link was sent to?`,
         action: 'Unsubscribe',
         done: 'You will not get these emails again. You can turn them back on from the Settings page.',
         invalid: 'Sign in and change your emails on the Settings page instead.',
