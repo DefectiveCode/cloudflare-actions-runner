@@ -1,7 +1,5 @@
 import type { ReactNode } from 'react';
-import { logBox } from '~/components/dashboard/skeletons';
 import type { RunnerOutput } from '~/lib/runner-log';
-import { cn } from '~/lib/utils';
 
 export function RunnerOutputView({ log, exit }: RunnerOutput): ReactNode {
     return (
@@ -11,10 +9,7 @@ export function RunnerOutputView({ log, exit }: RunnerOutput): ReactNode {
                 <pre
                     tabIndex={0}
                     aria-label="Runner output"
-                    className={cn(
-                        'bg-night overflow-auto px-3 py-2 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-white/90',
-                        logBox
-                    )}
+                    className="bg-night max-h-80 overflow-auto rounded-lg px-3 py-2 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-white/90"
                 >
                     {log}
                 </pre>
