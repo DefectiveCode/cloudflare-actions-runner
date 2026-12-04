@@ -402,14 +402,17 @@ export class Coordinator extends DurableObject<Env> {
 
     async recordRun(delivery: string, repository: Repository, run: WorkflowRun, origin?: string) {
         if (origin) this.ctx.storage.kv.put('origin', origin);
+        let blocked: string[] = [];
         const recorded = this.once(delivery, () => {
             this.upsertRepository(repository);
             this.upsertRun(repository.id, run);
+            blocked = this.stopBlockedRun(repository.id, run.id);
             const completed = run.status === 'completed' ? { runId: run.id, attempt: run.run_attempt } : undefined;
             noteCommit(this.ctx.storage, repository.id, run.head_sha, completed);
         });
         if (recorded) this.changed();
         this.signalRun(repository.id, run.id);
+        await this.closeAll(blocked);
         await this.reconcile();
     }
 
@@ -735,9 +738,13 @@ export class Coordinator extends DurableObject<Env> {
 
     protected async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {
         let written = 0;
+        const blocked: string[] = [];
         for (const { repository, runs, jobs } of await listQueued()) {
             this.upsertRepository(repository);
-            for (const run of runs) this.upsertRun(repository.id, run);
+            for (const run of runs) {
+                this.upsertRun(repository.id, run);
+                blocked.push(...this.stopBlockedRun(repository.id, run.id));
+            }
             for (const job of jobs.filter(hasRunnerLabel)) {
                 written += this.insertJob(
                     repository.id,
@@ -747,6 +754,7 @@ export class Coordinator extends DurableObject<Env> {
             }
         }
         if (written) this.changed();
+        await this.closeAll(blocked);
     }
 
     protected within<T>(call: PromiseLike<T>) {
@@ -1074,6 +1082,21 @@ export class Coordinator extends DurableObject<Env> {
         const [state] = sql.exec<{ failures: number }>('SELECT failures FROM labels WHERE repo_id = ? AND label = ?', repoId, label).toArray();
         this.backOff(repoId, label, state?.failures ?? 0);
         return [runner_name!];
+    }
+
+    protected stopBlockedRun(repoId: number, runId: number) {
+        if (!this.blockedFork(repoId, runId)) return [];
+        const prefix = `cloudflare=${runId}/`;
+        return this.ctx.storage.sql
+            .exec<{ name: string }>(
+                'SELECT name FROM launches WHERE repo_id = ? AND substr(label, 1, ?) = ? AND stopped_at IS NULL',
+                repoId,
+                prefix.length,
+                prefix
+            )
+            .toArray()
+            .map(({ name }) => name)
+            .filter((name) => this.requestForcedStop(name));
     }
 
     protected async closeAll(names: string[]) {

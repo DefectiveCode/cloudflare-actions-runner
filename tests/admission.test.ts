@@ -1046,3 +1046,17 @@ test('a replayed or late event never relabels a runner that already stopped', as
     await send(9, { ...running(runner_id), run_id: 777, runner_name: name });
     expect((await launches())[0]).toMatchObject({ stop_reason: 'completed', stopped_at: 2 });
 });
+
+test('fork metadata that arrives after a runner claimed the job stops that runner', async () => {
+    const { stub, send, launches, container, until } = await installation('late-fork');
+    await send(1);
+    const [{ name, runner_id }] = await launches();
+    await send(1, { ...running(runner_id), runner_name: name });
+    expect(await container(name).isRunning()).toBe(true);
+
+    await stub.recordRun('late', repository, runOf(42, 555));
+    await until(async () => (await launches())[0].stopped_at !== null);
+    await stub.idle();
+    expect(await container(name).isRunning()).toBe(false);
+    expect((await launches())[0].stop_reason).toBe('mismatched');
+});
