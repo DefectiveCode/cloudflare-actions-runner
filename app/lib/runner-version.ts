@@ -4,10 +4,12 @@ export type RunnerRelease = Readonly<{ version: string; publishedAt: string; sha
 
 export type RunnerDownload = Readonly<{ version: string; sha256: string; seconds: number; expired: boolean }>;
 
-export type RunnerAttempt = Readonly<{ version: string; downloaded: boolean; launchedAt: number }>;
+export type ReportedDownload = Readonly<{ version: string; downloaded: boolean }>;
+
+export type RunnerAttempt = ReportedDownload & Readonly<{ launchedAt: number; row: number }>;
 
 export type RunnerSupport = Readonly<{
-    state: 'current' | 'behind' | 'downloading' | 'download_failed' | 'unsupported';
+    state: 'current' | 'behind' | 'downloading' | 'unsupported';
     latest: string;
     deadline: string | null;
     download?: string;
@@ -68,11 +70,10 @@ export function runnerDownload(
 }
 
 export function runnersInUse(installed: string, releases: readonly RunnerRelease[], now: string, attempt: RunnerAttempt | undefined) {
-    const planned = runnerSupport(installed, releases, now);
-    const actual = attempt && gt(attempt.version, installed) ? attempt : undefined;
+    const reported = attempt && gt(attempt.version, installed) ? { version: attempt.version, downloaded: attempt.downloaded } : null;
     return {
-        runnerVersion: actual?.downloaded ? actual.version : installed,
-        runnerSupport:
-            planned && actual && !actual.downloaded ? { ...planned, state: 'download_failed' as const, download: actual.version } : planned,
+        runnerVersion: reported?.downloaded ? reported.version : installed,
+        runnerSupport: runnerSupport(installed, releases, now),
+        runnerDownload: reported,
     };
 }

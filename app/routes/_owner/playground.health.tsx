@@ -7,7 +7,7 @@ import type { Health, Installation } from '~/lib/activity';
 
 export const Route = createFileRoute('/_owner/playground/health')({ ssr: false, component: Playground });
 
-const states = ['current', 'behind', 'downloading', 'download_failed', 'unsupported'] as const;
+const states = ['current', 'behind', 'downloading', 'unsupported'] as const;
 
 function mock(now: number) {
     const health: Health = { status: 'verified', lastEventAt: new Date(now - 120_000).toISOString() };
@@ -18,6 +18,7 @@ function mock(now: number) {
         lastJobs: { 'example/api': new Date(now - 3_600_000).toISOString() },
         update: null,
         runnerVersion: '2.338.2',
+        runnerDownload: null,
         runnerSupport: { state: 'behind', latest: '2.339.0', deadline: new Date(now + 30 * 86_400_000).toISOString() },
     };
     return { health, installation, snapshotAt: new Date(now).toISOString() };

@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { GitHubLink, RepositoryLink } from '~/components/app/github-link';
 import { SectionCard } from '~/components/app/section-card';
 import { statuses } from '~/components/dashboard/health-strip';
-import { RunnerVersionStatus, supportStates, supportText } from '~/components/dashboard/runner-version-status';
+import { RunnerVersionStatus, supportStates, supportText, versionState } from '~/components/dashboard/runner-version-status';
 import { Badge } from '~/components/ui/badge';
 import { useDates } from '~/lib/dates';
 import { ago, quantity } from '~/lib/jobs';
@@ -21,7 +21,7 @@ export function HealthDetails({ health, installation, snapshotAt }: HealthDetail
     const now = useNow(snapshotAt);
     const dates = useDates();
     const { dateTime } = dates;
-    const { repositories, lastJobs, runnerVersion, runnerSupport: support } = installation;
+    const { repositories, lastJobs, runnerVersion, runnerSupport: support, runnerDownload: reported } = installation;
     return (
         <>
             <SectionCard title="Installation status">
@@ -63,14 +63,14 @@ export function HealthDetails({ health, installation, snapshotAt }: HealthDetail
                 <p className="flex flex-wrap items-center gap-2 font-medium">
                     {runnerVersion}
                     {support && (
-                        <span className={cn('inline-flex items-center gap-1 text-sm', supportStates[support.state].tone)}>
-                            <RunnerVersionStatus support={support} />
-                            {supportStates[support.state].label}
+                        <span className={cn('inline-flex items-center gap-1 text-sm', supportStates[versionState(support, reported)].tone)}>
+                            <RunnerVersionStatus support={support} reported={reported} />
+                            {supportStates[versionState(support, reported)].label}
                         </span>
                     )}
                 </p>
                 <p className="text-muted-foreground text-sm">The GitHub Actions runner version new containers use.</p>
-                <p className="text-sm">{support ? supportText(support, dates) : 'The latest runner release has not been checked yet.'}</p>
+                <p className="text-sm">{support ? supportText(support, reported, dates) : 'The latest runner release has not been checked yet.'}</p>
                 <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                     {support && support.state !== 'current' && (
                         <GitHubLink href={runnerReleaseUrl(support.latest)}>Release notes for {support.latest}</GitHubLink>

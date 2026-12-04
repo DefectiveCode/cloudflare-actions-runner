@@ -128,6 +128,7 @@ test('card totals equal the chart sums and history rows for each period', async 
         repositories: [],
         runnerVersion,
         runnerSupport: null,
+        runnerDownload: null,
         update: null,
         lastJobs: { [repository.full_name]: iso(Math.max(later, at(1, 3600))) },
     });

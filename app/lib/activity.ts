@@ -10,7 +10,7 @@ import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
 import type { ProductUpdate } from './product';
 import type { Job } from './proof';
-import type { RunnerSupport } from './runner-version';
+import type { ReportedDownload, RunnerSupport } from './runner-version';
 
 export const problemReasons = {
     failed_to_start: {
@@ -57,6 +57,7 @@ export type Installation = Readonly<{
     repositories: readonly string[];
     runnerVersion: string;
     runnerSupport: RunnerSupport | null;
+    runnerDownload: ReportedDownload | null;
     update: ProductUpdate | null;
     lastJobs: Readonly<Record<string, string>>;
 }>;

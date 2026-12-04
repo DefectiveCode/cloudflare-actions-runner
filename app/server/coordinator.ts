@@ -489,10 +489,12 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async recordDownload(name: string, version: string, downloaded: boolean) {
-        const [launch] = this.ctx.storage.sql.exec<{ launched_at: number }>('SELECT launched_at FROM launches WHERE name = ?', name).toArray();
+        const [launch] = this.ctx.storage.sql
+            .exec<{ launchedAt: number; row: number }>('SELECT launched_at AS launchedAt, rowid AS row FROM launches WHERE name = ?', name)
+            .toArray();
         const latest = this.ctx.storage.kv.get<RunnerAttempt>('runner_attempt');
-        if (!launch || (latest && latest.launchedAt > launch.launched_at)) return;
-        this.ctx.storage.kv.put('runner_attempt', { version, downloaded, launchedAt: launch.launched_at } satisfies RunnerAttempt);
+        if (!launch || (latest && (latest.launchedAt - launch.launchedAt || latest.row - launch.row) > 0)) return;
+        this.ctx.storage.kv.put('runner_attempt', { version, downloaded, ...launch } satisfies RunnerAttempt);
         this.changed();
     }
 
