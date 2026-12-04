@@ -1,9 +1,18 @@
-import { expect, test } from 'bun:test';
-import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { expect, setSystemTime, test } from 'bun:test';
+import { onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from '@tanstack/react-router';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { RouteError } from '../app/components/app/route-error';
-import { endIncident, isUpdating, recover, retryWhileUpdating, trackUpdating, updatingWindowMs, withinUpdateWindow } from '../app/lib/updating';
+import {
+    endIncident,
+    isUpdating,
+    recover,
+    retryable,
+    retryWhileUpdating,
+    trackUpdating,
+    updatingWindowMs,
+    withinUpdateWindow,
+} from '../app/lib/updating';
 import { start } from './runtime';
 
 const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
@@ -130,4 +139,112 @@ test('a query such as the runner output stays pending through retries and then s
     expect(seen.slice(1, -1).every((state) => state === 'pending updating')).toBe(true);
     expect(seen.at(-1)).toBe('success');
     expect(attempts).toBe(6);
+});
+
+async function retriedAfterTheDeadline(pause: () => void, resume: () => void) {
+    const skew = await missingMethodError();
+    endIncident();
+    const queryClient = new QueryClient();
+    queryClient.mount();
+    let sent = 0;
+    await inBrowser(async () => {
+        const observer = new QueryObserver(queryClient, {
+            queryKey: ['history'],
+            queryFn: retryable(async () => {
+                sent++;
+                throw skew;
+            }),
+            retry: retryWhileUpdating,
+            retryDelay: 20,
+        });
+        const settled = Promise.withResolvers<void>();
+        let paused = false;
+        const unsubscribe = observer.subscribe(({ status, failureCount }) => {
+            if (status === 'error') settled.resolve();
+            else if (failureCount === 1 && !paused) {
+                paused = true;
+                pause();
+                setSystemTime(new Date(Date.now() + updatingWindowMs + 1));
+                setTimeout(resume, 50);
+            }
+        });
+        await settled.promise;
+        unsubscribe();
+    });
+    queryClient.unmount();
+    setSystemTime();
+    endIncident();
+    return sent;
+}
+
+test('no retry is sent once the deadline has passed, whether it waited out the delay or an offline spell', async () => {
+    expect(
+        await retriedAfterTheDeadline(
+            () => {},
+            () => {}
+        )
+    ).toBe(1);
+    expect(
+        await retriedAfterTheDeadline(
+            () => onlineManager.setOnline(false),
+            () => onlineManager.setOnline(true)
+        )
+    ).toBe(1);
+}, 10_000);
+
+test('recovering a route sends nothing while offline or past the deadline', async () => {
+    const skew = await missingMethodError();
+    endIncident();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let sent = 0;
+    await queryClient
+        .fetchQuery({
+            queryKey: ['board'],
+            queryFn: async () => {
+                sent++;
+                throw skew;
+            },
+        })
+        .catch(() => {});
+    let invalidated = 0;
+    const app = { invalidate: async () => void invalidated++ };
+
+    onlineManager.setOnline(false);
+    expect(await recover(queryClient, app)).toBe(false);
+    onlineManager.setOnline(true);
+    withinUpdateWindow(Date.now() - updatingWindowMs - 1);
+    expect(await recover(queryClient, app)).toBe(false);
+    expect([sent, invalidated]).toEqual([1, 0]);
+    endIncident();
+});
+
+test('an incident is let go when the failing query settles or is removed', async () => {
+    const skew = await missingMethodError();
+    const queryClient = new QueryClient();
+    const stop = trackUpdating(queryClient);
+    const expired = () => withinUpdateWindow(Date.now() - updatingWindowMs - 1);
+    const stillExpired = () => !withinUpdateWindow(Date.now());
+    const failOnce = (key: string, then: () => Promise<string>) => {
+        let calls = 0;
+        return queryClient
+            .fetchQuery({ queryKey: [key], queryFn: () => (calls++ ? then() : Promise.reject(skew)), retry: 1, retryDelay: 1 })
+            .catch(() => {});
+    };
+
+    endIncident();
+    expired();
+    await failOnce('other-error', () => Promise.reject(new Error('Not signed in')));
+    expect(stillExpired()).toBe(false);
+
+    endIncident();
+    const hanging = Promise.withResolvers<string>();
+    const pending = failOnce('removed', () => hanging.promise);
+    await Bun.sleep(20);
+    expired();
+    queryClient.removeQueries({ queryKey: ['removed'] });
+    expect(stillExpired()).toBe(false);
+    hanging.resolve('late');
+    await pending;
+    stop();
+    endIncident();
 });
