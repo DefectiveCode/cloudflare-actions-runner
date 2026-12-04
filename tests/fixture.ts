@@ -145,6 +145,10 @@ export class AdmissionCoordinator extends TestCoordinator {
         return running.filter(Boolean).length;
     }
 
+    async restart() {
+        this.ctx.abort();
+    }
+
     async seedReleases(releases: object[]) {
         this.ctx.storage.kv.put('runner_releases', releases);
     }
@@ -339,9 +343,10 @@ export class TestContainer extends Runner {
 
     protected intercepts: Map<string, Fetcher>;
 
-    async post(log: string, method = 'POST') {
+    async post(log: string, method = 'POST', download?: string) {
         const body = method === 'POST' ? log : undefined;
-        return (await this.intercepts.get('192.0.2.1')!.fetch('http://192.0.2.1/', { method, body })).status;
+        const headers: Record<string, string> = download ? { 'X-Runner-Download': download } : {};
+        return (await this.intercepts.get('192.0.2.1')!.fetch('http://192.0.2.1/', { method, body, headers })).status;
     }
 
     async skipReportWindow() {

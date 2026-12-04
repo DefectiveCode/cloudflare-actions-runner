@@ -48,6 +48,7 @@ export class Runner extends DurableObject<Env> {
                     RUNNER_DOWNLOAD_VERSION: download.version,
                     RUNNER_DOWNLOAD_SHA256: download.sha256,
                     RUNNER_DOWNLOAD_SECONDS: String(download.seconds),
+                    ...(download.expired && { RUNNER_BUILT_IN_EXPIRED: '1' }),
                 }),
             },
             enableInternet: true,
@@ -67,6 +68,12 @@ export class Runner extends DurableObject<Env> {
         if (Date.now() - this.reportedAt < reportWindowMs) return;
         this.reportedAt = Date.now();
         await installation(this.env).saveRunnerLog(this.ctx.id.name!, log);
+    }
+
+    async reportDownload(downloaded: boolean) {
+        if (this.ctx.storage.kv.get('downloadReported')) return;
+        this.ctx.storage.kv.put('downloadReported', true);
+        await installation(this.env).recordDownload(downloaded);
     }
 
     async isRunning() {

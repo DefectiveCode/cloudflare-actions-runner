@@ -116,3 +116,13 @@ test('the container’s own log files stay bounded however much the runner write
     expect(result.log.length).toBeLessThan(1_100_000);
     expect(result.log).toContain('last-line');
 }, 20_000);
+
+test('the outcome of a download is posted before the runner starts, and an expired built-in runner is named', async () => {
+    served = await archive((root) => install(root, 'latest'));
+    const downloaded = await boot(download(served));
+    expect(downloaded.sent).toContain('X-Runner-Download: ok');
+
+    const failed = await boot({ ...download(new Uint8Array()), RUNNER_BUILT_IN_EXPIRED: '1' });
+    expect(failed.sent).toContain('X-Runner-Download: failed');
+    expect(failed.log).toContain('past GitHub’s support cutoff');
+}, 20_000);

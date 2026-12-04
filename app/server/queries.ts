@@ -354,6 +354,7 @@ export function readSnapshot(
         limitsConfirmed,
         releases,
         productRelease,
+        downloadFailed,
         timeZone,
     }: {
         limits: Limits;
@@ -362,6 +363,7 @@ export function readSnapshot(
         limitsConfirmed: boolean;
         releases: RunnerRelease[];
         productRelease: ProductRelease | null;
+        downloadFailed: boolean;
         timeZone: string;
     }
 ): Snapshot {
@@ -391,7 +393,8 @@ export function readSnapshot(
         firstJob,
     };
     const { lastEventAt } = sql.exec<{ lastEventAt: string | null }>(`SELECT ${iso('MAX(received_at)')} AS lastEventAt FROM deliveries`).one();
-    const support = runnerSupport(runnerVersion, releases, snapshotAt);
+    const planned = runnerSupport(runnerVersion, releases, snapshotAt);
+    const support = planned?.download && downloadFailed ? { ...planned, state: 'download_failed' as const } : planned;
     const snapshot: Omit<Snapshot, 'series'> = {
         snapshotAt,
         timeZone,
@@ -399,7 +402,7 @@ export function readSnapshot(
             organization: app?.owner ?? seen?.full_name.split('/')[0] ?? '',
             appSlug: app?.slug ?? null,
             repositories: installed,
-            runnerVersion: support?.state === 'downloading' ? support.latest : runnerVersion,
+            runnerVersion: support?.state === 'downloading' ? support.download! : runnerVersion,
             runnerSupport: support,
             update: productUpdate(productRelease, typeof __SOURCE_REPOSITORY__ === 'string' ? __SOURCE_REPOSITORY__ : undefined),
             lastJobs: Object.fromEntries(

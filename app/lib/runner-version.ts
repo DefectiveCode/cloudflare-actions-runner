@@ -1,8 +1,13 @@
-export type RunnerRelease = Readonly<{ version: string; publishedAt: string; sha256?: string }>;
+export type RunnerRelease = Readonly<{ version: string; publishedAt: string; sha256?: string | null }>;
 
-export type RunnerDownload = Readonly<{ version: string; sha256: string; seconds: number }>;
+export type RunnerDownload = Readonly<{ version: string; sha256: string; seconds: number; expired: boolean }>;
 
-export type RunnerSupport = Readonly<{ state: 'current' | 'behind' | 'downloading' | 'unsupported'; latest: string; deadline: string | null }>;
+export type RunnerSupport = Readonly<{
+    state: 'current' | 'behind' | 'downloading' | 'download_failed' | 'unsupported';
+    latest: string;
+    deadline: string | null;
+    download?: string;
+}>;
 
 export const staleAfterDays = 7;
 export const supportDays = 63;
@@ -18,19 +23,31 @@ const day = 86_400_000;
 
 export const compareVersions = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 
+const newest = (releases: readonly RunnerRelease[]) =>
+    releases.reduce((best, release) => (compareVersions(release.version, best.version) > 0 ? release : best));
+
+const newerThan = (version: string, releases: readonly RunnerRelease[]) =>
+    releases.filter((release) => compareVersions(release.version, version) > 0);
+
+const supportEnds = (version: string, releases: readonly RunnerRelease[]) =>
+    Math.min(...newerThan(version, releases).map(({ publishedAt }) => Date.parse(publishedAt))) + supportDays * day;
+
 export function runnerSupport(installed: string, releases: readonly RunnerRelease[], now: string): RunnerSupport | null {
     if (!releases.length) return null;
-    const newer = releases.filter(({ version }) => compareVersions(version, installed) > 0);
+    const newer = newerThan(installed, releases);
     if (!newer.length) return { state: 'current', latest: installed, deadline: null };
-    const latest = newer.reduce((best, release) => (compareVersions(release.version, best.version) > 0 ? release : best));
-    const deadline = Math.min(...newer.map(({ publishedAt }) => Date.parse(publishedAt))) + supportDays * day;
+    const latest = newest(newer);
+    const at = Date.parse(now);
+    const deadline = supportEnds(installed, releases);
     const own = releases.find(({ version }) => version === installed);
     const behind = !own || Date.parse(latest.publishedAt) - Date.parse(own.publishedAt) > staleAfterDays * day;
-    const downloading = latest.sha256 && Date.parse(now) > deadline - downloadLeadDays * day;
+    const usable = newer.filter(({ version, sha256 }) => sha256 && at <= supportEnds(version, releases));
+    const download = at > deadline - downloadLeadDays * day && usable.length ? newest(usable).version : undefined;
     return {
-        state: downloading ? 'downloading' : Date.parse(now) > deadline ? 'unsupported' : behind ? 'behind' : 'current',
+        state: download ? 'downloading' : at > deadline ? 'unsupported' : behind ? 'behind' : 'current',
         latest: latest.version,
         deadline: new Date(deadline).toISOString(),
+        ...(download && { download }),
     };
 }
 
@@ -41,7 +58,11 @@ export function runnerDownload(
     unclaimedMinutes: number
 ): RunnerDownload | undefined {
     const support = runnerSupport(installed, releases, now);
-    if (support?.state !== 'downloading') return;
-    const { sha256 } = releases.find(({ version }) => version === support.latest)!;
-    return { version: support.latest, sha256: sha256!, seconds: Math.round(unclaimedMinutes * 60 * downloadShareOfUnclaimed) };
+    if (!support?.download) return;
+    return {
+        version: support.download,
+        sha256: releases.find(({ version }) => version === support.download)!.sha256!,
+        seconds: Math.round(unclaimedMinutes * 60 * downloadShareOfUnclaimed),
+        expired: Date.parse(now) > Date.parse(support.deadline!),
+    };
 }

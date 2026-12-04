@@ -7,7 +7,7 @@ import type { Health, Installation } from '~/lib/activity';
 
 export const Route = createFileRoute('/_owner/playground/health')({ ssr: false, component: Playground });
 
-const states = ['current', 'behind', 'downloading', 'unsupported'] as const;
+const states = ['current', 'behind', 'downloading', 'download_failed', 'unsupported'] as const;
 
 function mock(now: number) {
     const health: Health = { status: 'verified', lastEventAt: new Date(now - 120_000).toISOString() };

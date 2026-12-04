@@ -68,10 +68,13 @@ if [ -n "$RUNNER_DOWNLOAD_VERSION" ]; then
     if fetch_runner; then
         rm -rf bin externals
         mv -f "$staging"/* .
+        outcome=ok
         echo "Downloaded runner $RUNNER_DOWNLOAD_VERSION"
     else
-        echo "Runner $RUNNER_DOWNLOAD_VERSION could not be downloaded; starting the built-in runner"
+        outcome=failed
+        echo "Runner $RUNNER_DOWNLOAD_VERSION could not be downloaded; starting the built-in runner${RUNNER_BUILT_IN_EXPIRED:+, which is past GitHub’s support cutoff}"
     fi
+    curl --silent --max-time 5 --request POST --header "X-Runner-Download: $outcome" http://192.0.2.1/ > /dev/null
     rm -rf "$archive" "$staging"
 fi
 

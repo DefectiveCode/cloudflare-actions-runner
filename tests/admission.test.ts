@@ -3,6 +3,7 @@ import type { Miniflare } from 'miniflare';
 import { result } from '../app/lib/activity';
 import type { AdmissionCoordinator, TestContainer } from './fixture';
 import { repository, workflowJob } from './payloads';
+import { runnerVersion } from '../app/lib/cloudflare';
 import { bundle, coordinator, start, storage } from './runtime';
 
 let runtime: Miniflare;
@@ -763,6 +764,7 @@ test('once the built-in runner nears the end of support, new containers are told
         RUNNER_DOWNLOAD_VERSION: '999.0.0',
         RUNNER_DOWNLOAD_SHA256: 'archive-digest',
         RUNNER_DOWNLOAD_SECONDS: '90',
+        RUNNER_BUILT_IN_EXPIRED: '1',
     });
     expect((await stub.snapshot(1)).installation).toMatchObject({ runnerVersion: '999.0.0', runnerSupport: { state: 'downloading' } });
 });
@@ -813,4 +815,39 @@ test('a launch accepts only a posted report, once per window, capped at sixteen 
     expect(await kept()).toBe('next window');
     expect(await stored()).toBe('next window');
     await host.dispose();
+});
+
+test('a runner that fell back to the built-in version is what health shows, until a download succeeds', async () => {
+    const host = await boot();
+    const { stub, send, launches, starts, container } = await installation('installation', host);
+    await stub.saveSettings({ concurrent: 2, unclaimed: 5, lifetime: 60, retries: 3 });
+    await stub.seedReleases([{ version: '999.0.0', publishedAt: new Date(Date.now() - 55 * 86_400_000).toISOString(), sha256: 'digest' }]);
+    await send(1);
+    await send(2);
+    const [first, second] = await launches();
+    expect((await starts(first.name))[0].env).not.toHaveProperty('RUNNER_BUILT_IN_EXPIRED');
+    const health = async () => (await stub.snapshot(1)).installation;
+
+    await container(first.name).post('', 'POST', 'failed');
+    expect(await health()).toMatchObject({ runnerVersion, runnerSupport: { state: 'download_failed' } });
+    await container(first.name).post('', 'POST', 'ok');
+    expect(await health()).toMatchObject({ runnerVersion, runnerSupport: { state: 'download_failed' } });
+    await container(second.name).post('', 'POST', 'ok');
+    expect(await health()).toMatchObject({ runnerVersion: '999.0.0', runnerSupport: { state: 'downloading' } });
+    await host.dispose();
+});
+
+test('a release list cached without digests is read again at the next start rather than after a day', async () => {
+    const { stub } = await installation('releases-stale');
+    const check = async (owner: typeof stub) => {
+        await owner.makeTickDue();
+        await owner.tick();
+        await owner.releasesSettled();
+    };
+    await check(stub);
+    await stub.seedReleases([{ version: '999.0.0', publishedAt: new Date().toISOString() }]);
+    await stub.restart().catch(() => {});
+    const restarted = (await installation('releases-stale')).stub;
+    await check(restarted);
+    expect(await restarted.releaseCheckCount()).toBe(1);
 });

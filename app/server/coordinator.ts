@@ -172,6 +172,8 @@ export class Coordinator extends DurableObject<Env> {
         super(ctx, env);
         this.db = drizzle(ctx.storage);
         this.migrateStorage();
+        const releases = ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [];
+        if (releases.some((release) => !('sha256' in release))) ctx.storage.kv.delete('releases_next_check');
         this.github = this.storedClient();
         if (!ctx.storage.kv.get('checks_since')) ctx.storage.kv.put('checks_since', Date.now());
         if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
@@ -414,6 +416,7 @@ export class Coordinator extends DurableObject<Env> {
             limitsConfirmed: this.ctx.storage.kv.get('settings') !== undefined,
             releases: this.ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [],
             productRelease: this.ctx.storage.kv.get<ProductRelease | null>('product_release') ?? null,
+            downloadFailed: this.ctx.storage.kv.get<boolean>('runner_download_failed') ?? false,
         });
     }
 
@@ -483,6 +486,11 @@ export class Coordinator extends DurableObject<Env> {
 
     async saveRunnerLog(name: string, log: string) {
         this.ctx.storage.sql.exec('UPDATE launches SET log = ? WHERE name = ? AND stopped_at IS NULL', log, name);
+    }
+
+    async recordDownload(downloaded: boolean) {
+        this.ctx.storage.kv.put('runner_download_failed', !downloaded);
+        this.changed();
     }
 
     async runnerOutput(name: string): Promise<RunnerOutput> {

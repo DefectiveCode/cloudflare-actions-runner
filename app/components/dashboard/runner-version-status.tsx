@@ -7,16 +7,20 @@ export const supportStates = {
     current: { label: 'Up to date', icon: 'check', tone: 'text-success' },
     behind: { label: 'Update available', icon: 'triangle-exclamation', tone: 'text-warning' },
     downloading: { label: 'Downloading at start', icon: 'download', tone: 'text-warning' },
+    download_failed: { label: 'Download failed', icon: 'xmark', tone: 'text-destructive' },
     unsupported: { label: 'No longer supported', icon: 'xmark', tone: 'text-destructive' },
 };
 
-export function supportText({ state, latest, deadline }: RunnerSupport, { shortDate }: Dates) {
+export function supportText({ state, latest, deadline, download }: RunnerSupport, { shortDate }: Dates) {
     if (!deadline) return 'This is the latest actions/runner release.';
     const date = shortDate(deadline);
     const rule = `GitHub stops assigning jobs to a self-hosted runner ${supportDays} days after a newer release`;
     const fallback = `Runners do not update themselves, so from ${downloadLeadDays} days before then each new runner downloads the latest release when it starts.`;
+    if (state === 'download_failed') {
+        return `The last new runner could not download ${download} and ran the version built into this installation. ${rule}: about ${date} for that version. Update this installation to build ${latest} in.`;
+    }
     if (state === 'downloading') {
-        return `${rule}: about ${date} for the version built into this installation. Each new runner downloads ${latest} before its job, which slows startup. Update this installation to build it in.`;
+        return `${rule}: about ${date} for the version built into this installation. Each new runner downloads ${download} before its job, which slows startup. Update this installation to build it in.`;
     }
     if (state === 'unsupported') return `${rule}. For this version that was about ${date}. Update this installation to get runner ${latest}.`;
     if (state === 'behind') return `Runner ${latest} is more than ${staleAfterDays} days newer. ${rule}: about ${date} for this version. ${fallback}`;

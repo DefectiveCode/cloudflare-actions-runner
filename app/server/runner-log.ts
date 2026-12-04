@@ -22,7 +22,10 @@ async function readCapped(request: Request) {
 export class RunnerLog extends WorkerEntrypoint<Env, Props> {
     async fetch(request: Request) {
         if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
-        await this.env.RUNNERS.getByName(this.ctx.props.name).report(cleanRunnerLog(await readCapped(request)));
+        const runner = this.env.RUNNERS.getByName(this.ctx.props.name);
+        const download = request.headers.get('X-Runner-Download');
+        if (download) await runner.reportDownload(download === 'ok');
+        else await runner.report(cleanRunnerLog(await readCapped(request)));
         return new Response(null, { status: 204 });
     }
 }
