@@ -11,7 +11,10 @@ export function RunnerOutputView({ log, exit }: RunnerOutput): ReactNode {
                 <pre
                     tabIndex={0}
                     aria-label="Runner output"
-                    className={cn('bg-night overflow-auto px-3 py-2 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-white/90', logBox)}
+                    className={cn(
+                        'bg-night overflow-auto px-3 py-2 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-white/90',
+                        logBox
+                    )}
                 >
                     {log}
                 </pre>

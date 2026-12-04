@@ -76,7 +76,16 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
         labels: ['cloudflare=42/runner=standard-3'],
     });
     expect(await starts(first[0].name)).toEqual([
-        { image: 'test-image', instance: 'standard-3', env: { ACTIONS_RUNNER_INPUT_JITCONFIG: `jit-${first[0].name}`, ACTIONS_RUNNER_RETURN_VERSION_DEPRECATED_EXIT_CODE: '1', ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT: '0' }, enableInternet: true },
+        {
+            image: 'test-image',
+            instance: 'standard-3',
+            env: {
+                ACTIONS_RUNNER_INPUT_JITCONFIG: `jit-${first[0].name}`,
+                ACTIONS_RUNNER_RETURN_VERSION_DEPRECATED_EXIT_CODE: '1',
+                ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT: '0',
+            },
+            enableInternet: true,
+        },
     ]);
 
     await send(1, {}, repository, 'delivery-0');

@@ -104,7 +104,8 @@ export const getRunnerOutput = createServerFn({ method: 'GET' })
         return { log, exit };
     });
 
-export const runnerOutputQuery = (name: string) => queryOptions({ queryKey: ['runner-output', name], queryFn: () => getRunnerOutput({ data: { name } }) });
+export const runnerOutputQuery = (name: string) =>
+    queryOptions({ queryKey: ['runner-output', name], queryFn: () => getRunnerOutput({ data: { name } }) });
 
 export const snapshotQuery = (days: Period = defaultPeriod) =>
     queryOptions({ queryKey: [...snapshotKey, days], queryFn: () => getSnapshot({ data: { days } }), refetchInterval: fallbackRefetchMs });

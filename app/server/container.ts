@@ -74,8 +74,7 @@ export class Runner extends DurableObject<Env> {
     }
 
     protected async observeExit(container: Container) {
-        const exit = (error?: Error) =>
-            container.running ? undefined : installation(this.env).exited(this.ctx.id.name!, error && exitText(error));
+        const exit = (error?: Error) => (container.running ? undefined : installation(this.env).exited(this.ctx.id.name!, error && exitText(error)));
         await container.monitor().then(() => exit(), exit);
     }
 }
