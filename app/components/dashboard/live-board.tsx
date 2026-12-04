@@ -6,7 +6,6 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Help } from '~/components/dashboard/job-field';
 import { EstimateBar } from '~/components/dashboard/estimate-bar';
 import { StatusDot } from '~/components/dashboard/status-dot';
-import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
@@ -243,26 +242,37 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
     }, [element, page, query.show, query.group]);
     return (
         <Card role="region" aria-labelledby="live-title" className="min-w-0 gap-3 py-4 sm:py-5">
-            <CardHeader className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 sm:px-5">
-                <div>
+            <CardHeader className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 px-4 sm:px-5">
+                <div className="min-w-0">
                     <p className="eyebrow">Right now</p>
                     <CardTitle className="section-title mt-2">
                         <h2 id="live-title">Live board</h2>
                     </CardTitle>
+                    <ul
+                        aria-label="Runner counts"
+                        className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] tabular-nums"
+                    >
+                        <li className="flex items-center gap-1.5">
+                            <StatusDot className={dots.running} />
+                            {running} running
+                        </li>
+                        <li className="flex items-center gap-1.5">
+                            <StatusDot className={dots.waiting} />
+                            {pending} pending
+                        </li>
+                        <li>limit {limits.concurrent}</li>
+                        {idle > 0 && (
+                            <li className="flex items-center gap-1">
+                                {quantity(idle, 'idle runner')} holding a slot
+                                <Help field="idle runners">
+                                    Runners counted against the concurrent limit with no job on this board: booting or waiting with no queued job to
+                                    take, or stopping.
+                                </Help>
+                            </li>
+                        )}
+                    </ul>
                 </div>
-                <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                    {idle > 0 && (
-                        <p className="text-muted-foreground flex items-center gap-1 text-xs">
-                            {quantity(idle, 'idle runner')} holding a slot
-                            <Help field="idle runners">
-                                Runners counted against the concurrent limit with no job on this board: booting or waiting with no queued job to take,
-                                or stopping.
-                            </Help>
-                        </p>
-                    )}
-                    <Badge variant="outline" className="text-muted-foreground font-mono">
-                        {running} running · {pending} pending · limit {limits.concurrent}
-                    </Badge>
+                <div className="flex flex-wrap items-center gap-2">
                     <Segmented label="Show jobs" value={query.show} options={boardShows} onChange={(show) => onQuery({ ...query, show, page: 1 })} />
                     <Segmented
                         label="Group cards"
@@ -271,10 +281,24 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
                         onChange={(group) => onQuery({ ...query, group, page: 1 })}
                     />
                     <div className="flex gap-1">
-                        <Button variant="outline" size="icon" aria-label="Scroll board left" disabled={edges.start} onClick={() => scroll(-1)}>
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            className="size-10.5"
+                            aria-label="Scroll board left"
+                            disabled={edges.start}
+                            onClick={() => scroll(-1)}
+                        >
                             <Icon name="chevron-left" size={12} />
                         </Button>
-                        <Button variant="outline" size="icon" aria-label="Scroll board right" disabled={edges.end} onClick={() => scroll(1)}>
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            className="size-10.5"
+                            aria-label="Scroll board right"
+                            disabled={edges.end}
+                            onClick={() => scroll(1)}
+                        >
                             <Icon name="chevron-right" size={12} />
                         </Button>
                     </div>
