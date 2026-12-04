@@ -773,9 +773,10 @@ test('a runner’s reported output stays with a problem launch and is dropped on
     await send(1);
     await send(2);
     const [good, bad] = await launches();
-    await container(good.name).report('good output');
-    await container(bad.name).report('first report');
-    await container(bad.name).report('\x1b[31mlast report\x1b[0m');
+    await container(good.name).post('good output');
+    await container(bad.name).post('first report');
+    await container(bad.name).skipReportWindow();
+    await container(bad.name).post('\x1b[31mlast report\x1b[0m');
     expect(await stub.runnerOutput(String(bad.name))).toEqual({ log: 'last report', exit: null });
 
     await send(2, running(bad.runner_id));
@@ -784,10 +785,32 @@ test('a runner’s reported output stays with a problem launch and is dropped on
     await send(1, running(good.runner_id));
     await send(1, { ...done, runner_id: good.runner_id });
     await until(async () => (await launches()).every((row) => row.stopped_at !== null));
-    await container(bad.name).report('too late');
+    await container(bad.name).skipReportWindow();
+    await container(bad.name).post('too late');
     await stub.makeTickDue();
     await stub.tick();
     expect(await stub.runnerOutput(String(good.name))).toEqual({ log: null, exit: null });
     expect(await stub.runnerOutput(String(bad.name))).toEqual({ log: 'last report', exit: 'The container exited with code 1.' });
+    await host.dispose();
+});
+
+test('a launch accepts only a posted report, once per window, capped at sixteen kilobytes', async () => {
+    const host = await boot();
+    const { stub, send, launches, container } = await installation('installation', host);
+    await send(1);
+    const [{ name }] = await launches();
+    const stored = async () => (await stub.runnerOutput(String(name))).log;
+    const kept = async () => (await (await storage(host, 'AdmissionCoordinator')).exec('SELECT log FROM launches'))[0].log as string | null;
+    expect(await container(name).post('', 'GET')).toBe(405);
+    expect(await kept()).toBeNull();
+
+    await container(name).post('é'.repeat(100_000));
+    expect(new TextEncoder().encode((await kept())!).length).toBe(16 * 1024);
+    await container(name).post('flood');
+    expect(await kept()).not.toBe('flood');
+    await container(name).skipReportWindow();
+    await container(name).post('next window');
+    expect(await kept()).toBe('next window');
+    expect(await stored()).toBe('next window');
     await host.dispose();
 });

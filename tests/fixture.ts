@@ -339,8 +339,13 @@ export class TestContainer extends Runner {
 
     protected intercepts: Map<string, Fetcher>;
 
-    async report(log: string) {
-        await this.intercepts.get('192.0.2.1')!.fetch('http://192.0.2.1/', { method: 'POST', body: log });
+    async post(log: string, method = 'POST') {
+        const body = method === 'POST' ? log : undefined;
+        return (await this.intercepts.get('192.0.2.1')!.fetch('http://192.0.2.1/', { method, body })).status;
+    }
+
+    async skipReportWindow() {
+        this.reportedAt = 0;
     }
 
     async starts() {

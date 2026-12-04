@@ -5,14 +5,26 @@ exec 3>&1
 exec > >(tee -a "$log") 2>&1
 
 send() {
+    date +%s > "$log.sent"
     tail -c 16384 "$log" | curl --silent --max-time 5 --data-binary @- http://192.0.2.1/ > /dev/null
 }
 
+trim() {
+    for file in "$log" "$daemon_log"; do
+        if [ -f "$file" ] && [ "$(wc -c < "$file")" -gt 1048576 ]; then
+            tail -c 65536 "$file" > "$file.tail" && cat "$file.tail" > "$file"
+            rm -f "$file.tail"
+        fi
+    done
+}
+
 report() {
-    local sent=0 size
-    while sleep 30; do
-        size=$(stat --format=%s "$log")
-        [ "$size" != "$sent" ] && send && sent=$size
+    local sent='' current ticks=0
+    while sleep 5; do
+        trim
+        ((++ticks % 6)) && continue
+        current=$(tail -c 16384 "$log" | cksum)
+        [ "$current" != "$sent" ] && send && sent=$current
     done
 }
 
@@ -22,11 +34,14 @@ reporter=$!
 finish() {
     sleep 1
     kill "$reporter"
+    trim
+    local wait=$(($(cat "$log.sent" 2> /dev/null || echo 0) + 21 - $(date +%s)))
+    [ "$wait" -gt 0 ] && sleep "$wait"
     send
     exit "$1"
 }
 
-sudo dockerd > >(tee "$daemon_log" >&3) 2>&1 &
+sudo dockerd > >(tee -a "$daemon_log" >&3) 2>&1 &
 daemon=$!
 until docker info > /dev/null 2>&1; do
     if [ ! -d "/proc/$daemon" ]; then

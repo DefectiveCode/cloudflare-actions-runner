@@ -1,6 +1,5 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { cleanRunnerLog } from '../lib/runner-log';
-import { installation } from './coordinator';
+import { cleanRunnerLog, runnerLogLimit } from '../lib/runner-log';
 import type { Env } from './env';
 
 export const runnerLogAddress = '192.0.2.1';
@@ -9,9 +8,21 @@ type Props = { name: string };
 
 export type RunnerLogBinding = (options: { props: Props }) => Fetcher;
 
+async function readCapped(request: Request) {
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    let size = 0;
+    for await (const chunk of request.body ?? []) {
+        chunks.push(chunk.subarray(0, runnerLogLimit - size));
+        size += chunk.byteLength;
+        if (size >= runnerLogLimit) break;
+    }
+    return new Blob(chunks).text();
+}
+
 export class RunnerLog extends WorkerEntrypoint<Env, Props> {
     async fetch(request: Request) {
-        await installation(this.env).saveRunnerLog(this.ctx.props.name, cleanRunnerLog(await request.text()));
+        if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+        await this.env.RUNNERS.getByName(this.ctx.props.name).report(cleanRunnerLog(await readCapped(request)));
         return new Response(null, { status: 204 });
     }
 }

@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { RunnerOutputView } from '../app/components/dashboard/runner-output';
-import { cleanRunnerLog, exitText, runnerLogLimit } from '../app/lib/runner-log';
+import { cleanRunnerLog, exitText } from '../app/lib/runner-log';
 
-test('runner output keeps only the last bytes as plain text, and a failed exit names its code', () => {
+test('runner output is kept as plain text, and a failed exit names its code', () => {
     expect(cleanRunnerLog('\x1b[32mok\x1b[0m\r\n\x00\x07done\tnow\n')).toBe('ok\ndone\tnow\n');
-    expect(cleanRunnerLog(`dropped${'x'.repeat(runnerLogLimit)}`)).toBe('x'.repeat(runnerLogLimit));
+    expect(cleanRunnerLog('half a charac\uFFFD')).toBe('half a charac');
     expect(exitText(Object.assign(new Error('exit'), { exitCode: 7 }))).toBe(
         'The container exited with code 7: GitHub no longer accepts this runner version.'
     );

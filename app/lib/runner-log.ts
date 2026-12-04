@@ -4,10 +4,9 @@ export type RunnerOutput = Readonly<{ log: string | null; exit: string | null }>
 
 export const cleanRunnerLog = (log: string) =>
     log
-        .slice(-runnerLogLimit)
         .replace(/\x1b\[[\d;?]*[a-zA-Z]/g, '')
         .replace(/\r\n?/g, '\n')
-        .replace(/[^\P{Cc}\n\t]/gu, '');
+        .replace(/\uFFFD|[^\P{Cc}\n\t]/gu, '');
 
 export const exitText = (error: Error & { exitCode?: number }) => {
     if (error.exitCode === undefined) return error.message;

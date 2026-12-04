@@ -8,10 +8,13 @@ import { runnerLogAddress, type RunnerLogBinding } from './runner-log';
 
 type Launch = { lifetimeMs: number };
 
+const reportWindowMs = 20 * 1000;
 const inactivityCapMs = 6 * 60 * 60 * 1000;
 const inactivityTimeout = (lifetimeMs: number) => Math.min(lifetimeMs, inactivityCapMs);
 
 export class Runner extends DurableObject<Env> {
+    protected reportedAt = 0;
+
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
         const container = ctx.container;
@@ -58,6 +61,12 @@ export class Runner extends DurableObject<Env> {
     async alarm() {
         await this.destroyContainer();
         await this.ctx.storage.deleteAll();
+    }
+
+    async report(log: string) {
+        if (Date.now() - this.reportedAt < reportWindowMs) return;
+        this.reportedAt = Date.now();
+        await installation(this.env).saveRunnerLog(this.ctx.id.name!, log);
     }
 
     async isRunning() {

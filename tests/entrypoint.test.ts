@@ -38,12 +38,13 @@ async function archive(prepare: (root: string) => Promise<unknown>) {
     return new Uint8Array(await new Response(packed.stdout).arrayBuffer());
 }
 
-async function boot(env: Record<string, string> = {}) {
+async function boot(env: Record<string, string> = {}, runner?: string) {
     const root = await mkdtemp(join(tmpdir(), 'entrypoint-'));
     directories.push(root);
     const [home, fake, temporary] = ['home', 'fake', 'tmp'].map((name) => join(root, name));
     await Promise.all([fake, temporary].map((path) => mkdir(path)));
     await install(home, 'built-in');
+    if (runner) await script(join(home, 'run.sh'), runner);
     await script(join(fake, 'sudo'), 'exit 0');
     await script(join(fake, 'docker'), 'exit 0');
     await script(
@@ -108,4 +109,10 @@ test('an archive that fails to unpack or lacks the runner leaves the built-in in
         expect(result.log).toContain('ran built-in');
         expect(result.log).not.toContain('Downloaded runner');
     }
+}, 20_000);
+
+test('the container’s own log files stay bounded however much the runner writes', async () => {
+    const result = await boot({}, "head -c 3000000 /dev/zero | tr '\\0' x; echo; echo last-line; sleep 8");
+    expect(result.log.length).toBeLessThan(1_100_000);
+    expect(result.log).toContain('last-line');
 }, 20_000);
