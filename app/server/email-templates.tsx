@@ -48,7 +48,9 @@ type FrameProps = { origin: string; preview: string; title: string; unsubscribeU
 function Frame({ origin, preview, title, unsubscribeUrl, children }: FrameProps): ReactNode {
     return (
         <Html lang="en">
-            <Head />
+            <Head>
+                <meta name="viewport" content="width=device-width, initial-scale=1" />
+            </Head>
             <Preview>{preview}</Preview>
             <Body style={{ margin: 0, padding: '24px 8px', backgroundColor: color.background, fontFamily: font }}>
                 <Container style={{ maxWidth: 600, backgroundColor: color.card, border: `1px solid ${color.border}`, borderRadius: 12 }}>
