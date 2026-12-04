@@ -1,20 +1,18 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { RepositoryLink } from '~/components/app/github-link';
 import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
+import { CreateAppForm } from '~/components/dashboard/create-app-form';
 import { External } from '~/components/dashboard/external';
 import { WorkflowBuilder } from '~/components/dashboard/workflow-builder';
 import { Help } from '~/components/dashboard/job-field';
 import { LimitsForm } from '~/components/dashboard/limits-form';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
-import { Input } from '~/components/ui/input';
-import { Label } from '~/components/ui/label';
-import { validatedForm } from '~/lib/form';
-import { appEvents, appInstallUrl, appName, appNameLimit, appPermissions, appSchema } from '~/lib/github-app';
+import { appEvents, appInstallUrl, appPermissions } from '~/lib/github-app';
 import { quantity } from '~/lib/jobs';
-import { startInstallation, startManifest } from '~/lib/snapshot';
+import { startInstallation } from '~/lib/snapshot';
 import { cn } from '~/lib/utils';
 import type { Installation } from '~/lib/activity';
 import type { Limits } from '~/lib/limits';
@@ -37,71 +35,6 @@ function Complete({ children }: { children: ReactNode }): ReactNode {
             <Icon name="check" size={14} className="shrink-0" />
             {children}
         </p>
-    );
-}
-
-function postManifest({ action, manifest }: { action: string; manifest: string }): void {
-    const form = Object.assign(document.createElement('form'), { method: 'post', action });
-    form.appendChild(Object.assign(document.createElement('input'), { type: 'hidden', name: 'manifest', value: manifest }));
-    document.body.appendChild(form);
-    form.submit();
-}
-
-function CreateAppForm({ organization, label }: { organization: string; label: string }): ReactNode {
-    const [name, setName] = useState('');
-    const start = useServerFn(startManifest);
-    const mutation = useMutation({
-        mutationFn: (data: { organization: string; name: string }) => start({ data }),
-        onSuccess: postManifest,
-    });
-    useEffect(() => setName(appName(location.host)), []);
-
-    function create(event: FormEvent<HTMLFormElement>): void {
-        event.preventDefault();
-        const app = validatedForm(appSchema, event.currentTarget);
-        if (app) mutation.mutate(app);
-    }
-
-    return (
-        <form onSubmit={create} onInput={(event) => (event.target as HTMLInputElement).setCustomValidity('')} className="space-y-4">
-            <div className="space-y-1.5">
-                <Label htmlFor="app-organization">GitHub organization</Label>
-                <Input
-                    id="app-organization"
-                    name="organization"
-                    defaultValue={organization}
-                    required
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    className="h-11 font-mono"
-                />
-            </div>
-            <div className="space-y-1.5">
-                <Label htmlFor="app-name">App name</Label>
-                <Input
-                    id="app-name"
-                    name="name"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    required
-                    maxLength={appNameLimit}
-                    aria-describedby="app-name-hint"
-                    className="h-11 font-mono"
-                />
-                <p id="app-name-hint" className="text-muted-foreground text-xs">
-                    Must be unique across GitHub.
-                </p>
-            </div>
-            {mutation.error && (
-                <p role="alert" className="text-destructive text-sm">
-                    {mutation.error.message}
-                </p>
-            )}
-            <Button type="submit" variant="brand" disabled={mutation.isPending} className="min-h-11">
-                <Icon name="github" size={16} />
-                {label}
-            </Button>
-        </form>
     );
 }
 

@@ -4,17 +4,26 @@ import { Shell } from '~/components/app/shell';
 import { UninstallDialog } from '~/components/dashboard/uninstall-dialog';
 import { UninstallSteps } from '~/components/dashboard/uninstall-steps';
 import { SectionCard } from '~/components/app/section-card';
-import { getRegisteredApp, verifyOwner } from '~/lib/auth';
+import { getRegisteredApp, verifyMember } from '~/lib/auth';
+import { adminOnly } from '~/lib/member';
 import type { Uninstalled } from '~/server/coordinator';
 
-export const Route = createFileRoute('/uninstall')({ beforeLoad: () => verifyOwner(), loader: () => getRegisteredApp(), component: Uninstall });
+export const Route = createFileRoute('/uninstall')({
+    beforeLoad: async () => {
+        const context = await verifyMember();
+        adminOnly({ context });
+        return context;
+    },
+    loader: () => getRegisteredApp(),
+    component: Uninstall,
+});
 
 const drain = [
     'Stops starting new runners.',
     'Stops every runner container. Jobs that are still running fail.',
     'Removes runner registrations still listed on GitHub.',
-    'Uninstalls the GitHub App from your organization.',
-    'Erases everything stored by this installation, including job history, and signs you out.',
+    'Uninstalls the GitHub App from your account or organization.',
+    'Erases everything stored by this installation, including job history, and signs everyone out.',
 ];
 
 function Uninstall(): ReactNode {

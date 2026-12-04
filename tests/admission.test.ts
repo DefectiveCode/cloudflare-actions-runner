@@ -10,7 +10,7 @@ let runtime: Miniflare;
 async function boot() {
     const booted = start(await bundle('tests/fixture.ts'), {
         durableObjects: {
-            COORDINATOR: { className: 'AdmissionCoordinator', useSQLite: true },
+            CONTROLLER: { className: 'AdmissionCoordinator', useSQLite: true },
             RUNNERS: { className: 'TestContainer', useSQLite: true },
         },
     });
@@ -670,7 +670,7 @@ test('uninstalling stops containers, then removes registrations, then the instal
 
     await stub.refuseDelete(false);
     await stub.idle();
-    expect(await stub.uninstall()).toEqual({ app: { owner: 'DefectiveCode', slug: 'runner-test' } });
+    expect(await stub.uninstall()).toEqual({ app: { owner: 'DefectiveCode', slug: 'runner-test', personal: false } });
     const removed = await stub.removed();
     expect(removed.at(-1)).toBe('installation');
     expect(removed.slice(0, -1).every((entry) => entry.endsWith('with 0 containers running'))).toBe(true);

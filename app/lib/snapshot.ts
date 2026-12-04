@@ -1,27 +1,27 @@
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
-import { getCookie, getRequestUrl } from '@tanstack/react-start/server';
+import { getRequestUrl } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import { defaultPeriod, historyPeriod, periodSchema, type Board, type BoardQuery, type Period, type Snapshot } from './activity';
-import { requireOwner } from './auth';
+import { adminOnlyMessage, forbid, requireAdmin, requireAppCreator, requireMember } from './auth';
 import { boardKey, limitsKey, runRecordsKey, searchKey, snapshotKey } from './live-refresh';
 import { appManifest, appSchema, registrationUrl, type AppAccess } from './github-app';
 import { limitsSchema, type Limits } from './limits';
 import { searchSchema, type SearchResults } from './search';
-import { fallbackRefetchMs, sessionCookie } from './session';
+import { fallbackRefetchMs } from './session';
 import { installation } from '../server/coordinator';
 import type { Env } from '../server/env';
 
 const coordinator = () => installation(env as unknown as Env);
 
 export const getSnapshot = createServerFn({ method: 'GET' })
-    .middleware([requireOwner])
+    .middleware([requireMember])
     .validator(periodSchema)
     .handler(async ({ data }): Promise<Snapshot> => await coordinator().snapshot(data.days));
 
 export const search = createServerFn({ method: 'GET' })
-    .middleware([requireOwner])
+    .middleware([requireMember])
     .validator(searchSchema)
     .handler(async ({ data }): Promise<SearchResults> => await coordinator().search(data.query));
 
@@ -32,7 +32,7 @@ const boardSchema = z.object({
 });
 
 export const getBoard = createServerFn({ method: 'GET' })
-    .middleware([requireOwner])
+    .middleware([requireMember])
     .validator(boardSchema)
     .handler(async ({ data }): Promise<Board> => await coordinator().board(data));
 
@@ -45,21 +45,24 @@ export const boardQuery = (query: BoardQuery) =>
     });
 
 export const getLimits = createServerFn({ method: 'GET' })
-    .middleware([requireOwner])
+    .middleware([requireMember])
     .handler(async (): Promise<Limits> => await coordinator().settings());
 
 export const limitsQuery = () => queryOptions({ queryKey: limitsKey, queryFn: () => getLimits() });
 
 export const saveLimits = createServerFn({ method: 'POST' })
-    .middleware([requireOwner])
+    .middleware([requireAdmin])
     .validator(limitsSchema)
-    .handler(({ data }) => coordinator().saveSettings(data));
+    .handler(async ({ data, context }) => {
+        if (await coordinator().saveLimits(context.member.sessionId, data)) forbid(adminOnlyMessage);
+    });
 
 export const startManifest = createServerFn({ method: 'POST' })
-    .middleware([requireOwner])
+    .middleware([requireAppCreator])
     .validator(appSchema)
-    .handler(async ({ data }) => {
-        const state = await coordinator().createState(getCookie(sessionCookie)!, 'register');
+    .handler(async ({ data, context }) => {
+        const state = await coordinator().createState(context.stateOwner, 'register');
+        if (!state) forbid(adminOnlyMessage);
         return {
             action: registrationUrl(data.organization, state),
             manifest: JSON.stringify(appManifest(getRequestUrl().origin, data.name)),
@@ -67,15 +70,15 @@ export const startManifest = createServerFn({ method: 'POST' })
     });
 
 export const startInstallation = createServerFn({ method: 'POST' })
-    .middleware([requireOwner])
-    .handler(async (): Promise<string> => await coordinator().installationUrl(getCookie(sessionCookie)!));
+    .middleware([requireAdmin])
+    .handler(async ({ context }): Promise<string> => (await coordinator().installationUrl(context.member.sessionId)) ?? forbid(adminOnlyMessage));
 
 export const checkAppDeleted = createServerFn({ method: 'GET' })
-    .middleware([requireOwner])
+    .middleware([requireMember])
     .handler(async (): Promise<boolean> => await coordinator().appDeleted());
 
 export const getAppAccess = createServerFn({ method: 'GET' })
-    .middleware([requireOwner])
+    .middleware([requireMember])
     .handler(async (): Promise<AppAccess | null> => await coordinator().appAccess());
 
 export const appAccessQuery = () => queryOptions({ queryKey: ['app-access'], queryFn: () => getAppAccess() });

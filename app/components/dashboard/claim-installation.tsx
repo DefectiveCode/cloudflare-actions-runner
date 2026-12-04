@@ -1,180 +1,135 @@
-import { useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { useRouter } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
-import { z } from 'zod';
+import { Field } from '~/components/app/field';
+import { GitHubSignIn } from '~/components/app/github-sign-in';
 import { Shell } from '~/components/app/shell';
-import { Help } from '~/components/dashboard/job-field';
+import { CreateAppForm } from '~/components/dashboard/create-app-form';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
-import { Input } from '~/components/ui/input';
-import { Label } from '~/components/ui/label';
-import { claimInstallation, requestSetupCode } from '~/lib/auth';
-import { claimSchema, minimumPassword, setupCodeExample } from '~/lib/claim';
+import { redeemSetupCode, requestSetupCode } from '~/lib/auth';
+import { claimSchema, setupCodeExample } from '~/lib/claim';
 import { workerLogsUrl, workerName } from '~/lib/cloudflare';
-import { cn } from '~/lib/utils';
 
-type Name = keyof typeof claimSchema.shape;
-
-function Field({
-    name,
-    label,
-    hint,
-    error,
-    className,
-    ...props
-}: { name: Name; label: string; hint?: string; error?: string } & ComponentProps<'input'>): ReactNode {
-    const described = [hint && `${name}-hint`, error && `${name}-error`].filter(Boolean).join(' ');
-    return (
-        <div className="space-y-1.5">
-            <Label htmlFor={name}>{label}</Label>
-            <Input
-                id={name}
-                name={name}
-                required
-                aria-invalid={Boolean(error)}
-                aria-describedby={described || undefined}
-                className={cn('h-11', className)}
-                {...props}
-            />
-            {hint && (
-                <p id={`${name}-hint`} className="text-muted-foreground text-xs">
-                    {hint}
-                </p>
-            )}
-            {error && (
-                <p id={`${name}-error`} role="alert" className="text-destructive text-sm">
-                    {error}
-                </p>
-            )}
-        </div>
-    );
-}
-
-export function ClaimInstallation(): ReactNode {
-    const navigate = useNavigate();
-    const [errors, setErrors] = useState<Partial<Record<Name, string[]>>>({});
-
-    const submitClaim = useServerFn(claimInstallation);
-    const [failure, setFailure] = useState<string>();
-    const [pending, setPending] = useState(false);
-
-    const submitCodeRequest = useServerFn(requestSetupCode);
-    const [notice, setNotice] = useState<{ role: 'status' | 'alert'; message: string }>();
-    const [requesting, setRequesting] = useState(false);
-
-    function writeNewCode(): void {
-        setNotice(undefined);
-        setRequesting(true);
-        void submitCodeRequest()
-            .then(
-                () => setNotice({ role: 'status', message: "A new code was written to your Worker's logs." }),
-                (error: Error) => setNotice({ role: 'alert', message: error.message })
-            )
-            .then(() => setRequesting(false));
-    }
-
-    function claim(event: FormEvent<HTMLFormElement>): void {
-        event.preventDefault();
-        const parsed = claimSchema.safeParse(Object.fromEntries(new FormData(event.currentTarget)));
-        if (!parsed.success) {
-            setErrors(z.flattenError(parsed.error).fieldErrors);
-            return;
-        }
-        setErrors({});
-        setFailure(undefined);
-        setPending(true);
-        void submitClaim({ data: parsed.data }).then(
-            () => navigate({ to: '/setup' }),
-            (error: Error) => {
-                setFailure(error.message);
-                setPending(false);
-            }
-        );
-    }
-
+function ClaimFrame({ description, children }: { description: ReactNode; children: ReactNode }): ReactNode {
     return (
         <Shell signedIn={false}>
             <div className="max-w-2xl pb-1">
                 <h1 className="page-title">Claim this installation</h1>
-                <p className="text-muted-foreground mt-2 text-sm">
-                    This installation hasn't been claimed yet. To prove you own the Cloudflare account, paste the setup code your Worker wrote to its
-                    logs.
-                    <Help field="why a setup code is needed">
-                        Only people with access to your Cloudflare account can read the Worker's logs, so someone who finds this URL can't claim it.
-                    </Help>
-                </p>
+                <p className="text-muted-foreground mt-2 text-sm">{description}</p>
             </div>
             <Card className="max-w-2xl py-5">
-                <CardContent className="space-y-5 px-4 sm:px-5">
-                    <div className="space-y-2">
-                        <div className="flex flex-wrap gap-2">
-                            <Button asChild className="min-h-11 w-full sm:w-auto">
-                                <a href={workerLogsUrl(workerName)} target="_blank" rel="noopener">
-                                    Open Worker logs
-                                    <Icon name="arrow-up-right-from-square" size={12} />
-                                </a>
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                disabled={requesting}
-                                className="min-h-11 w-full sm:w-auto"
-                                onClick={writeNewCode}
-                            >
-                                Write a new code to the logs
-                            </Button>
-                        </div>
-                        <p className="text-muted-foreground text-sm">
-                            Look for a line starting with <code className="font-mono">Setup code:</code>
-                        </p>
-                        {notice && (
-                            <p role={notice.role} className={cn('text-sm', notice.role === 'alert' ? 'text-destructive' : 'text-success')}>
-                                {notice.message}
-                            </p>
-                        )}
-                    </div>
-                    <form noValidate onSubmit={claim} className="space-y-4 border-t pt-5">
-                        <Field
-                            name="code"
-                            label="Setup code"
-                            hint={`Format: ${setupCodeExample}`}
-                            error={errors.code?.[0]}
-                            autoComplete="one-time-code"
-                            autoCapitalize="characters"
-                            spellCheck={false}
-                            className="font-mono"
-                        />
-                        <Field
-                            name="password"
-                            type="password"
-                            label="Choose a password"
-                            hint={`At least ${minimumPassword} characters.`}
-                            error={errors.password?.[0]}
-                            autoComplete="new-password"
-                        />
-                        <Field
-                            name="confirmation"
-                            type="password"
-                            label="Confirm password"
-                            error={errors.confirmation?.[0]}
-                            autoComplete="new-password"
-                        />
-                        {failure && (
-                            <p role="alert" className="text-destructive text-sm">
-                                {failure}
-                            </p>
-                        )}
-                        <Button type="submit" variant="brand" disabled={pending} className="min-h-11 w-full sm:w-auto">
-                            Claim installation
-                        </Button>
-                    </form>
-                </CardContent>
+                <CardContent className="space-y-5 px-4 sm:px-5">{children}</CardContent>
             </Card>
-            <p className="text-muted-foreground max-w-2xl text-xs">
-                Lost your password? Set <code className="font-mono">RESET_OWNER=true</code> in the Worker's variables and redeploy to get a new setup
-                code.
-            </p>
         </Shell>
+    );
+}
+
+function SetupCodeForm(): ReactNode {
+    const router = useRouter();
+    const submitCode = useServerFn(redeemSetupCode);
+    const submitCodeRequest = useServerFn(requestSetupCode);
+    const [error, setError] = useState<string>();
+    const redeem = useMutation({
+        mutationFn: async (code: string) => {
+            await submitCode({ data: { code } });
+            await router.invalidate();
+        },
+    });
+    const request = useMutation({ mutationFn: () => submitCodeRequest() });
+
+    function submit(event: FormEvent<HTMLFormElement>): void {
+        event.preventDefault();
+        const parsed = claimSchema.safeParse(Object.fromEntries(new FormData(event.currentTarget)));
+        setError(parsed.error?.issues[0].message);
+        if (parsed.success) redeem.mutate(parsed.data.code);
+    }
+
+    return (
+        <>
+            <div className="space-y-2">
+                <div className="flex flex-wrap gap-2">
+                    <Button asChild className="min-h-11 w-full sm:w-auto">
+                        <a href={workerLogsUrl(workerName)} target="_blank" rel="noopener">
+                            Open Worker logs
+                            <Icon name="arrow-up-right-from-square" size={12} />
+                        </a>
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        disabled={request.isPending}
+                        className="min-h-11 w-full sm:w-auto"
+                        onClick={() => request.mutate()}
+                    >
+                        Write a new code to the logs
+                    </Button>
+                </div>
+                <p className="text-muted-foreground text-sm">
+                    Look for a line starting with <code className="font-mono">Setup code:</code>
+                </p>
+                {request.error && (
+                    <p role="alert" className="text-destructive text-sm">
+                        {request.error.message}
+                    </p>
+                )}
+                {request.isSuccess && (
+                    <p role="status" className="text-success text-sm">
+                        A new code was written to your Worker's logs.
+                    </p>
+                )}
+            </div>
+            <form noValidate onSubmit={submit} className="space-y-4 border-t pt-5">
+                <Field
+                    name="code"
+                    label="Setup code"
+                    help="Proves you control this Cloudflare account: your Worker writes it to its logs. A code expires after 24 hours, and once you enter it you have up to 30 minutes to finish claiming."
+                    hint={`Format: ${setupCodeExample}`}
+                    error={error}
+                    autoComplete="one-time-code"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    className="font-mono"
+                />
+                {redeem.error && (
+                    <p role="alert" className="text-destructive text-sm">
+                        {redeem.error.message}
+                    </p>
+                )}
+                <Button type="submit" variant="brand" disabled={redeem.isPending} className="min-h-11 w-full sm:w-auto">
+                    Continue
+                </Button>
+            </form>
+        </>
+    );
+}
+
+export function ClaimInstallation({ claim, failure }: { claim: { github: boolean } | null; failure?: string }): ReactNode {
+    if (claim) {
+        return (
+            <ClaimFrame
+                description={
+                    claim.github
+                        ? 'The GitHub App exists. Sign in with GitHub to finish claiming.'
+                        : 'Create the GitHub App that runs your jobs and signs you in.'
+                }
+            >
+                {claim.github ? (
+                    <>
+                        <p className="text-sm">The first GitHub account to sign in from this browser becomes the admin.</p>
+                        <GitHubSignIn callbackURL="/setup" failure={failure} />
+                    </>
+                ) : (
+                    <CreateAppForm organization="" label="Create GitHub App" />
+                )}
+            </ClaimFrame>
+        );
+    }
+    return (
+        <ClaimFrame description="This installation hasn't been claimed yet. To prove you own the Cloudflare account, paste the setup code your Worker wrote to its logs.">
+            <SetupCodeForm />
+        </ClaimFrame>
     );
 }

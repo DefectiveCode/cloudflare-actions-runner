@@ -1,26 +1,31 @@
 import type { EmitterWebhookEvent } from '@octokit/webhooks';
+import { parseCookies } from 'better-auth/cookies';
 import { DurableObject } from 'cloudflare:workers';
-import { parse } from 'cookie-es';
+import { and, eq, gt, sql as query } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/durable-sqlite';
+import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
 import { throttle } from 'es-toolkit';
-import { timingSafeEqual } from 'node:crypto';
+import migrations from '../../drizzle/migrations';
 import { parseLabel, retryableReasons, type Profile, type StopReason } from '../lib/cloudflare';
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
 import { appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
-import { changedMessage, sessionCookie, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
+import { authPath, changedMessage, claimCookie, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
+import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
+import { createAuth, type Database } from './auth';
+import { claimId, digest, isLiveClaimId, startClaim } from './claim';
+import { invite, rateLimit, session, user, verification } from './auth-schema';
 import { finishCheck, pruneChecks, publishChecks } from './checks';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
 import { readEstimates, readSnapshot, readWorkflows, searchRecords } from './queries';
+import { attempts, claims, githubStates, setupCode } from './schema';
+import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
 import type { Env } from './env';
-
-export const sessionSeconds = 7 * 24 * 60 * 60;
 
 const codeAlphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const codeLifetimeMs = 24 * 60 * 60 * 1000;
 const attemptWindowMs = 15 * 60 * 1000;
 const attemptLimit = 5;
-const iterations = 100_000;
-const encoder = new TextEncoder();
 const deliveryRetentionMs = 7 * 24 * 60 * 60 * 1000;
 const tickMs = 5 * 60 * 1000;
 const retryDelayMs = 30 * 1000;
@@ -28,7 +33,6 @@ const backoffCapMs = 5 * 60 * 1000;
 const broadcastWindowMs = 100;
 const runSignalWindowMs = 1000;
 const githubStateMs = 60 * 60 * 1000;
-const unexpiredSession = 'expires_at > ?';
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
 WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
@@ -40,12 +44,13 @@ const claimedOutcome = (down: 'exited_at' | 'stopped_at') => `CASE
     ) THEN 'completed'
     ELSE 'lost'
 END`;
-type Owner = { hash: ArrayBuffer; salt: ArrayBuffer; iterations: number };
-
 type StoredApp = {
     app_id: number;
     slug: string;
     owner: string;
+    personal: number;
+    client_id: string;
+    client_secret: string;
     private_key: string;
     webhook_secret: string;
     installation_id: number | null;
@@ -53,9 +58,9 @@ type StoredApp = {
 
 type StatePurpose = 'register' | 'install';
 
-export type SignedIn = { token: string } | { error: 'refused' | 'limited' };
+export type AppCreator = { stateOwner: string; claim: { github: boolean } | null } | 'forbidden' | null;
 
-export type Uninstalled = { app: { owner: string; slug: string } | null };
+export type Uninstalled = { app: { owner: string; slug: string; personal: boolean } | null };
 
 type JobPayload = EmitterWebhookEvent<'workflow_job'>['payload']['workflow_job'];
 
@@ -113,7 +118,7 @@ export type WorkflowRun = Pick<RunPayload, 'id' | 'run_attempt' | 'head_branch' 
 
 export type QueuedJobs = { repository: Repository; jobs: WorkflowJob[] };
 
-export const installation = (env: Env) => env.COORDINATOR.getByName('installation');
+export const installation = (env: Env) => env.CONTROLLER.getByName('installation');
 
 export const hasRunnerLabel = ({ labels, run_id }: { labels: string[]; run_id: number }) =>
     labels.length === 1 && parseLabel(labels[0])?.runId === String(run_id);
@@ -127,15 +132,6 @@ async function settle(work: Promise<unknown>[]) {
 async function settleOrThrow(work: Promise<unknown>[]) {
     const [failure] = await settle(work);
     if (failure) throw failure.reason;
-}
-
-const digest = (value: string) => crypto.subtle.digest('SHA-256', encoder.encode(value));
-
-const socketTag = (id: ArrayBuffer) => new Uint8Array(id).toHex();
-
-async function derive(password: string, salt: BufferSource, rounds: number) {
-    const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
-    return crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, key, 256);
 }
 
 function createSetupCode() {
@@ -162,56 +158,103 @@ export class Coordinator extends DurableObject<Env> {
         { edges: ['trailing'] }
     );
     protected callTimeoutMs = 30 * 1000;
+    protected db: Database;
+    protected authCache?: { origin: string; auth: ReturnType<typeof createAuth> };
 
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
-        this.createTables();
+        this.db = drizzle(ctx.storage);
+        this.migrateStorage();
         this.github = this.storedClient();
         if (!ctx.storage.kv.get('checks_since')) ctx.storage.kv.put('checks_since', Date.now());
         if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
     }
 
-    protected createTables() {
-        this.ctx.storage.sql.exec(`
-            CREATE TABLE IF NOT EXISTS owner (id INTEGER PRIMARY KEY CHECK (id = 1), hash BLOB NOT NULL, salt BLOB NOT NULL, iterations INTEGER NOT NULL, created_at INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS setup_code (hash BLOB PRIMARY KEY, expires_at INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS sessions (id BLOB PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS attempts (key TEXT NOT NULL, at INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS reset_versions (version TEXT PRIMARY KEY);
-            CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY NOT NULL, received_at INTEGER NOT NULL);
-            CREATE INDEX IF NOT EXISTS deliveries_received_at ON deliveries (received_at);
-            CREATE TABLE IF NOT EXISTS runs (repo_id INTEGER NOT NULL, run_id INTEGER NOT NULL, attempt INTEGER NOT NULL, head_branch TEXT, head_sha TEXT,
-                event TEXT, actor TEXT, title TEXT, workflow_path TEXT, pr_number INTEGER,
-                PRIMARY KEY (repo_id, run_id, attempt));
-            CREATE TABLE IF NOT EXISTS jobs (repo_id INTEGER NOT NULL, job_id INTEGER NOT NULL, attempt INTEGER NOT NULL, run_id INTEGER NOT NULL, name TEXT, label TEXT,
-                html_url TEXT, status TEXT, conclusion TEXT, queued_at INTEGER, started_at INTEGER, completed_at INTEGER,
-                runner_id INTEGER, queued_since INTEGER, misses INTEGER NOT NULL DEFAULT 0, workflow_name TEXT, head_branch TEXT, head_sha TEXT,
-                PRIMARY KEY (repo_id, job_id, attempt));
-            CREATE TABLE IF NOT EXISTS repositories (repo_id INTEGER PRIMARY KEY, full_name TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS launches (name TEXT PRIMARY KEY NOT NULL, repo_id INTEGER NOT NULL, label TEXT NOT NULL, runner_id INTEGER,
-                profile TEXT NOT NULL, launched_at INTEGER NOT NULL, pickup_by INTEGER NOT NULL, stop_by INTEGER NOT NULL,
-                claimed_at INTEGER, stop_requested_at INTEGER, stopped_at INTEGER, stop_reason TEXT, cleanup TEXT, retry_at INTEGER, exited_at INTEGER, exit_pending INTEGER,
-                UNIQUE (repo_id, runner_id));
-            CREATE INDEX IF NOT EXISTS jobs_status_queued_at ON jobs (status, queued_at);
-            CREATE INDEX IF NOT EXISTS jobs_runner ON jobs (repo_id, runner_id);
-            CREATE INDEX IF NOT EXISTS jobs_history ON jobs (repo_id, name, status, completed_at);
-            CREATE INDEX IF NOT EXISTS launches_launched_at ON launches (launched_at);
-            CREATE INDEX IF NOT EXISTS launches_stopped_at ON launches (stopped_at);
-            CREATE TABLE IF NOT EXISTS labels (repo_id INTEGER NOT NULL, label TEXT NOT NULL, failures INTEGER NOT NULL DEFAULT 0,
-                last_counted_at INTEGER, next_launch_at INTEGER, PRIMARY KEY (repo_id, label));
-            CREATE TABLE IF NOT EXISTS app (id INTEGER PRIMARY KEY CHECK (id = 1), app_id INTEGER NOT NULL, slug TEXT NOT NULL, owner TEXT NOT NULL,
-                client_id TEXT NOT NULL, private_key TEXT NOT NULL, webhook_secret TEXT NOT NULL, installation_id INTEGER);
-            CREATE TABLE IF NOT EXISTS github_states (hash BLOB PRIMARY KEY, session_id BLOB NOT NULL, purpose TEXT NOT NULL, expires_at INTEGER NOT NULL);
-        `);
+    protected migrateStorage() {
+        migrate(this.db, migrations);
     }
 
     async fetch(request: Request) {
-        const token = parse(request.headers.get('Cookie') ?? '')[sessionCookie] ?? '';
-        const id = await digest(token);
-        if (!this.activeSession(id)) return new Response(null, { status: 401 });
+        const { pathname, origin } = new URL(request.url);
+        const auth = this.authFor(origin);
+        if (pathname.startsWith(`${authPath}/`)) {
+            const response = await auth.handler(request);
+            if (request.method !== 'GET') this.liveSockets();
+            return response;
+        }
+        const found = await auth.api.getSession({ headers: request.headers });
+        if (!found) return new Response(null, { status: 401 });
         const [client, server] = Object.values(new WebSocketPair());
-        this.ctx.acceptWebSocket(server, [socketTag(id)]);
+        this.ctx.acceptWebSocket(server, [found.session.id]);
         return new Response(null, { status: 101, webSocket: client });
+    }
+
+    async member(cookie: string, origin: string): Promise<Member | null> {
+        const found = await this.authFor(origin).api.getSession({ headers: new Headers({ cookie }) });
+        if (!found) return null;
+        const { id, name, image, role } = found.user;
+        return { id, name, image: image ?? null, role: role as Role, sessionId: found.session.id };
+    }
+
+    async claimant(cookie: string) {
+        const id = claimId(this.db, parseCookies(cookie).get(claimCookie) ?? '');
+        if (!id || isClaimed(this.db)) return null;
+        return { id, github: this.app() !== undefined && !(await this.appDeleted()) };
+    }
+
+    async appCreator(cookie: string, origin: string): Promise<AppCreator> {
+        const member = await this.member(cookie, origin);
+        if (member) return member.role === 'admin' ? { stateOwner: member.sessionId, claim: null } : 'forbidden';
+        const claim = await this.claimant(cookie);
+        return claim && { stateOwner: claim.id, claim: { github: claim.github } };
+    }
+
+    async redeemSetupCode(code: string, client: string): Promise<{ token: string; expiresAt: number } | { error: 'refused' | 'limited' }> {
+        const key = `claim:${client}`;
+        if (!this.attempt(key)) return { error: 'limited' };
+        const claim = this.ctx.storage.transactionSync(() => (isClaimed(this.db) ? null : startClaim(this.db, code)));
+        if (!claim) return { error: 'refused' };
+        this.ctx.storage.sql.exec('DELETE FROM attempts WHERE key = ?', key);
+        return claim;
+    }
+
+    async team() {
+        return readTeam(this.db);
+    }
+
+    async invite(sessionId: string, login: string, role: Role): Promise<TeamRefusal | null> {
+        const found = await this.within(this.github.findUser(login));
+        if (this.ctx.storage.kv.get('uninstalling')) return 'uninstalling';
+        if (!isAdminSession(this.db, sessionId)) return 'not_admin';
+        return found ? saveInvite(this.db, { ...found, role } satisfies Invite) : 'unknown_user';
+    }
+
+    async cancelInvite(sessionId: string, githubId: string): Promise<TeamRefusal | null> {
+        if (!isAdminSession(this.db, sessionId)) return 'not_admin';
+        cancelInvite(this.db, githubId);
+        return null;
+    }
+
+    async changeRole(sessionId: string, userId: string, role: Role): Promise<TeamRefusal | null> {
+        if (!isAdminSession(this.db, sessionId)) return 'not_admin';
+        return changeRole(this.db, userId, role);
+    }
+
+    async removeMember(sessionId: string, userId: string): Promise<TeamRefusal | null> {
+        if (!isAdminSession(this.db, sessionId)) return 'not_admin';
+        const refusal = removeMember(this.db, userId);
+        this.liveSockets();
+        return refusal;
+    }
+
+    async saveLimits(sessionId: string, limits: Limits): Promise<TeamRefusal | null> {
+        if (!isAdminSession(this.db, sessionId)) return 'not_admin';
+        await this.saveSettings(limits);
+        return null;
+    }
+
+    async uninstallAs(sessionId: string): Promise<Uninstalled | null> {
+        return isAdminSession(this.db, sessionId) ? this.uninstall() : null;
     }
 
     async webhookApp() {
@@ -219,24 +262,24 @@ export class Coordinator extends DurableObject<Env> {
         return app && { secret: app.webhook_secret, installationId: app.installation_id };
     }
 
-    async createState(token: string, purpose: StatePurpose) {
+    async createState(sessionId: string, purpose: StatePurpose) {
+        if (!this.maySetUpApp(sessionId)) return null;
         const state = crypto.getRandomValues(new Uint8Array(32)).toHex();
         const now = Date.now();
-        const [hash, session] = [await digest(state), await digest(token)];
         this.ctx.storage.sql.exec('DELETE FROM github_states WHERE expires_at <= ?', now);
         this.ctx.storage.sql.exec(
             'INSERT INTO github_states (hash, session_id, purpose, expires_at) VALUES (?, ?, ?, ?)',
-            hash,
-            session,
+            digest(state),
+            sessionId,
             purpose,
             now + githubStateMs
         );
         return state;
     }
 
-    async installationUrl(token: string) {
-        const state = await this.createState(token, 'install');
-        return appInstallUrl(this.app()!.slug, state);
+    async installationUrl(sessionId: string) {
+        const state = await this.createState(sessionId, 'install');
+        return state && appInstallUrl(this.app()!.slug, state);
     }
 
     async appDeleted() {
@@ -248,23 +291,26 @@ export class Coordinator extends DurableObject<Env> {
         const app = this.app();
         if (!app?.installation_id) return null;
         const access = await this.within(this.storedClient().access());
-        return { ...access, permissionsUrl: `${appSettingsUrl(app.owner, app.slug)}/permissions` };
+        return { ...access, permissionsUrl: `${appSettingsUrl({ ...app, personal: app.personal === 1 })}/permissions` };
     }
 
-    async registerApp(token: string, code: string, state: string) {
-        if (!(await this.consumeState(token, state, 'register'))) return null;
+    async registerApp(sessionId: string, code: string, state: string) {
+        if (!this.consumeState(sessionId, state, 'register')) return null;
         const previous = this.app();
         const replaceable = await this.appDeleted();
         const app = await this.within(convertManifest(code));
+        if (!this.maySetUpApp(sessionId)) return null;
         if (replaceable) this.ctx.storage.sql.exec('DELETE FROM app WHERE app_id = ?', previous!.app_id);
         const stored = this.ctx.storage.sql
             .exec(
-                `INSERT INTO app (id, app_id, slug, owner, client_id, private_key, webhook_secret) VALUES (1, ?, ?, ?, ?, ?, ?)
+                `INSERT INTO app (id, app_id, slug, owner, personal, client_id, client_secret, private_key, webhook_secret) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING RETURNING id`,
                 app.appId,
                 app.slug,
                 app.owner,
+                Number(app.personal),
                 app.clientId,
+                app.clientSecret,
                 app.privateKey,
                 app.webhookSecret
             )
@@ -272,15 +318,16 @@ export class Coordinator extends DurableObject<Env> {
         if (!stored.length) return { slug: app.slug, stored: false };
         this.ctx.storage.kv.delete('installed_repositories');
         this.github = disconnected;
+        this.authCache = undefined;
         this.changed();
         return { slug: app.slug, stored: true };
     }
 
-    async installApp(token: string, installationId: number, state: string) {
+    async installApp(sessionId: string, installationId: number, state: string) {
         const app = this.app();
         if (app?.installation_id === installationId) return true;
-        if (!app || !(await this.consumeState(token, state, 'install'))) return false;
-        return this.adoptInstallation(app, installationId, app.installation_id);
+        if (!app || !this.consumeState(sessionId, state, 'install')) return false;
+        return this.adoptInstallation(app, installationId, app.installation_id, () => this.maySetUpApp(sessionId));
     }
 
     async refreshInstallation(installationId: number) {
@@ -401,7 +448,7 @@ export class Coordinator extends DurableObject<Env> {
 
     async registeredApp(): Promise<Uninstalled> {
         const app = this.app();
-        return { app: app ? { owner: app.owner, slug: app.slug } : null };
+        return { app: app ? { owner: app.owner, slug: app.slug, personal: app.personal === 1 } : null };
     }
 
     async uninstall() {
@@ -423,88 +470,45 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async issueSetupCode() {
-        const claimed = Boolean(this.owner());
+        const claimed = isClaimed(this.db);
         const now = Date.now();
         if (claimed || this.issuedUntil > now) return { claimed, code: null };
         this.issuedUntil = now + codeLifetimeMs;
-        return { claimed, code: await this.storeSetupCode() };
+        return { claimed, code: this.storeSetupCode() };
     }
 
     async requestSetupCode(client: string): Promise<{ code: string } | { error: 'refused' | 'limited' }> {
-        if (this.owner()) return { error: 'refused' };
+        if (isClaimed(this.db)) return { error: 'refused' };
         if (!this.attempt(`code:${client}`)) return { error: 'limited' };
-        return { code: await this.storeSetupCode() };
-    }
-
-    async claim(code: string, password: string, client: string): Promise<SignedIn> {
-        const key = `claim:${client}`;
-        if (!this.attempt(key)) return { error: 'limited' };
-        const submitted = await digest(code.toUpperCase());
-        const matches = () =>
-            this.ctx.storage.sql
-                .exec<{ hash: ArrayBuffer }>('SELECT hash FROM setup_code WHERE expires_at > ?', Date.now())
-                .toArray()
-                .some((row) => timingSafeEqual(new Uint8Array(row.hash), new Uint8Array(submitted)));
-        if (!matches()) return { error: 'refused' };
-
-        const salt = crypto.getRandomValues(new Uint8Array(16));
-        const hash = await derive(password, salt, iterations);
-        const claimed = this.ctx.storage.transactionSync(() => {
-            if (this.owner() || !matches()) return false;
-            this.ctx.storage.sql.exec(
-                'INSERT INTO owner (id, hash, salt, iterations, created_at) VALUES (1, ?, ?, ?, ?)',
-                hash,
-                salt,
-                iterations,
-                Date.now()
-            );
-            this.ctx.storage.sql.exec('DELETE FROM setup_code');
-            this.ctx.storage.sql.exec('DELETE FROM attempts WHERE key = ?', key);
-            return true;
-        });
-        if (!claimed) return { error: 'refused' };
-        return this.createSession();
-    }
-
-    async signIn(password: string, client: string): Promise<SignedIn> {
-        const key = `sign-in:${client}`;
-        if (!this.attempt(key)) return { error: 'limited' };
-        const owner = this.owner();
-        if (!owner || !timingSafeEqual(new Uint8Array(owner.hash), new Uint8Array(await derive(password, owner.salt, owner.iterations))))
-            return { error: 'refused' };
-        this.ctx.storage.sql.exec('DELETE FROM attempts WHERE key = ?', key);
-        return this.createSession();
-    }
-
-    async session(token: string) {
-        return this.activeSession(await digest(token));
-    }
-
-    async signOut(token: string) {
-        const id = await digest(token);
-        this.ctx.storage.sql.exec('DELETE FROM sessions WHERE id = ?', id);
-        this.closeSockets(this.ctx.getWebSockets(socketTag(id)));
+        return { code: this.storeSetupCode() };
     }
 
     protected app() {
-        return this.ctx.storage.sql.exec<StoredApp>('SELECT app_id, slug, owner, private_key, webhook_secret, installation_id FROM app').toArray()[0];
+        return this.ctx.storage.sql
+            .exec<StoredApp>('SELECT app_id, slug, owner, personal, client_id, client_secret, private_key, webhook_secret, installation_id FROM app')
+            .toArray()[0];
     }
 
-    protected async consumeState(token: string, state: string, purpose: StatePurpose) {
-        const [hash, session] = [await digest(state), await digest(token)];
+    protected maySetUpApp(stateOwner: string) {
+        if (this.ctx.storage.kv.get('uninstalling')) return false;
+        return isAdminSession(this.db, stateOwner) || (!isClaimed(this.db) && isLiveClaimId(this.db, stateOwner));
+    }
+
+    protected consumeState(sessionId: string, state: string, purpose: StatePurpose) {
         const consumed = this.ctx.storage.sql.exec(
             'DELETE FROM github_states WHERE hash = ? AND session_id = ? AND purpose = ? AND expires_at > ? RETURNING hash',
-            hash,
-            session,
+            digest(state),
+            sessionId,
             purpose,
             Date.now()
         );
         return consumed.toArray().length > 0;
     }
 
-    protected async adoptInstallation({ app_id, private_key }: StoredApp, installationId: number, expected: number | null) {
+    protected async adoptInstallation({ app_id, private_key }: StoredApp, installationId: number, expected: number | null, permitted = () => true) {
         const client = connectGitHub({ appId: app_id, privateKey: private_key, installationId });
         const repositories = await this.within(client.repositories());
+        if (!permitted()) return false;
         const adopted = this.ctx.storage.sql
             .exec('UPDATE app SET installation_id = ? WHERE app_id = ? AND installation_id IS ? RETURNING id', installationId, app_id, expected)
             .toArray();
@@ -517,14 +521,33 @@ export class Coordinator extends DurableObject<Env> {
         return true;
     }
 
+    protected authFor(origin: string) {
+        if (this.authCache?.origin !== origin) {
+            const app = this.app();
+            const auth = createAuth({
+                db: this.db,
+                atomically: (work) => this.ctx.storage.transaction(work),
+                baseURL: origin,
+                secret: this.authSecret(),
+                github: app && { clientId: app.client_id, clientSecret: app.client_secret },
+            });
+            this.authCache = { origin, auth };
+        }
+        return this.authCache.auth;
+    }
+
+    protected authSecret() {
+        const stored = this.ctx.storage.kv.get<string>('auth_secret');
+        if (stored) return stored;
+        const created = crypto.getRandomValues(new Uint8Array(32)).toHex();
+        this.ctx.storage.kv.put('auth_secret', created);
+        return created;
+    }
+
     protected storedClient(): GitHubClient {
         const app = this.app();
         if (!app?.installation_id) return disconnected;
         return connectGitHub({ appId: app.app_id, privateKey: app.private_key, installationId: app.installation_id });
-    }
-
-    protected activeSession(id: ArrayBuffer) {
-        return this.ctx.storage.sql.exec(`SELECT 1 FROM sessions WHERE id = ? AND ${unexpiredSession}`, id, Date.now()).toArray().length > 0;
     }
 
     protected signalQueuedRuns(labels: string[]) {
@@ -543,21 +566,22 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected broadcast(message = changedMessage) {
+        for (const socket of this.liveSockets()) socket.send(message);
+    }
+
+    protected liveSockets() {
         const sockets = this.openSockets(this.ctx.getWebSockets()).map((socket) => ({ socket, tag: this.ctx.getTags(socket)[0] }));
+        const tags = JSON.stringify(sockets.map(({ tag }) => tag));
         const signedIn = new Set(
-            this.ctx.storage.sql
-                .exec<{ tag: string }>(
-                    `SELECT lower(hex(id)) AS tag FROM sessions WHERE ${unexpiredSession} AND lower(hex(id)) IN (SELECT value FROM json_each(?))`,
-                    Date.now(),
-                    JSON.stringify(sockets.map(({ tag }) => tag))
-                )
-                .toArray()
-                .map(({ tag }) => tag)
+            this.db
+                .select({ id: session.id })
+                .from(session)
+                .where(and(gt(session.expiresAt, new Date()), query`${session.id} IN (SELECT value FROM json_each(${tags}))`))
+                .all()
+                .map(({ id }) => id)
         );
-        for (const { socket, tag } of sockets) {
-            if (signedIn.has(tag)) socket.send(message);
-            else this.closeSockets([socket]);
-        }
+        this.closeSockets(sockets.filter(({ tag }) => !signedIn.has(tag)).map(({ socket }) => socket));
+        return sockets.filter(({ tag }) => signedIn.has(tag)).map(({ socket }) => socket);
     }
 
     protected openSockets(sockets: WebSocket[]) {
@@ -586,8 +610,9 @@ export class Coordinator extends DurableObject<Env> {
         this.closeSockets(this.ctx.getWebSockets());
         await this.ctx.storage.deleteAlarm();
         await this.ctx.storage.deleteAll();
-        this.createTables();
+        this.migrateStorage();
         this.github = disconnected;
+        this.authCache = undefined;
         this.issuedUntil = 0;
         return uninstalled;
     }
@@ -1127,17 +1152,12 @@ export class Coordinator extends DurableObject<Env> {
         );
     }
 
-    protected async storeSetupCode() {
+    protected storeSetupCode() {
         const code = createSetupCode();
-        const hash = await digest(code);
         const now = Date.now();
         this.ctx.storage.sql.exec('DELETE FROM setup_code WHERE expires_at <= ?', now);
-        this.ctx.storage.sql.exec('INSERT INTO setup_code (hash, expires_at) VALUES (?, ?)', hash, now + codeLifetimeMs);
+        this.ctx.storage.sql.exec('INSERT INTO setup_code (hash, expires_at) VALUES (?, ?)', digest(code), now + codeLifetimeMs);
         return code;
-    }
-
-    protected owner() {
-        return this.ctx.storage.sql.exec<Owner>('SELECT hash, salt, iterations FROM owner').toArray()[0];
     }
 
     protected attempt(key: string) {
@@ -1149,21 +1169,12 @@ export class Coordinator extends DurableObject<Env> {
         return true;
     }
 
-    protected async createSession() {
-        const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
-        const id = await digest(token);
-        const now = Date.now();
-        this.ctx.storage.sql.exec('DELETE FROM sessions WHERE expires_at <= ?', now);
-        this.ctx.storage.sql.exec('INSERT INTO sessions (id, created_at, expires_at) VALUES (?, ?, ?)', id, now, now + sessionSeconds * 1000);
-        return { token };
-    }
-
     protected resetOwner(version: string) {
         const storage = this.ctx.storage;
         const reset = storage.transactionSync(() => {
             const recorded = storage.sql.exec('INSERT INTO reset_versions (version) VALUES (?) ON CONFLICT DO NOTHING RETURNING version', version);
             if (!recorded.toArray().length) return false;
-            for (const table of ['owner', 'setup_code', 'sessions', 'attempts']) storage.sql.exec(`DELETE FROM ${table}`);
+            for (const table of [user, verification, invite, rateLimit, setupCode, claims, attempts, githubStates]) this.db.delete(table).run();
             return true;
         });
         if (reset) this.closeSockets(this.ctx.getWebSockets());

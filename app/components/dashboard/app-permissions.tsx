@@ -46,7 +46,7 @@ export function AppPermissions(): ReactNode {
             )}
             {found('pending') && (
                 <p className="text-sm">
-                    GitHub is waiting for an organization owner to accept the new permissions.{' '}
+                    GitHub is waiting for the account or organization owner to accept the new permissions.{' '}
                     <GitHubLink href={data!.installationUrl}>Review them in the installation's settings</GitHubLink>
                 </p>
             )}

@@ -23,7 +23,10 @@ export type CheckRequest = RepositoryName & {
     output: { title: string; summary: string };
 };
 
+export type GitHubUser = { githubId: string; login: string; image: string };
+
 export interface GitHubClient {
+    findUser(login: string): Promise<GitHubUser | null>;
     publishCheck(request: CheckRequest): Promise<number | undefined>;
     readonly connected: boolean;
     jitConfig(request: JitRequest): Promise<{ runnerId: number; encodedJitConfig: string }>;
@@ -60,6 +63,7 @@ export const disconnected: GitHubClient = {
     uninstall: refuse,
     access: refuse,
     publishCheck: refuse,
+    findUser: (login) => findUser(login),
 };
 
 const deletion = (request: Promise<unknown>) =>
@@ -77,10 +81,35 @@ export async function convertManifest(code: string) {
         appId: data.id,
         slug: data.slug!,
         owner: (data.owner as { login: string }).login,
+        personal: (data.owner as { type?: string }).type === 'User',
         clientId: data.client_id!,
+        clientSecret: data.client_secret!,
         privateKey: createPrivateKey(data.pem).export({ type: 'pkcs8', format: 'pem' }) as string,
         webhookSecret: data.webhook_secret!,
     };
+}
+
+async function findUser(login: string, client: Octokit = new TimedOctokit()): Promise<GitHubUser | null> {
+    return client.request('GET /users/{username}', { username: login }).then(
+        ({ data }) => (data.type === 'User' ? { githubId: String(data.id), login: data.login, image: data.avatar_url } : null),
+        (error) => {
+            if (error instanceof RequestError && error.status === 404) return null;
+            throw error;
+        }
+    );
+}
+
+export async function readSignedInUser(accessToken: string) {
+    const client = new TimedOctokit({ auth: accessToken });
+    const { data: profile } = await client.request('GET /user');
+    const contactEmail = await client.request('GET /user/emails', { per_page }).then(
+        ({ data }) => data.find((address) => address.primary && address.verified)?.email ?? null,
+        (error) => {
+            if (error instanceof RequestError && (error.status === 403 || error.status === 404)) return null;
+            throw error;
+        }
+    );
+    return { profile, contactEmail };
 }
 
 const appAuthenticated = memoize(
@@ -167,6 +196,7 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
             const client = await octokit();
             return deletion(client.request('DELETE /repos/{owner}/{repo}/actions/runners/{runner_id}', { owner, repo, runner_id: runnerId }));
         },
+        findUser: async (login: string) => findUser(login, await octokit()),
         uninstall: () => deletion(app.octokit.request('DELETE /app/installations/{installation_id}', { installation_id: installationId })),
         queuedJobs,
         async publishCheck({ owner, repo, checkRunId, headSha, ...fields }: CheckRequest) {

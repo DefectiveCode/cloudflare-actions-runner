@@ -5,7 +5,7 @@ import { route } from '../app/server/route';
 import type { Env } from '../app/server/env';
 import { installationId, repository, webhookSecret } from './payloads';
 
-export { Coordinator };
+export { Coordinator as Controller };
 
 export class TestCoordinator extends Coordinator {
     protected passes = 0;
@@ -47,7 +47,7 @@ export class TestCoordinator extends Coordinator {
 
     async install(repositories: string[]) {
         this.ctx.storage.sql.exec(
-            "INSERT INTO app (id, app_id, slug, owner, client_id, private_key, webhook_secret, installation_id) VALUES (1, 1, 'runner-test', 'DefectiveCode', 'client', 'key', ?, ?)",
+            "INSERT INTO app (id, app_id, slug, owner, client_id, client_secret, private_key, webhook_secret, installation_id) VALUES (1, 1, 'runner-test', 'DefectiveCode', 'client', 'secret', 'key', ?, ?)",
             webhookSecret,
             installationId
         );
@@ -108,6 +108,7 @@ export class AdmissionCoordinator extends TestCoordinator {
             return 'deleted';
         },
         queuedJobs: async () => [],
+        findUser: async () => null,
         access: async () => ({ checks: [], installationUrl: '' }),
         publishCheck: async (request) => {
             this.checkRequests.push(request);
@@ -138,7 +139,9 @@ export class AdmissionCoordinator extends TestCoordinator {
 
     async stored() {
         const tables = this.ctx.storage.sql
-            .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '[_]cf*' AND name NOT GLOB 'sqlite*'")
+            .exec<{ name: string }>(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '[_]cf*' AND name NOT GLOB 'sqlite*' AND name <> '__drizzle_migrations'"
+            )
             .toArray();
         const rows = tables.reduce(
             (total, { name }) => total + this.ctx.storage.sql.exec<{ rows: number }>(`SELECT COUNT(*) AS rows FROM ${name}`).one().rows,

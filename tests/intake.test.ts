@@ -9,10 +9,10 @@ let origin: URL;
 
 beforeAll(async () => {
     runtime = start(await bundle('tests/fixture.ts'), {
-        durableObjects: { COORDINATOR: { className: 'TestCoordinator', useSQLite: true } },
+        durableObjects: { CONTROLLER: { className: 'TestCoordinator', useSQLite: true } },
     });
     origin = await runtime.ready;
-    const installation = (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName('installation') as unknown as TestCoordinator;
+    const installation = (await runtime.getDurableObjectNamespace('CONTROLLER')).getByName('installation') as unknown as TestCoordinator;
     await installation.install([repository.full_name]);
 });
 afterAll(() => runtime.dispose());
@@ -162,7 +162,7 @@ test('runs keep their title and pull request number, and fork runs have none', a
 });
 
 test('without a connected GitHub App jobs are recorded, nothing is launched and the tick waits', async () => {
-    const installation = (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName('disconnected') as unknown as TestCoordinator;
+    const installation = (await runtime.getDurableObjectNamespace('CONTROLLER')).getByName('disconnected') as unknown as TestCoordinator;
     const rows = async (sql: string) => (await storage(runtime, 'TestCoordinator', 'disconnected')).exec(sql);
     await installation.recordJob('queued', repository, job(1) as never);
     await installation.makeTickDue();
@@ -182,7 +182,7 @@ test('backfill inserts missing jobs and only advances waiting ones, and unrelate
     }
     expect(await journal()).toEqual(before);
 
-    const installation = (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName('installation') as unknown as TestCoordinator;
+    const installation = (await runtime.getDurableObjectNamespace('CONTROLLER')).getByName('installation') as unknown as TestCoordinator;
     await installation.backfill([
         { repository, jobs: [job(2), job(3), job(8), job(7, { labels: ['ubuntu-latest'] })] as never },
         { repository: { id: 99, full_name: 'DefectiveCode/other' }, jobs: [job(4, { run_attempt: 2 })] as never },

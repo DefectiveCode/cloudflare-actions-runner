@@ -5,6 +5,7 @@ import { SectionCard } from '~/components/app/section-card';
 import { statuses, type RunnerUpdate } from '~/components/dashboard/health-strip';
 import { Badge } from '~/components/ui/badge';
 import { ago, quantity, utc } from '~/lib/jobs';
+import { useIsAdmin } from '~/lib/member';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
 import type { Health, Installation } from '~/lib/activity';
@@ -13,6 +14,7 @@ type HealthDetailsProps = { health: Health; installation: Installation; snapshot
 
 export function HealthDetails({ health, installation, snapshotAt, update }: HealthDetailsProps): ReactNode {
     const status = statuses[health.status];
+    const admin = useIsAdmin();
     const now = useNow(snapshotAt);
     const { repositories, lastJobs, runnerVersion } = installation;
     return (
@@ -23,7 +25,7 @@ export function HealthDetails({ health, installation, snapshotAt, update }: Heal
                     {status.label}
                 </Badge>
                 <p className="text-sm">{status.help}</p>
-                {health.status !== 'verified' && (
+                {admin && health.status !== 'verified' && (
                     <Link to="/setup" className="text-sm underline underline-offset-4">
                         Open the setup guide
                     </Link>

@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { WebSocket } from 'partysocket';
 import { onLiveMessage, onLiveOpen } from './live-refresh';
-import { livePath, sessionEnded, signedOutMessage } from './session';
+import { livePath, sessionEnded, signedOutMessage, signInPath } from './session';
 
 export function useLiveUpdates(): void {
     const queryClient = useQueryClient();
@@ -12,7 +12,7 @@ export function useLiveUpdates(): void {
         const socket = new WebSocket(`${location.origin.replace(/^http/, 'ws')}${livePath}`);
         const leave = () => {
             socket.close();
-            void navigate({ to: '/sign-in' }).then(() => queryClient.clear());
+            void navigate({ to: signInPath }).then(() => queryClient.clear());
         };
         socket.addEventListener('open', () => onLiveOpen(queryClient));
         socket.addEventListener('message', ({ data }) => (data === signedOutMessage ? leave() : onLiveMessage(queryClient, data)));

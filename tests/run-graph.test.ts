@@ -26,7 +26,7 @@ let runtime: Miniflare;
 let fetched: ReturnType<typeof spyOn> | undefined;
 
 beforeAll(async () => {
-    runtime = start(await bundle('tests/fixture.ts'), { durableObjects: { COORDINATOR: { className: 'TestCoordinator', useSQLite: true } } });
+    runtime = start(await bundle('tests/fixture.ts'), { durableObjects: { CONTROLLER: { className: 'TestCoordinator', useSQLite: true } } });
     await runtime.ready;
 });
 afterAll(() => runtime.dispose());

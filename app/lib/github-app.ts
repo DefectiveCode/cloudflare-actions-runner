@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { workerName } from './cloudflare';
+import { loginPattern } from './github-account';
+import { authPath } from './session';
 
 export const manifestCallbackPath = '/github/created';
 export const installedPath = '/github/installed';
@@ -7,10 +9,7 @@ export const webhookPath = '/github/webhook';
 export const appNameLimit = 34;
 
 export const appSchema = z.object({
-    organization: z
-        .string()
-        .trim()
-        .regex(/^[a-z\d][a-z\d-]{0,38}$/i, 'Enter the organization login, as it appears in its GitHub URL.'),
+    organization: z.string().trim().regex(loginPattern, 'Enter the organization login, as it appears in its GitHub URL.').optional(),
     name: z.string().trim().min(1, 'Enter a name for the app.').max(appNameLimit, `Use at most ${appNameLimit} characters.`),
 });
 
@@ -41,16 +40,19 @@ export const appEvents = [
     { event: 'workflow_run', name: 'Workflow run events', reason: 'Links jobs to their branch, commit and pull request.' },
 ] as const;
 
-export const appSettingsUrl = (organization: string, slug: string) => `https://github.com/organizations/${organization}/settings/apps/${slug}`;
+const accountUrl = (organization?: string) => (organization ? `https://github.com/organizations/${organization}` : 'https://github.com');
 
-export const registrationUrl = (organization: string, state: string) =>
-    `https://github.com/organizations/${organization}/settings/apps/new?state=${state}`;
+export const appSettingsUrl = ({ owner, slug, personal }: { owner: string; slug: string; personal: boolean }) =>
+    `${accountUrl(personal ? undefined : owner)}/settings/apps/${slug}`;
+
+export const registrationUrl = (organization: string | undefined, state: string) => `${accountUrl(organization)}/settings/apps/new?state=${state}`;
 
 export const appManifest = (origin: string, name: string) => ({
     name,
     url: origin,
     hook_attributes: { url: `${origin}${webhookPath}` },
     redirect_url: `${origin}${manifestCallbackPath}`,
+    callback_urls: [`${origin}${authPath}/callback/github`],
     setup_url: `${origin}${installedPath}`,
     setup_on_update: true,
     public: false,

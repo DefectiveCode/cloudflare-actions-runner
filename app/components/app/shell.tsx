@@ -1,16 +1,15 @@
 import type { ReactNode } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useRouteContext } from '@tanstack/react-router';
-import { useServerFn } from '@tanstack/react-start';
+import { useQuery } from '@tanstack/react-query';
+import { Link, useRouteContext } from '@tanstack/react-router';
+import { AccountMenu } from '~/components/app/account-menu';
 import { JobSearch } from '~/components/dashboard/job-search';
 import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { ResetOwnerWarning } from '~/components/dashboard/reset-owner-warning';
 import { Button } from '~/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Icon } from '~/components/ui/icon';
 import { Logo } from '~/components/ui/logo';
-import { signOut } from '~/lib/auth';
 import { productName } from '~/lib/brand';
+import { useIsAdmin } from '~/lib/member';
 import { limitsQuery } from '~/lib/snapshot';
 
 export function Brand(): ReactNode {
@@ -30,55 +29,16 @@ export function FooterLogo(): ReactNode {
     );
 }
 
-function AccountMenu(): ReactNode {
-    const navigate = useNavigate();
-    const queryClient = useQueryClient();
-    const endSession = useServerFn(signOut);
-
-    async function leave(): Promise<void> {
-        await endSession();
-        await navigate({ to: '/sign-in' });
-        queryClient.clear();
-    }
-
-    return (
-        <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon-lg" aria-label="Account menu">
-                    <Icon name="circle-user" size={18} />
-                </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-44">
-                <DropdownMenuItem asChild className="min-h-10">
-                    <Link to="/">Dashboard</Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild className="min-h-10 md:hidden">
-                    <Link to="/builder">Workflow builder</Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild className="min-h-10">
-                    <Link to="/setup">Setup guide</Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild className="min-h-10">
-                    <Link to="/uninstall">Uninstall</Link>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem className="min-h-10" onSelect={() => void leave()}>
-                    Sign out
-                </DropdownMenuItem>
-            </DropdownMenuContent>
-        </DropdownMenu>
-    );
-}
-
 function Actions(): ReactNode {
     const { data: limits } = useQuery(limitsQuery());
+    const admin = useIsAdmin();
     return (
         <>
             <Button asChild variant="outline" className="hidden min-h-10 md:inline-flex">
                 <Link to="/builder">Workflow builder</Link>
             </Button>
             <JobSearch />
-            {limits && <LimitsDialog limits={limits} />}
+            {admin && limits && <LimitsDialog limits={limits} />}
             <AccountMenu />
         </>
     );

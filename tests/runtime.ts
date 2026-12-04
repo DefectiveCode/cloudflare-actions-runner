@@ -7,10 +7,8 @@ type Options = Parameters<typeof convertV4MiniflareOptions>[0];
 
 const config = Bun.JSONC.parse(await Bun.file('wrangler.jsonc').text()) as { compatibility_date: string; compatibility_flags: string[] };
 
-export const password = 'correct horse battery';
-
 export async function bundle(entrypoint: string) {
-    const build = await Bun.build({ entrypoints: [entrypoint], target: 'node', external: ['cloudflare:*'] });
+    const build = await Bun.build({ entrypoints: [entrypoint], target: 'node', external: ['cloudflare:*'], loader: { '.sql': 'text' } });
     return build.outputs[0].text();
 }
 
@@ -29,10 +27,10 @@ export function start(script: string, options: Record<string, unknown>) {
 }
 
 export async function coordinator(runtime: Miniflare, name = 'installation') {
-    return (await runtime.getDurableObjectNamespace('COORDINATOR')).getByName(name) as unknown as Coordinator;
+    return (await runtime.getDurableObjectNamespace('CONTROLLER')).getByName(name) as unknown as Coordinator;
 }
 
-export function storage(runtime: Miniflare, className = 'Coordinator', name = 'installation') {
+export function storage(runtime: Miniflare, className = 'Controller', name = 'installation') {
     return runtime.unsafeGetDurableObjectStorage('', className, { name });
 }
 
@@ -56,11 +54,4 @@ export function deliver(
             'X-Hub-Signature-256': options.signature ?? `sha256=${signature}`,
         },
     });
-}
-
-export async function claim(runtime: Miniflare, name?: string) {
-    const owner = await coordinator(runtime, name);
-    const { code } = await owner.issueSetupCode();
-    const { token } = (await owner.claim(code!, password, 'owner')) as { token: string };
-    return { owner, token };
 }
