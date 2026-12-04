@@ -359,7 +359,7 @@ export class Coordinator extends DurableObject<Env> {
 
     async recordRun(delivery: string, repository: Repository, run: WorkflowRun, origin?: string) {
         if (origin) this.ctx.storage.kv.put('origin', origin);
-        if (run.status === 'completed') finishCheck(this.ctx.storage, repository.id, run.id, run.run_attempt);
+        if (run.status === 'completed') finishCheck(this.ctx.storage, repository.id, run.head_sha, run.id, run.run_attempt);
         const recorded = this.once(delivery, () => {
             this.upsertRepository(repository);
             this.upsertRun(repository.id, run);

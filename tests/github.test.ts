@@ -121,6 +121,9 @@ test('a check run is created, then updated, and only a missing permission is rep
     const [created, updated] = github.calls.filter(({ call }) => call.includes('check-runs'));
     expect(created).toMatchObject({ call: `POST /repos/${repository.full_name}/check-runs`, body: { head_sha: 'abc123', status: 'queued' } });
     expect(updated).toMatchObject({ call: `PATCH /repos/${repository.full_name}/check-runs/88`, body: { conclusion: 'success' } });
+    github.state.checkStaysCompleted = true;
+    expect(await publishCheck({ ...request, checkRunId: 88, status: 'completed', conclusion: 'success' })).toBe(88);
+    expect(await publishCheck({ ...request, checkRunId: 88, status: 'in_progress' })).toBe(89);
     github.state.checks = 403;
     expect(await publishCheck(request)).toBeUndefined();
     github.state.checks = 429;

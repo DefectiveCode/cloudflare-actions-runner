@@ -1,47 +1,70 @@
+import { groupBy, minBy } from 'es-toolkit';
 import { claimedLaunches, isProblem, money, problemReasons, result, totalCost, type Launch } from './activity';
 import { companyDomain, productName } from './brand';
 import { claimedProblemReasons, profileText } from './cloudflare';
 import { duration, quantity, secondsBetween } from './jobs';
 import type { Job } from './proof';
 
-export function checkName({ workflowName, workflowPath }: Pick<Job, 'workflowName' | 'workflowPath'>) {
-    const workflow = (workflowName || workflowPath).split('@')[0].replace(/^\.github\/workflows\//, '');
-    return workflow ? `${productName} / ${workflow}` : productName;
-}
-
 const summaryBudget = 60_000;
 const footer = `Runs on ${productName} · [${companyDomain}](https://${companyDomain})`;
 
 export type CheckState = { status: 'queued' | 'in_progress' | 'completed'; conclusion?: 'success' | 'failure' };
 
-type CheckSource = Readonly<{
+export type CheckRun = Readonly<{
+    runId: number;
+    attempt: number;
+    event: string;
     jobs: readonly Job[];
     launches: readonly Launch[];
     givenUp: ReadonlySet<number>;
     finished: boolean;
-    now: string;
-    url: string;
 }>;
 
-export function checkState({ jobs, launches, givenUp, finished }: CheckSource): CheckState {
+type CheckSource = Readonly<{ runs: readonly CheckRun[]; now: string; url: string }>;
+
+function settled({ jobs, launches, givenUp, finished }: CheckRun) {
     const claimed = claimedLaunches(launches);
-    const settled = jobs.every((job) => givenUp.has(job.id) || (job.status === 'completed' && claimed.get(job.id)?.stoppedAt !== null));
-    if (settled && (finished || jobs.some((job) => givenUp.has(job.id)))) {
-        const failed = jobs.some((job) => givenUp.has(job.id) || result(job, claimed.get(job.id)) === 'Runner problem');
+    const idle = jobs.every((job) => givenUp.has(job.id) || (job.status === 'completed' && claimed.get(job.id)?.stoppedAt !== null));
+    return idle && (finished || jobs.some((job) => givenUp.has(job.id)));
+}
+
+function outcomes({ jobs, launches, givenUp }: CheckRun) {
+    const claimed = claimedLaunches(launches);
+    return jobs.map((job) => (givenUp.has(job.id) ? 'Runner problem' : result(job, claimed.get(job.id))));
+}
+
+export function checkState({ runs }: Pick<CheckSource, 'runs'>): CheckState {
+    if (runs.every(settled)) {
+        const failed = runs.some((run) => outcomes(run).includes('Runner problem'));
         return { status: 'completed', conclusion: failed ? 'failure' : 'success' };
     }
-    return { status: claimed.size ? 'in_progress' : 'queued' };
+    return { status: runs.some(({ launches }) => claimedLaunches(launches).size) ? 'in_progress' : 'queued' };
 }
+
+const urgency = ['Runner problem', 'Job failed', 'Running', 'Queued'] as const;
+
+const rank = (run: CheckRun) => {
+    const found = outcomes(run);
+    const index = urgency.findIndex((outcome) => found.includes(outcome));
+    return index === -1 ? urgency.length : index;
+};
+
+export const checkRunId = (runs: readonly CheckRun[]) => minBy(runs, rank)!.runId;
 
 const inline = (text: string) => text.replace(/\s+/g, ' ').replace(/[\\`*_[\]<>|]/g, '\\$&');
 
+const workflowLabel = ({ runId, jobs: [{ workflowName, workflowPath }] }: CheckRun) =>
+    (workflowName || workflowPath).split('@')[0].replace(/^\.github\/workflows\//, '') || `Run ${runId}`;
+
 const explanations = {
-    success: 'Our runners did their part. Whether the workflow passed is reported by GitHub’s own checks.',
-    failure: 'A Cloudflare runner problem affected this run. Failures in your own workflow are reported by GitHub’s own checks, not here.',
-    pending: 'This check follows our runners only. Whether the workflow passes is reported by GitHub’s own checks.',
+    success: 'Our runners did their part. Whether the workflows passed is reported by GitHub’s own checks.',
+    failure: 'A Cloudflare runner problem affected this commit. Failures in your own workflows are reported by GitHub’s own checks, not here.',
+    pending: 'This check follows our runners only. Whether the workflows pass is reported by GitHub’s own checks.',
 };
 
-export function checkOutput({ jobs, launches, givenUp, now, url }: CheckSource, { conclusion }: CheckState) {
+export function checkOutput({ runs, now, url }: CheckSource, { conclusion }: CheckState) {
+    const jobs = runs.flatMap((run) => run.jobs);
+    const launches = runs.flatMap((run) => run.launches);
     const claimed = claimedLaunches(launches);
     const ran = (job: Job) => (job.startedAt && claimed.has(job.id) ? Math.max(0, secondsBetween(job.startedAt, job.completedAt ?? now)) : null);
     const total = jobs.reduce((sum, job) => sum + (ran(job) ?? 0), 0);
@@ -54,35 +77,54 @@ export function checkOutput({ jobs, launches, givenUp, now, url }: CheckSource, 
     ]
         .filter(Boolean)
         .join(' · ');
-    const rows = jobs.map((job) => {
-        const seconds = ran(job);
-        const outcome = givenUp.has(job.id) ? 'Runner problem' : result(job, claimed.get(job.id));
-        return `| [${inline(job.name)}](${url}?job=${job.id}) | ${profileText(job.profile)} | ${seconds === null ? '–' : duration(seconds)} | ${outcome} |`;
-    });
-    const names = new Map(jobs.map((job) => [job.id, job.name]));
-    const problems = [
-        ...jobs.filter((job) => givenUp.has(job.id)).map((job) => `- ${inline(job.name)}: gave up after repeated runner problems`),
-        ...launches.filter(isProblem).map((launch) => {
-            const name = launch.jobId !== null && names.get(launch.jobId);
-            const retried = !claimedProblemReasons.some((reason) => reason === launch.stopReason);
-            return `- ${problemReasons[launch.stopReason].label}: ${name ? inline(name) : profileText(launch.profile)} (\`${launch.runnerName}\`${retried ? ', retried automatically' : ''})`;
-        }),
-    ];
-    const head = [explanations[conclusion ?? 'pending'], '', '| Job | Machine | Duration | Outcome |', '| --- | --- | --- | --- |'];
-    let summary = head.join('\n');
-    const append = (lines: string[], rest: (left: number) => string) => {
-        for (const [index, line] of lines.entries()) {
-            if (summary.length + line.length > summaryBudget) {
-                summary += `\n\n${rest(lines.length - index)}`;
+    const events = new Set(runs.map((run) => run.event).filter(Boolean));
+    const heading = (run: CheckRun) => `${inline(workflowLabel(run))}${events.size > 1 && run.event ? ` (${inline(run.event)})` : ''}`;
+    const groups = Object.values(groupBy(runs, heading));
+    let summary = explanations[conclusion ?? 'pending'];
+    const append = <T>(items: readonly T[], line: (item: T) => string, rest: (left: number) => string) => {
+        for (const [index, item] of items.entries()) {
+            const next = line(item);
+            if (summary.length + next.length > summaryBudget) {
+                summary += `\n\n${rest(items.length - index)}`;
                 return;
             }
-            summary += `\n${line}`;
+            summary += `\n${next}`;
         }
     };
-    append(rows, (left) => `…and ${quantity(left, 'more job')} on [the run page](${url}).`);
+    const rows = groups.flatMap((group) =>
+        group.flatMap((run) => {
+            const found = outcomes(run);
+            return run.jobs.map((job, index) => ({ run, job, outcome: found[index], first: run === group[0] && index === 0 }));
+        })
+    );
+    append(
+        rows,
+        ({ run, job, outcome, first }) => {
+            const seconds = ran(job);
+            const table = first ? `\n### ${heading(run)}\n\n| Job | Machine | Duration | Outcome |\n| --- | --- | --- | --- |\n` : '';
+            return `${table}| [${inline(job.name)}](${url}/${run.runId}?job=${job.id}) | ${profileText(job.profile)} | ${seconds === null ? '–' : duration(seconds)} | ${outcome} |`;
+        },
+        (left) => `…and ${quantity(left, 'more job')} on [the run page](${url}/${checkRunId(runs)}).`
+    );
+    const problems = runs.flatMap((run) => {
+        const names = new Map(run.jobs.map((job) => [job.id, job.name]));
+        const where = (subject: string) => `${heading(run)} / ${subject}`;
+        return [
+            ...run.jobs.filter((job) => run.givenUp.has(job.id)).map((job) => `- ${where(inline(job.name))}: gave up after repeated runner problems`),
+            ...run.launches.filter(isProblem).map((launch) => {
+                const name = launch.jobId !== null && names.get(launch.jobId);
+                const retried = !claimedProblemReasons.some((reason) => reason === launch.stopReason);
+                return `- ${problemReasons[launch.stopReason].label}: ${where(name ? inline(name) : profileText(launch.profile))} (\`${launch.runnerName}\`${retried ? ', retried automatically' : ''})`;
+            }),
+        ];
+    });
     if (problems.length) {
         summary += '\n\n**Runner problems**\n';
-        append(problems, (left) => `…and ${quantity(left, 'more problem')}.`);
+        append(
+            problems,
+            (line) => line,
+            (left) => `…and ${quantity(left, 'more problem')}.`
+        );
     }
     return { title, summary: `${summary}\n\n---\n${footer}` };
 }

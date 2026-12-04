@@ -1,19 +1,20 @@
-import { checkName, checkOutput, checkState } from '../lib/check';
+import { groupBy } from 'es-toolkit';
+import { checkOutput, checkRunId, checkState, type CheckRun, type CheckState } from '../lib/check';
+import { productName } from '../lib/brand';
 import { parseLabel } from '../lib/cloudflare';
 import type { GitHubClient } from './github';
-import { readRunCheck } from './queries';
+import { readCommitRunIds, readLaunchedRuns, readRunCheck } from './queries';
 
 const windowMs = 7 * 24 * 60 * 60 * 1000;
 const prefix = 'check:';
 
 type CheckRecord = {
     at: number;
-    finished?: number;
-    attempt?: number;
+    finished?: Record<number, number>;
     id?: number;
     sent?: string;
     seen?: number;
-    refused?: boolean;
+    refused?: string;
     retryAt?: number;
 };
 
@@ -25,11 +26,12 @@ type Publisher = {
     within: <T>(call: PromiseLike<T>) => Promise<T>;
 };
 
-const key = (repoId: number, runId: number) => `${prefix}${repoId}:${runId}`;
+const key = (repoId: number, headSha: string) => `${prefix}${repoId}:${headSha}`;
 
-export function finishCheck({ sql, kv }: DurableObjectStorage, repoId: number, runId: number, attempt: number) {
+export function finishCheck({ sql, kv }: DurableObjectStorage, repoId: number, headSha: string, runId: number, attempt: number) {
     if (!sql.exec('SELECT 1 FROM jobs WHERE repo_id = ? AND run_id = ? LIMIT 1', repoId, runId).toArray().length) return;
-    kv.put(key(repoId, runId), { ...kv.get<CheckRecord>(key(repoId, runId)), at: Date.now(), finished: attempt });
+    const record = kv.get<CheckRecord>(key(repoId, headSha));
+    kv.put(key(repoId, headSha), { ...record, at: Date.now(), finished: { ...record?.finished, [runId]: attempt } });
 }
 
 export function pruneChecks({ kv }: DurableObjectStorage) {
@@ -42,48 +44,39 @@ export async function publishChecks(publisher: Publisher) {
     const origin = kv.get<string>('origin');
     if (!origin || !publisher.github.connected) return;
     const since = Math.max(kv.get<number>('checks_since') ?? 0, Date.now() - windowMs);
-    const launched = sql
-        .exec<{ repoId: number; repository: string; label: string; latest: number }>(
-            `SELECT launches.repo_id AS repoId, repositories.full_name AS repository, launches.label, MAX(launches.launched_at) AS latest
-            FROM launches JOIN repositories ON repositories.repo_id = launches.repo_id
-            WHERE launches.launched_at >= ? GROUP BY launches.repo_id, launches.label`,
-            since
-        )
-        .toArray();
-    const runs = new Map<string, { repoId: number; runId: number; repository: string; latest: number }>();
-    for (const { repoId, repository, label, latest } of launched) {
-        const runId = Number(parseLabel(label)!.runId);
-        const name = key(repoId, runId);
-        runs.set(name, { repoId, runId, repository, latest: Math.max(latest, runs.get(name)?.latest ?? 0) });
-    }
-    for (const [name, { repoId, runId, repository, latest }] of runs) {
+    const commits = groupBy(readLaunchedRuns(sql, since), ({ repoId, headSha }) => key(repoId, headSha));
+    for (const [name, launched] of Object.entries(commits)) {
+        const [{ repoId, headSha, repository }] = launched;
         const record = kv.get<CheckRecord>(name);
-        if (record?.sent?.startsWith('completed') && latest <= record.seen!) continue;
+        const completed = record?.sent?.startsWith('completed');
+        if (completed && Math.max(...launched.map(({ latest }) => latest)) <= record!.seen!) continue;
         if (record?.retryAt && record.retryAt > Date.now()) continue;
         const seen = Date.now();
-        const run = readRunCheck(publisher.storage.sql, repoId, runId, publisher.retries);
-        if (!run) continue;
-        const sameAttempt = record?.attempt === run.attempt;
-        if (sameAttempt && record.refused) continue;
-        const url = `${origin}/runs/${repoId}/${runId}`;
-        const source = { ...run, finished: record?.finished === run.attempt, now: new Date().toISOString(), url };
-        const state = checkState(source);
-        const sending = `${state.status}:${state.conclusion ?? ''}`;
-        if (sameAttempt && record.sent === sending) continue;
-        const reopened = record?.sent?.startsWith('completed') && state.status !== 'completed';
+        const runs = readCommitRunIds(sql, repoId, headSha).flatMap((runId): CheckRun[] => {
+            const run = readRunCheck(sql, repoId, runId, publisher.retries);
+            return run ? [{ ...run, finished: record?.finished?.[runId] === run.attempt }] : [];
+        });
+        const attempts = runs.map(({ runId, attempt }) => `${runId}.${attempt}`).join();
+        if (record?.refused === attempts) continue;
+        const url = `${origin}/runs/${repoId}`;
+        const source = { runs, now: new Date().toISOString(), url };
+        const computed = checkState(source);
+        const state: CheckState = completed && computed.status === 'queued' ? { status: 'in_progress' } : computed;
+        const sending = `${state.status}:${state.conclusion ?? ''}:${attempts}`;
+        if (record?.sent === sending) continue;
         const [owner, repo] = repository.split('/');
         const save = (patch: Partial<CheckRecord>) =>
-            kv.put(name, { ...kv.get<CheckRecord>(name), retryAt: undefined, refused: undefined, attempt: run.attempt, at: Date.now(), ...patch });
+            kv.put(name, { ...kv.get<CheckRecord>(name), retryAt: undefined, refused: undefined, at: Date.now(), ...patch });
         await publisher
             .within(
                 publisher.github.publishCheck({
                     owner,
                     repo,
-                    checkRunId: sameAttempt && !reopened ? record.id : undefined,
-                    headSha: run.headSha,
-                    name: checkName(run.jobs[0]),
-                    details_url: url,
-                    external_id: `${repoId}:${runId}`,
+                    checkRunId: record?.id,
+                    headSha,
+                    name: productName,
+                    details_url: `${url}/${checkRunId(runs)}`,
+                    external_id: `${repoId}:${headSha}`,
                     ...state,
                     output: checkOutput(source, state),
                 })
@@ -96,10 +89,10 @@ export async function publishChecks(publisher: Publisher) {
                     }
                     if (!kv.get('checks_refused')) console.warn('Check runs skipped: the installation has not granted Checks write access');
                     kv.put('checks_refused', true);
-                    save({ refused: true });
+                    save({ refused: attempts });
                 },
                 (error) => {
-                    console.error(`Check for run ${runId} was not published`, error);
+                    console.error(`Check for commit ${headSha} was not published`, error);
                     kv.put(name, { ...kv.get<CheckRecord>(name), at: record?.at ?? Date.now(), retryAt: Date.now() + publisher.retryDelayMs });
                 }
             );

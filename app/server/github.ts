@@ -201,18 +201,22 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
         queuedJobs,
         async publishCheck({ owner, repo, checkRunId, headSha, ...fields }: CheckRequest) {
             const client = await octokit();
-            const sent =
-                checkRunId === undefined
-                    ? client.request('POST /repos/{owner}/{repo}/check-runs', { owner, repo, head_sha: headSha, ...fields })
-                    : client.request('PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}', { owner, repo, check_run_id: checkRunId, ...fields });
-            return sent.then(
-                ({ data }) => Number(data.id),
-                (error) => {
-                    if (error instanceof RequestError && error.status === 403 && /not accessible by integration/i.test(error.message))
-                        return undefined;
-                    throw error;
-                }
-            );
+            const create = async () => {
+                const { data } = await client.request('POST /repos/{owner}/{repo}/check-runs', { owner, repo, head_sha: headSha, ...fields });
+                return Number(data.id);
+            };
+            const update = (check_run_id: number) =>
+                client.request('PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}', { owner, repo, check_run_id, ...fields }).then(
+                    ({ data }) => (fields.status !== 'completed' && data.status === 'completed' ? create() : Number(data.id)),
+                    (error) => {
+                        if (error instanceof RequestError && error.status === 422) return create();
+                        throw error;
+                    }
+                );
+            return (checkRunId === undefined ? create() : update(checkRunId)).catch((error) => {
+                if (error instanceof RequestError && error.status === 403 && /not accessible by integration/i.test(error.message)) return undefined;
+                throw error;
+            });
         },
         async access(): Promise<InstalledAccess> {
             const [{ data: own }, { data: installation }] = await Promise.all([
