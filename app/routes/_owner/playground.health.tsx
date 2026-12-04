@@ -16,6 +16,7 @@ function mock(now: number) {
         appSlug: 'example-runner',
         repositories: ['example/api', 'example/website'],
         lastJobs: { 'example/api': new Date(now - 3_600_000).toISOString() },
+        update: null,
         runnerVersion: '2.338.2',
         runnerSupport: { state: 'behind', latest: '2.339.0', deadline: new Date(now + 30 * 86_400_000).toISOString() },
     };

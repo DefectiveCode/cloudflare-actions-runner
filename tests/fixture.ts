@@ -112,6 +112,7 @@ export class AdmissionCoordinator extends TestCoordinator {
         },
         queuedJobs: async () => [],
         findUser: async () => null,
+        productRelease: async () => ({ version: '999.0.0', url: 'https://github.com/DefectiveCode/cloudflare-actions-runner/releases/tag/v999.0.0' }),
         runnerReleases: async () => {
             this.releaseChecks++;
             if (this.holdingReleases) await this.holdingReleases.promise;

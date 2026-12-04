@@ -10,7 +10,9 @@ import { LiveBoard } from '~/components/dashboard/live-board';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { DashboardSkeleton } from '~/components/dashboard/skeletons';
 import { Summary } from '~/components/dashboard/summary';
+import { UpdateBanner } from '~/components/dashboard/update-banner';
 import { defaultBoardQuery, defaultPeriod, periodLabel, periodRecords, periods, type BoardQuery, type Period, type Snapshot } from '~/lib/activity';
+import { useIsAdmin } from '~/lib/member';
 import { filterSchema, type Filter, type HistoryQuery } from '~/lib/search';
 import { boardQuery, historyQuery, snapshotQuery } from '~/lib/snapshot';
 
@@ -50,6 +52,7 @@ type DashboardProps = { data: Snapshot; days: Period; period: PeriodOption; onPe
 
 function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): ReactNode {
     const { snapshotAt, installation, health, jobs } = data;
+    const admin = useIsAdmin();
     const filter = Route.useSearch();
     const navigate = Route.useNavigate();
     const records = useMemo(() => periodRecords(data, days), [data, days]);
@@ -62,6 +65,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                 <h1 className="page-title">Runner overview</h1>
                 <p className="text-muted-foreground mt-2 text-sm">Self-hosted runners for {installation.organization || 'your repositories'}.</p>
             </div>
+            {admin && installation.update && <UpdateBanner {...installation.update} />}
             <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
             {board && (
                 <LiveBoard

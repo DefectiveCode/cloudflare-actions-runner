@@ -8,6 +8,7 @@ import { claimedProblemReasons, sizeOf, type Profile, type StopReason } from './
 import { elapsedMs } from './jobs';
 import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
+import type { ProductUpdate } from './product';
 import type { Job } from './proof';
 import type { RunnerSupport } from './runner-version';
 
@@ -56,6 +57,7 @@ export type Installation = Readonly<{
     repositories: readonly string[];
     runnerVersion: string;
     runnerSupport: RunnerSupport | null;
+    update: ProductUpdate | null;
     lastJobs: Readonly<Record<string, string>>;
 }>;
 

@@ -10,3 +10,7 @@ export interface Env {
     ACCESS_AUD?: string;
     ACCESS_TEAM_DOMAIN?: string;
 }
+
+declare global {
+    const __SOURCE_REPOSITORY__: string | undefined;
+}

@@ -16,6 +16,7 @@ import { groupBy, sortBy, uniq, uniqBy } from 'es-toolkit';
 import { parseLabel, claimedProblemReasons, runnerVersion } from '../lib/cloudflare';
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
+import { productUpdate, type ProductRelease } from '../lib/product';
 import { runnerSupport, type RunnerRelease } from '../lib/runner-version';
 import type { Job } from '../lib/proof';
 import { minimumSamples, sampleWindow, type Estimate } from '../lib/estimate';
@@ -338,6 +339,7 @@ export function readSnapshot(
         installed,
         limitsConfirmed,
         releases,
+        productRelease,
         timeZone,
     }: {
         limits: Limits;
@@ -345,6 +347,7 @@ export function readSnapshot(
         installed: string[];
         limitsConfirmed: boolean;
         releases: RunnerRelease[];
+        productRelease: ProductRelease | null;
         timeZone: string;
     }
 ): Snapshot {
@@ -383,6 +386,7 @@ export function readSnapshot(
             repositories: installed,
             runnerVersion,
             runnerSupport: runnerSupport(runnerVersion, releases, snapshotAt),
+            update: productUpdate(productRelease, typeof __SOURCE_REPOSITORY__ === 'string' ? __SOURCE_REPOSITORY__ : undefined),
             lastJobs: Object.fromEntries(
                 sql
                     .exec<{ repository: string; at: string }>(

@@ -13,6 +13,7 @@ import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { historyRows, type HistoryQuery } from '../lib/search';
 import { authPath, changedMessage, claimCookie, profileMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
+import type { ProductRelease } from '../lib/product';
 import type { RunnerRelease } from '../lib/runner-version';
 import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
@@ -411,6 +412,7 @@ export class Coordinator extends DurableObject<Env> {
             installed: this.ctx.storage.kv.get<string[]>('installed_repositories') ?? [],
             limitsConfirmed: this.ctx.storage.kv.get('settings') !== undefined,
             releases: this.ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [],
+            productRelease: this.ctx.storage.kv.get<ProductRelease | null>('product_release') ?? null,
         });
     }
 
@@ -675,23 +677,30 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected checkReleases() {
-        const { kv } = this.ctx.storage;
-        if (this.checkingReleases || Date.now() < (kv.get<number>('releases_next_check') ?? 0)) return;
-        this.checkingReleases = this.within(this.github.runnerReleases())
-            .then(
-                (releases) => {
-                    kv.put('runner_releases', releases);
-                    kv.put('releases_next_check', Date.now() + releaseCheckMs);
-                    this.changed();
-                },
-                (error) => {
-                    kv.put('releases_next_check', Date.now() + releaseRetryMs);
-                    console.error('Runner releases were not checked', error);
-                }
-            )
+        this.checkingReleases ??= Promise.all([
+            this.checkDaily('releases_next_check', 'runner_releases', () => this.github.runnerReleases()),
+            this.checkDaily('product_next_check', 'product_release', () => this.github.productRelease()),
+        ])
+            .then(() => {})
             .finally(() => {
                 this.checkingReleases = undefined;
             });
+    }
+
+    protected async checkDaily<T>(due: string, key: string, read: () => Promise<T>) {
+        const { kv } = this.ctx.storage;
+        if (Date.now() < (kv.get<number>(due) ?? 0)) return;
+        await this.within(read()).then(
+            (found) => {
+                kv.put(key, found);
+                kv.put(due, Date.now() + releaseCheckMs);
+                this.changed();
+            },
+            (error) => {
+                kv.put(due, Date.now() + releaseRetryMs);
+                console.error(`${key} was not checked`, error);
+            }
+        );
     }
 
     protected async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {

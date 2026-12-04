@@ -209,7 +209,14 @@ If you are locked out, delete both secrets.
 
 # Updating
 
-Updates are manual for now. The Deploy button gave you your own copy of the repository, which does not follow the original. Bring the new changes from [the source repository](https://github.com/DefectiveCode/cloudflare-actions-runner) into your copy and push; Cloudflare [builds and deploys on push](https://developers.cloudflare.com/workers/ci-cd/builds/). Keep any names you changed in `wrangler.jsonc`.
+The installation checks once a day for a newer [release](https://github.com/DefectiveCode/cloudflare-actions-runner/releases) and shows admins **Update available** on the dashboard. Nothing updates itself.
+
+To update, bring the release into your copy of the repository:
+
+- If your copy is a fork, open it on GitHub and choose [**Sync fork**](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/syncing-a-fork).
+- The Deploy button makes a clone, not a fork, so pull [the source repository](https://github.com/DefectiveCode/cloudflare-actions-runner) into it and push.
+
+Cloudflare then [builds and deploys on push](https://developers.cloudflare.com/workers/ci-cd/builds/). Keep any names you changed in `wrangler.jsonc`. For a few seconds after a deploy the dashboard may show **Updating…** while Cloudflare moves to the new code.
 
 # Uninstalling
 

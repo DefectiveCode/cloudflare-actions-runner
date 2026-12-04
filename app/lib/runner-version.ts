@@ -12,13 +12,13 @@ export const runnerReleaseUrl = (version: string) => `https://github.com/actions
 
 const day = 86_400_000;
 
-const compare = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
+export const compareVersions = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 
 export function runnerSupport(installed: string, releases: readonly RunnerRelease[], now: string): RunnerSupport | null {
     if (!releases.length) return null;
-    const newer = releases.filter(({ version }) => compare(version, installed) > 0);
+    const newer = releases.filter(({ version }) => compareVersions(version, installed) > 0);
     if (!newer.length) return { state: 'current', latest: installed, deadline: null };
-    const latest = newer.reduce((best, release) => (compare(release.version, best.version) > 0 ? release : best));
+    const latest = newer.reduce((best, release) => (compareVersions(release.version, best.version) > 0 ? release : best));
     const deadline = Math.min(...newer.map(({ publishedAt }) => Date.parse(publishedAt))) + supportDays * day;
     const own = releases.find(({ version }) => version === installed);
     const behind = !own || Date.parse(latest.publishedAt) - Date.parse(own.publishedAt) > staleAfterDays * day;

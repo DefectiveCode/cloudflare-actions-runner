@@ -1,6 +1,7 @@
 {
   "private": true,
   "name": "cloudflare-actions-runner",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "build": "bun run --bun vite build && bun run typecheck",

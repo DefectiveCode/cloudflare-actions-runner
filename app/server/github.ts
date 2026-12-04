@@ -5,6 +5,7 @@ import { limitAsync, memoize, shuffle } from 'es-toolkit';
 import { createPrivateKey } from 'node:crypto';
 import { runnerVersion } from '../lib/cloudflare';
 import { compareAccess, type AppGrants, type InstalledAccess } from '../lib/github-app';
+import { productRepository, type ProductRelease } from '../lib/product';
 import type { RunnerRelease } from '../lib/runner-version';
 import type { QueuedJobs, Repository, WorkflowJob } from './coordinator';
 
@@ -37,6 +38,7 @@ export interface GitHubClient {
     uninstall(): Promise<Deletion>;
     access(): Promise<InstalledAccess>;
     runnerReleases(): Promise<RunnerRelease[]>;
+    productRelease(): Promise<ProductRelease | null>;
 }
 
 type Credentials = { appId: number; privateKey: string; installationId: number };
@@ -69,6 +71,7 @@ export const disconnected: GitHubClient = {
     publishCheck: refuse,
     findUser: (login) => findUser(login),
     runnerReleases: () => runnerReleases(),
+    productRelease: () => productRelease(),
 };
 
 const deletion = (request: Promise<unknown>) =>
@@ -114,6 +117,17 @@ async function runnerReleases(client: Octokit = new TimedOctokit()): Promise<Run
     return found
         .filter((release) => !release.draft && !release.prerelease)
         .map((release) => ({ version: release.tag_name.replace(/^v/, ''), publishedAt: release.published_at! }));
+}
+
+async function productRelease(client: Octokit = new TimedOctokit()): Promise<ProductRelease | null> {
+    const [owner, repo] = productRepository.split('/');
+    return client.request('GET /repos/{owner}/{repo}/releases/latest', { owner, repo }).then(
+        ({ data }) => ({ version: data.tag_name.replace(/^v/, ''), url: data.html_url }),
+        (error) => {
+            if (error instanceof RequestError && error.status === 404) return null;
+            throw error;
+        }
+    );
 }
 
 export async function readSignedInUser(accessToken: string) {
@@ -215,6 +229,7 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
         },
         findUser: async (login: string) => findUser(login, await octokit()),
         runnerReleases: async () => runnerReleases(await octokit()),
+        productRelease: async () => productRelease(await octokit()),
         uninstall: () => deletion(app.octokit.request('DELETE /app/installations/{installation_id}', { installation_id: installationId })),
         queuedJobs,
         async publishCheck({ owner, repo, checkRunId, headSha, ...fields }: CheckRequest) {

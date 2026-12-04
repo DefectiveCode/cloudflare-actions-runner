@@ -712,6 +712,7 @@ test('runner releases are checked on a tick at most once a day and reach the sna
     }
     expect(await stub.releaseCheckCount()).toBe(1);
     expect((await stub.snapshot(1)).installation.runnerSupport).toMatchObject({ latest: '999.0.0' });
+    expect((await stub.snapshot(1)).installation.update).toMatchObject({ latest: '999.0.0', current: '1.0.0' });
     expect(await query('SELECT 1 FROM launches')).toEqual([]);
 });
 
