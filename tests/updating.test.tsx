@@ -34,7 +34,11 @@ test('the error a newer Worker gets from an older Durable Object reads as updati
     const skew = await missingMethodError();
     expect(skew.message).toContain('board');
     expect(isUpdating(skew)).toBe(true);
-    expect([retryWhileUpdating(0, skew), retryWhileUpdating(30, skew), retryWhileUpdating(0, new Error('Nope'))]).toEqual([true, false, false]);
+    expect(retryWhileUpdating(0, skew)).toBe(false);
+    Object.assign(globalThis, { document: {} });
+    const inBrowser = [retryWhileUpdating(0, skew), retryWhileUpdating(3, skew), retryWhileUpdating(0, new Error('Nope'))];
+    Reflect.deleteProperty(globalThis, 'document');
+    expect(inBrowser).toEqual([true, false, false]);
 
     const calm = render(skew);
     expect(calm).toContain('Updating…');
