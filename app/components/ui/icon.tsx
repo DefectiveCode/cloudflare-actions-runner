@@ -4,6 +4,7 @@ import { faGithub } from '@fortawesome/free-brands-svg-icons';
 import {
     faArrowUpRightFromSquare,
     faBan,
+    faBars,
     faDownload,
     faFileLines,
     faForwardStep,
@@ -34,6 +35,7 @@ const iconMap: Record<string, typeof faXmark> = {
     check: faCheck,
     minus: faMinus,
     ban: faBan,
+    bars: faBars,
     download: faDownload,
     'file-lines': faFileLines,
     'forward-step': faForwardStep,

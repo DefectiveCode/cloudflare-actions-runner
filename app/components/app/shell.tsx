@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useRouteContext } from '@tanstack/react-router';
 import { AccountMenu } from '~/components/app/account-menu';
+import { MobileMenu } from '~/components/app/mobile-menu';
 import { JobSearch } from '~/components/dashboard/job-search';
 import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { ResetOwnerWarning } from '~/components/dashboard/reset-owner-warning';
@@ -16,7 +17,7 @@ export function Brand(): ReactNode {
     return (
         <div className="flex min-w-0 items-center gap-3.5">
             <img src="/defective-code-mark.png" alt="" width={36} height={36} className="size-9 shrink-0" />
-            <span className="text-base leading-none font-bold tracking-[-0.025em] whitespace-nowrap sm:text-[19px]">{productName}</span>
+            <span className="truncate text-base leading-none font-bold tracking-[-0.025em] max-[22rem]:sr-only sm:text-[19px]">{productName}</span>
         </div>
     );
 }
@@ -40,6 +41,7 @@ function Actions(): ReactNode {
             <JobSearch />
             {admin && limits && <LimitsDialog limits={limits} />}
             <AccountMenu />
+            <MobileMenu limits={limits} />
         </>
     );
 }
@@ -52,7 +54,7 @@ export function Shell({ signedIn = true, children }: { signedIn?: boolean; child
                 Skip to content
             </a>
             <header className="bg-card text-foreground border-t-brand-red border-t-[3px] border-b">
-                <div className="frame flex min-h-16 flex-wrap items-center justify-between gap-3 py-2">
+                <div className="frame flex min-h-16 items-center justify-between gap-3 py-2">
                     {signedIn ? (
                         <Link to="/" aria-label={`${productName} dashboard`} className="inline-flex min-h-11 min-w-0 items-center rounded">
                             <Brand />

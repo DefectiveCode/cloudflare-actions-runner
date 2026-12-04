@@ -5,16 +5,21 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Dia
 import { Icon } from '~/components/ui/icon';
 import { limitsIntro, type Limits } from '~/lib/limits';
 
-export function LimitsDialog({ limits }: { limits: Limits }): ReactNode {
-    const [open, setOpen] = useState(false);
+type LimitsDialogProps = { limits: Limits; open?: boolean; onOpenChange?: (open: boolean) => void };
+
+export function LimitsDialog({ limits, open, onOpenChange }: LimitsDialogProps): ReactNode {
+    const [own, setOwn] = useState(false);
+    const setOpen = onOpenChange ?? setOwn;
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-                <Button variant="outline" className="min-h-10">
-                    <Icon name="sliders" size={14} />
-                    Runner limits
-                </Button>
-            </DialogTrigger>
+        <Dialog open={open ?? own} onOpenChange={setOpen}>
+            {open === undefined && (
+                <DialogTrigger asChild>
+                    <Button variant="outline" className="min-h-10 max-md:hidden">
+                        <Icon name="sliders" size={14} />
+                        Runner limits
+                    </Button>
+                </DialogTrigger>
+            )}
             <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain">
                 <header className="space-y-1.5 pr-10">
                     <DialogTitle className="text-2xl leading-tight">Runner limits</DialogTitle>

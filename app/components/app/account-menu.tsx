@@ -1,30 +1,21 @@
 import type { ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { Button } from '~/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Icon } from '~/components/ui/icon';
-import { authClient, authenticated } from '~/lib/auth-client';
 import { useMember } from '~/lib/member';
-import { signInPath } from '~/lib/session';
 import { roleNames } from '~/lib/team';
+import { useSignOut } from '~/lib/use-sign-out';
 
 export function AccountMenu(): ReactNode {
-    const navigate = useNavigate();
-    const queryClient = useQueryClient();
+    const leave = useSignOut();
     const member = useMember();
     const admin = member?.role === 'admin';
-
-    async function leave(): Promise<void> {
-        await authenticated(authClient.signOut());
-        await navigate({ to: signInPath });
-        queryClient.clear();
-    }
 
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon-lg" aria-label="Account menu">
+                <Button variant="outline" size="icon-lg" className="max-md:hidden" aria-label="Account menu">
                     <Icon name="circle-user" size={18} />
                 </Button>
             </DropdownMenuTrigger>
@@ -40,9 +31,6 @@ export function AccountMenu(): ReactNode {
                 )}
                 <DropdownMenuItem asChild className="min-h-10">
                     <Link to="/">Dashboard</Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild className="min-h-10 md:hidden">
-                    <Link to="/builder">Workflow builder</Link>
                 </DropdownMenuItem>
                 {admin && (
                     <>
