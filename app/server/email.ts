@@ -1,0 +1,345 @@
+import { and, desc, eq, gt, isNotNull, lt, lte, or, sql } from 'drizzle-orm';
+import { jwtVerify, SignJWT } from 'jose';
+import { once } from 'es-toolkit';
+import {
+    defaultSubscriptions,
+    emailPaths,
+    oneClickBody,
+    type EmailLink,
+    type EmailSettings,
+    type LinkPurpose,
+    type ReportType,
+    type SendFailure,
+    type Subscriptions,
+    type UpgradeRelease,
+} from '../lib/email';
+import { productName } from '../lib/brand';
+import { duePeriods, type DuePeriod } from '../lib/schedule';
+import type { Database } from './auth';
+import { user } from './auth-schema';
+import type { Content } from './email-templates';
+import { readReport } from './report';
+import { app, emailRecipients, emailSends } from './schema';
+
+const settingsKey = 'email';
+const retries = 2;
+const retryAfterMs = 15 * 60 * 1000;
+const unsettledAfterMs = 5 * 60 * 1000;
+const failureWindowMs = 14 * 24 * 60 * 60 * 1000;
+const verifyLifetime = '24h';
+
+type Stored = { from: string; timeZone: string; enabledAt: number | null; introduced: boolean; origin?: string };
+
+type Due = DuePeriod | { type: 'upgrade'; period: string; release: UpgradeRelease };
+
+type Outcome = { refused: boolean; message: string } | null;
+
+type Options = {
+    storage: DurableObjectStorage;
+    db: Database;
+    binding: SendEmail | undefined;
+    secret: () => string;
+    within: <T>(call: PromiseLike<T>) => Promise<T>;
+    upgrade: () => Promise<UpgradeRelease | null>;
+};
+
+const templates = () => import('./email-templates');
+
+const singleLine = (value: string) => value.replace(/\s+/g, ' ').trim();
+
+const errorText = (error: Error & { code?: string }) => (error.code ? `${error.code}: ${error.message}` : error.message);
+
+const unavailable = 'This Worker has no EMAIL binding, so it cannot send email.';
+
+export class Mailer {
+    constructor(protected options: Options) {}
+
+    view(userId: string): EmailSettings {
+        const settings = this.stored();
+        const recipient = this.recipient(userId);
+        const [{ suggested } = { suggested: null }] = this.options.db
+            .select({ suggested: user.contactEmail })
+            .from(user)
+            .where(eq(user.id, userId))
+            .all();
+        const { weekly, daily, upgrade } = recipient ?? defaultSubscriptions;
+        return {
+            available: this.options.binding !== undefined,
+            enabled: Boolean(settings?.enabledAt),
+            from: settings?.from ?? null,
+            timeZone: settings?.timeZone ?? null,
+            address: recipient?.address ?? null,
+            verified: Boolean(recipient?.verifiedAt),
+            suggested,
+            subscriptions: { weekly, daily, upgrade },
+        };
+    }
+
+    saveSender(from: string, timeZone: string) {
+        const settings = this.stored();
+        const enabledAt = settings?.from === from ? settings.enabledAt : null;
+        this.store({ ...settings, introduced: settings?.introduced ?? false, from, timeZone, enabledAt });
+    }
+
+    async saveAddress(userId: string, address: string, origin: string) {
+        const previous = this.recipient(userId);
+        this.options.db
+            .insert(emailRecipients)
+            .values({ userId, address })
+            .onConflictDoUpdate({
+                target: emailRecipients.userId,
+                set: { address, verifiedAt: previous?.address === address ? previous.verifiedAt : null },
+            })
+            .run();
+        const recipient = this.recipient(userId)!;
+        if (recipient.verifiedAt || !this.options.binding || !this.stored()?.enabledAt) return null;
+        const { renderVerification } = await templates();
+        const content = await renderVerification({ origin: this.origin(origin), url: await this.verifyUrl(userId, address, origin) });
+        const outcome = await this.post(address, content);
+        return outcome && `The confirmation email could not be sent. ${outcome.message}`;
+    }
+
+    subscribe(userId: string, subscriptions: Subscriptions) {
+        this.options.db.update(emailRecipients).set(subscriptions).where(eq(emailRecipients.userId, userId)).run();
+    }
+
+    async sendTest(userId: string, origin: string) {
+        if (!this.options.binding) return unavailable;
+        const settings = this.stored();
+        if (!settings) return 'Save a from address first.';
+        const recipient = this.recipient(userId);
+        if (!recipient) return 'Save your own email for reports first. The test is sent to it.';
+        const { renderTest } = await templates();
+        const url = recipient.verifiedAt ? undefined : await this.verifyUrl(userId, recipient.address, origin);
+        const outcome = await this.post(recipient.address, await renderTest({ origin: this.origin(origin), url }));
+        if (outcome) return `The test email was not sent. ${outcome.message}`;
+        const current = this.stored();
+        if (current?.from !== settings.from) return 'The from address changed while the test was sending. Send it again.';
+        this.store({ ...current, enabledAt: current.enabledAt ?? Date.now(), introduced: true, origin });
+        if (!current.introduced) {
+            this.options.db.update(emailRecipients).set({ weekly: true }).where(eq(emailRecipients.userId, userId)).run();
+        }
+        return null;
+    }
+
+    async readLink(purpose: LinkPurpose, token: string): Promise<EmailLink | null> {
+        const found = await this.linked(purpose, token);
+        return found && { address: found.recipient.address, type: found.type };
+    }
+
+    async confirm(token: string) {
+        const found = await this.linked('verify', token);
+        if (!found) return null;
+        const { userId, address } = found.recipient;
+        this.options.db.update(emailRecipients).set({ verifiedAt: Date.now() }).where(eq(emailRecipients.userId, userId)).run();
+        return { address };
+    }
+
+    async unsubscribe(token: string) {
+        const found = await this.linked('unsubscribe', token);
+        if (!found?.type) return false;
+        this.options.db
+            .update(emailRecipients)
+            .set({ [found.type]: false })
+            .where(eq(emailRecipients.userId, found.recipient.userId))
+            .run();
+        return true;
+    }
+
+    protected async linked(purpose: LinkPurpose, token: string) {
+        const payload = await jwtVerify(token, this.key(), { algorithms: ['HS256'], audience: purpose }).then(
+            (verified) => verified.payload,
+            () => null
+        );
+        const recipient = payload && this.recipient(payload.sub!);
+        if (!recipient || (purpose === 'verify' && payload.address !== recipient.address)) return null;
+        return { recipient, type: payload.type as ReportType | undefined };
+    }
+
+    failures(now = Date.now()): SendFailure[] {
+        return this.options.db
+            .select({
+                type: emailSends.type,
+                period: emailSends.period,
+                name: user.name,
+                status: emailSends.status,
+                attempts: emailSends.attempts,
+                error: emailSends.error,
+                claimedAt: emailSends.claimedAt,
+            })
+            .from(emailSends)
+            .innerJoin(user, eq(user.id, emailSends.userId))
+            .where(
+                and(
+                    gt(emailSends.claimedAt, now - failureWindowMs),
+                    or(eq(emailSends.status, 'failed'), and(eq(emailSends.status, 'sending'), lt(emailSends.claimedAt, now - unsettledAfterMs)))
+                )
+            )
+            .orderBy(desc(emailSends.claimedAt))
+            .all()
+            .map(({ status, claimedAt, ...send }) => ({
+                ...send,
+                state: status === 'failed' ? 'failed' : 'unknown',
+                at: new Date(claimedAt).toISOString(),
+            }));
+    }
+
+    async deliver(now = Date.now()) {
+        const settings = this.stored();
+        if (!this.options.binding || !settings?.enabledAt) return;
+        const release = await this.options.upgrade();
+        const due: Due[] = [
+            ...duePeriods(now, settings.timeZone, settings.enabledAt),
+            ...(release ? [{ type: 'upgrade' as const, period: release.version, release }] : []),
+        ];
+        for (const period of due) await this.deliverPeriod(period, settings, now);
+    }
+
+    protected async deliverPeriod(due: Due, settings: Stored, now: number) {
+        const report = once(() => readReport(this.options.storage.sql, due as DuePeriod, new Date(now).toISOString()));
+        for (const { userId } of this.subscribers(due.type)) {
+            if (this.options.storage.kv.get('uninstalling')) return;
+            const [recipient] = this.subscribers(due.type, userId);
+            if (!recipient || !this.claim(due, userId, now)) continue;
+            if (due.type === 'daily' && report().empty) {
+                this.settle(due, userId, { status: 'skipped' });
+                continue;
+            }
+            const outcome = await this.compose(due, settings, userId, report).then(
+                ({ content, unsubscribeUrl }) => this.post(recipient.address, content, unsubscribeUrl),
+                (error: Error) => ({ refused: true, message: error.message })
+            );
+            if (outcome) console.error(`The ${due.type} email was not sent`, outcome.message);
+            this.settle(
+                due,
+                userId,
+                !outcome
+                    ? { status: 'sent', error: null }
+                    : outcome.refused
+                      ? { status: 'failed', error: outcome.message, retryAt: now + retryAfterMs }
+                      : { error: outcome.message }
+            );
+        }
+    }
+
+    protected async compose(due: Due, settings: Stored, userId: string, report: () => ReturnType<typeof readReport>) {
+        const origin = this.origin(settings.origin!);
+        const token = await new SignJWT({ type: due.type })
+            .setProtectedHeader({ alg: 'HS256' })
+            .setSubject(userId)
+            .setAudience('unsubscribe')
+            .sign(this.key());
+        const unsubscribeUrl = `${origin}${emailPaths.unsubscribe}?token=${token}`;
+        const { renderReport, renderUpgrade } = await templates();
+        const content =
+            due.type === 'upgrade'
+                ? await renderUpgrade({ origin, release: due.release, unsubscribeUrl })
+                : await renderReport({
+                      origin,
+                      unsubscribeUrl,
+                      type: due.type,
+                      window: due,
+                      timeZone: settings.timeZone,
+                      organization: this.organization(),
+                      report: report(),
+                  });
+        return { content, unsubscribeUrl };
+    }
+
+    protected claim({ type, period }: Due, userId: string, now: number) {
+        return (
+            this.options.db
+                .insert(emailSends)
+                .values({ type, period, userId, status: 'sending', claimedAt: now })
+                .onConflictDoUpdate({
+                    target: [emailSends.type, emailSends.period, emailSends.userId],
+                    set: { status: 'sending', claimedAt: now, attempts: sql`${emailSends.attempts} + 1`, retryAt: null },
+                    setWhere: and(eq(emailSends.status, 'failed'), lte(emailSends.attempts, retries), lte(emailSends.retryAt, now)),
+                })
+                .returning({ userId: emailSends.userId })
+                .all().length > 0
+        );
+    }
+
+    protected settle({ type, period }: Due, userId: string, values: Partial<typeof emailSends.$inferInsert>) {
+        this.options.db
+            .update(emailSends)
+            .set(values)
+            .where(and(eq(emailSends.type, type), eq(emailSends.period, period), eq(emailSends.userId, userId)))
+            .run();
+    }
+
+    protected subscribers(type: ReportType, userId?: string) {
+        return this.options.db
+            .select({ userId: emailRecipients.userId, address: emailRecipients.address })
+            .from(emailRecipients)
+            .innerJoin(user, eq(user.id, emailRecipients.userId))
+            .where(
+                and(
+                    isNotNull(emailRecipients.verifiedAt),
+                    eq(emailRecipients[type], true),
+                    type === 'upgrade' ? eq(user.role, 'admin') : undefined,
+                    userId ? eq(emailRecipients.userId, userId) : undefined
+                )
+            )
+            .all();
+    }
+
+    protected async post(to: string, { subject, html, text }: Content, unsubscribeUrl?: string): Promise<Outcome> {
+        let refused = false;
+        const sending = this.options
+            .binding!.send({
+                from: { email: this.stored()!.from, name: productName },
+                to,
+                subject: singleLine(subject),
+                html,
+                text,
+                headers: {
+                    'Auto-Submitted': 'auto-generated',
+                    ...(unsubscribeUrl && { 'List-Unsubscribe': `<${unsubscribeUrl}>`, 'List-Unsubscribe-Post': oneClickBody }),
+                },
+            })
+            .catch((error: Error) => {
+                refused = true;
+                throw error;
+            });
+        return this.options.within(sending).then(
+            () => null,
+            (error: Error) => ({ refused, message: errorText(error) })
+        );
+    }
+
+    protected async verifyUrl(userId: string, address: string, origin: string) {
+        const token = await new SignJWT({ address })
+            .setProtectedHeader({ alg: 'HS256' })
+            .setSubject(userId)
+            .setAudience('verify')
+            .setExpirationTime(verifyLifetime)
+            .sign(this.key());
+        return `${this.origin(origin)}${emailPaths.verify}?token=${token}`;
+    }
+
+    protected key() {
+        return new TextEncoder().encode(`email-links:${this.options.secret()}`);
+    }
+
+    protected origin(fallback: string) {
+        return this.options.storage.kv.get<string>('origin') ?? fallback;
+    }
+
+    protected organization() {
+        return this.options.db.select({ owner: app.owner }).from(app).all()[0]?.owner ?? '';
+    }
+
+    protected recipient(userId: string) {
+        return this.options.db.select().from(emailRecipients).where(eq(emailRecipients.userId, userId)).all()[0];
+    }
+
+    protected stored() {
+        return this.options.storage.kv.get<Stored>(settingsKey);
+    }
+
+    protected store(settings: Stored) {
+        this.options.storage.kv.put(settingsKey, settings);
+    }
+}

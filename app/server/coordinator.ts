@@ -7,17 +7,19 @@ import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
 import { throttle } from 'es-toolkit';
 import migrations from '../../drizzle/migrations';
 import { parseLabel, retryableReasons, type Profile, type StopReason } from '../lib/cloudflare';
+import type { LinkPurpose, Subscriptions, UpgradeRelease } from '../lib/email';
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
 import { appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { historyRows, type HistoryQuery } from '../lib/search';
 import { authPath, changedMessage, claimCookie, profileMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
-import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
+import { refusals, type Invite, type Member, type Role, type TeamRefusal } from '../lib/team';
 import type { RunnerRelease } from '../lib/runner-version';
 import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { invite, rateLimit, session, user, verification } from './auth-schema';
 import { noteCommit, pruneChecks, publishChecks } from './checks';
+import { Mailer } from './email';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
 import { readEstimates, readRunCommit, readSnapshot, readWorkflows, searchRecords } from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
@@ -150,6 +152,7 @@ export class Coordinator extends DurableObject<Env> {
     protected passing?: Promise<void>;
     protected publishing?: Promise<void>;
     protected checkingReleases?: Promise<void>;
+    protected mailing?: Promise<void>;
     protected unpublished = false;
     protected draining?: Promise<Uninstalled>;
     protected changed = throttle(() => this.broadcast(), broadcastWindowMs, { edges: ['trailing'] });
@@ -281,6 +284,48 @@ export class Coordinator extends DurableObject<Env> {
 
     async uninstallAs(sessionId: string): Promise<Uninstalled | null> {
         return isAdminSession(this.db, sessionId) ? this.uninstall() : null;
+    }
+
+    async emailSettings(userId: string) {
+        return this.mailer().view(userId);
+    }
+
+    async saveReportAddress(userId: string, address: string, origin: string) {
+        if (!this.attempt(`email:${userId}`)) return 'Too many attempts. Try again in 15 minutes.';
+        return this.mailer().saveAddress(userId, address, origin);
+    }
+
+    async saveReportSubscriptions(userId: string, subscriptions: Subscriptions) {
+        this.mailer().subscribe(userId, subscriptions);
+    }
+
+    async saveEmailSender(sessionId: string, from: string, timeZone: string): Promise<TeamRefusal | null> {
+        if (!isAdminSession(this.db, sessionId)) return 'not_admin';
+        this.mailer().saveSender(from, timeZone);
+        return null;
+    }
+
+    async sendTestEmail(sessionId: string, userId: string, origin: string) {
+        if (!isAdminSession(this.db, sessionId)) return refusals.not_admin;
+        const refusal = await this.mailer().sendTest(userId, origin);
+        if (!refusal) await this.arm();
+        return refusal;
+    }
+
+    async emailLink(purpose: LinkPurpose, token: string) {
+        return this.mailer().readLink(purpose, token);
+    }
+
+    async confirmEmail(token: string) {
+        return this.mailer().confirm(token);
+    }
+
+    async unsubscribeEmail(token: string) {
+        return this.mailer().unsubscribe(token);
+    }
+
+    async emailFailures() {
+        return this.mailer().failures();
     }
 
     async webhookApp() {
@@ -521,6 +566,31 @@ export class Coordinator extends DurableObject<Env> {
         return { code: this.storeSetupCode() };
     }
 
+    protected mailer() {
+        return new Mailer({
+            storage: this.ctx.storage,
+            db: this.db,
+            binding: this.env.EMAIL,
+            secret: () => this.authSecret(),
+            within: (call) => this.within(call),
+            upgrade: () => this.availableUpgrade(),
+        });
+    }
+
+    protected async availableUpgrade(): Promise<UpgradeRelease | null> {
+        return null;
+    }
+
+    protected sendReports(now = Date.now()) {
+        this.mailing ??= this.mailer()
+            .deliver(now)
+            .catch((error) => console.error('Reports were not sent', error))
+            .finally(() => {
+                this.mailing = undefined;
+            });
+        return this.mailing;
+    }
+
     protected app() {
         return this.ctx.storage.sql
             .exec<StoredApp>('SELECT app_id, slug, owner, personal, client_id, client_secret, private_key, webhook_secret, installation_id FROM app')
@@ -637,7 +707,7 @@ export class Coordinator extends DurableObject<Env> {
     protected async drain(): Promise<Uninstalled> {
         const { kv, sql } = this.ctx.storage;
         kv.put('uninstalling', true);
-        await Promise.allSettled([this.passing, this.publishing, this.checkingReleases, ...this.launching.values()]);
+        await Promise.allSettled([this.passing, this.publishing, this.checkingReleases, this.mailing, ...this.launching.values()]);
         const live = sql.exec<{ name: string; stop_by: number }>('SELECT name, stop_by FROM launches WHERE stopped_at IS NULL').toArray();
         await settleOrThrow(live.map(({ name, stop_by }) => this.within(this.env.RUNNERS.getByName(name).stop(stop_by))));
         if (this.app()?.installation_id) {
@@ -672,6 +742,7 @@ export class Coordinator extends DurableObject<Env> {
         await this.reconcile();
         kv.delete('recovery_at');
         await this.arm();
+        if (tickDue) this.sendReports();
     }
 
     protected checkReleases() {

@@ -6,6 +6,7 @@ export interface Env {
     CONTROLLER: DurableObjectNamespace<Coordinator>;
     RUNNERS: DurableObjectNamespace<Runner>;
     CF_VERSION_METADATA: WorkerVersionMetadata;
+    EMAIL?: SendEmail;
     RESET_OWNER?: string;
     ACCESS_AUD?: string;
     ACCESS_TEAM_DOMAIN?: string;
