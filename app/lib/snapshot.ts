@@ -5,10 +5,10 @@ import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import { defaultPeriod, historyPeriod, periodSchema, type Board, type BoardQuery, type Period, type Snapshot } from './activity';
 import { adminOnlyMessage, forbid, requireAdmin, requireAppCreator, requireMember } from './auth';
-import { boardKey, limitsKey, runRecordsKey, searchKey, snapshotKey } from './live-refresh';
+import { boardKey, historyKey, limitsKey, runRecordsKey, searchKey, snapshotKey } from './live-refresh';
 import { appManifest, appSchema, registrationUrl, type AppAccess } from './github-app';
 import { limitsSchema, type Limits } from './limits';
-import { searchSchema, type SearchResults } from './search';
+import { historySchema, searchSchema, type HistoryQuery, type HistoryRows, type SearchResults } from './search';
 import { fallbackRefetchMs } from './session';
 import { installation } from '../server/coordinator';
 import type { Env } from '../server/env';
@@ -24,6 +24,19 @@ export const search = createServerFn({ method: 'GET' })
     .middleware([requireMember])
     .validator(searchSchema)
     .handler(async ({ data }): Promise<SearchResults> => await coordinator().search(data.query));
+
+export const getHistory = createServerFn({ method: 'GET' })
+    .middleware([requireMember])
+    .validator(historySchema)
+    .handler(async ({ data, context }): Promise<HistoryRows> => await coordinator().history(data, context.member.timezone ?? 'UTC'));
+
+export const historyQuery = (query: HistoryQuery) =>
+    queryOptions({
+        queryKey: [...historyKey, query],
+        queryFn: () => getHistory({ data: query }),
+        refetchInterval: fallbackRefetchMs,
+        placeholderData: keepPreviousData,
+    });
 
 const boardSchema = z.object({
     show: z.enum(['all', 'running', 'pending']),

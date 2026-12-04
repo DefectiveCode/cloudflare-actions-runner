@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { ToggleGroup } from 'radix-ui';
 import { RadioGroup, RadioGroupItem } from '~/components/ui/radio-group';
 import { cn } from '~/lib/utils';
 
@@ -36,31 +35,5 @@ export function Segmented<T extends string>({
                 </RadioGroupItem>
             ))}
         </RadioGroup>
-    );
-}
-
-export function ToggleButtons<T extends string>({
-    label,
-    values,
-    options,
-    onChange,
-}: {
-    label: string;
-    values: readonly T[];
-    options: readonly T[];
-    onChange: (values: T[]) => void;
-}): ReactNode {
-    return (
-        <ToggleGroup.Root type="multiple" aria-label={label} value={[...values]} onValueChange={(next) => onChange(next as T[])} className={frame}>
-            {options.map((option) => (
-                <ToggleGroup.Item
-                    key={option}
-                    value={option}
-                    className="text-muted-foreground hover:bg-muted data-[state=on]:bg-primary data-[state=on]:text-primary-foreground focus-visible:ring-ring/50 min-h-9 cursor-pointer rounded-md px-3 text-xs font-semibold focus-visible:ring-[3px]"
-                >
-                    {option}
-                </ToggleGroup.Item>
-            ))}
-        </ToggleGroup.Root>
     );
 }

@@ -74,6 +74,7 @@ test('signed-out pages and server functions are sent to sign-in', async () => {
     for (const [name, data] of [
         ['getSnapshot', { days: 30 }],
         ['search', { query: workflowJob.head_branch }],
+        ['getHistory', { days: 30, view: 'jobs' }],
     ] as const) {
         const refused = await (await call(name, 'GET', {}, data)).text();
         expect(refused).toContain('/sign-in');

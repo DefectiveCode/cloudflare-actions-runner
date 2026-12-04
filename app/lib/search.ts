@@ -1,5 +1,19 @@
 import { z } from 'zod';
-import { claimedLaunches, result, runKey, type Change, type Launch, type PullRequest, type Records, type Result, type Snapshot } from './activity';
+import {
+    changeOutcomes,
+    claimedLaunches,
+    periodRecords,
+    periods,
+    result,
+    results,
+    runKey,
+    type Change,
+    type Launch,
+    type PullRequest,
+    type Records,
+    type Result,
+    type Snapshot,
+} from './activity';
 import type { Job } from './proof';
 
 export const historyViews = [
@@ -16,7 +30,7 @@ export const filterSchema = z.object({
     branch: optional(z.string()),
     pr: optional(z.number()),
     view: optional(z.enum(['pulls', 'jobs'])),
-    outcome: optional(z.array(z.string())),
+    outcome: optional(z.string()),
     page: optional(z.number().int().positive()),
     show: optional(z.enum(['running', 'pending'])),
     group: optional(z.enum(['job'])),
@@ -74,6 +88,39 @@ export function jobMatches({ jobs, launches, runs }: Pick<Snapshot, 'jobs' | 'la
                 : [];
         })
         .reverse();
+}
+
+export const historyOutcomes = { pulls: changeOutcomes, jobs: results } as const;
+
+export const historySchema = z.object({
+    days: z.literal(periods),
+    view: z.enum(['pulls', 'jobs']),
+    outcome: z.string().optional(),
+    repo: z.string().optional(),
+    branch: z.string().optional(),
+    pr: z.number().optional(),
+});
+
+export type HistoryQuery = z.infer<typeof historySchema>;
+
+export type HistoryJob = Readonly<{ job: Job; launch: Launch | undefined; pullRequest: PullRequest | undefined }>;
+
+export type HistoryRows = Readonly<{ view: HistoryView; snapshotAt: string; changes: Change[]; jobs: HistoryJob[] }>;
+
+export function historyRows(snapshot: Snapshot, { days, view, outcome, ...filter }: HistoryQuery): HistoryRows {
+    const { snapshotAt, runs } = snapshot;
+    const chosen = historyOutcomes[view].find((option) => option === outcome);
+    if (view === 'pulls') {
+        const changes = filterChanges(snapshot.changes, filter).filter((change) => !chosen || change.outcome === chosen);
+        return { view, snapshotAt, changes, jobs: [] };
+    }
+    const records = filterLabel(filter) ? filterRecords(snapshot, filter) : periodRecords(snapshot, days);
+    const claimed = claimedLaunches(records.launches);
+    const jobs = records.jobs
+        .filter((job) => job.status === 'completed' && (!chosen || result(job, claimed.get(job.id)) === chosen))
+        .map((job) => ({ job, launch: claimed.get(job.id), pullRequest: runs[runKey(job)].pullRequest }))
+        .reverse();
+    return { view, snapshotAt, changes: [], jobs };
 }
 
 export const searchLimits = { pullRequests: 5, branches: 5, jobs: 8 };

@@ -10,6 +10,7 @@ import { parseLabel, retryableReasons, type Profile, type StopReason } from '../
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
 import { appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
+import { historyRows, type HistoryQuery } from '../lib/search';
 import { authPath, changedMessage, claimCookie, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
 import type { RunnerRelease } from '../lib/runner-version';
@@ -436,6 +437,10 @@ export class Coordinator extends DurableObject<Env> {
 
     async board(query: BoardQuery) {
         return boardPage(await this.snapshot(1), new Date().toISOString(), query);
+    }
+
+    async history(query: HistoryQuery, timeZone: string) {
+        return historyRows(await this.snapshot(query.days, timeZone), query);
     }
 
     async search(query: string) {

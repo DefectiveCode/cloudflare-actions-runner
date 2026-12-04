@@ -1,50 +1,23 @@
 import { useMemo, type ReactNode } from 'react';
 import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
-import { Segmented, ToggleButtons } from '~/components/app/segmented';
-import {
-    createColumnHelper,
-    flexRender,
-    getCoreRowModel,
-    getFilteredRowModel,
-    getPaginationRowModel,
-    useReactTable,
-    type ColumnDef,
-    type FilterFn,
-} from '@tanstack/react-table';
+import { Segmented } from '~/components/app/segmented';
+import { createColumnHelper, flexRender, getCoreRowModel, getPaginationRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
 import { Link } from '@tanstack/react-router';
 import { JobBadge } from '~/components/dashboard/job-badge';
 import { Help } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
 import { Card } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import {
-    changeOutcomes,
-    claimedLaunches,
-    cost,
-    costHelp,
-    historyPeriod,
-    money,
-    result,
-    results,
-    runKey,
-    type Change,
-    type Launch,
-    type Records,
-    type Snapshot,
-} from '~/lib/activity';
+import { cost, costHelp, historyPeriod, money, result, type Change } from '~/lib/activity';
 import { useDates, type Dates } from '~/lib/dates';
 import { commitUrl, duration, pullRequestUrl, quantity, runtime } from '~/lib/jobs';
-import { historyViews, type HistoryView } from '~/lib/search';
+import { historyOutcomes, historyViews, type HistoryJob, type HistoryRows, type HistoryView } from '~/lib/search';
 import { cn } from '~/lib/utils';
-import type { Job } from '~/lib/proof';
-
-type Row = { job: Job; launch: Launch | undefined };
 
 const numeric = ['duration', 'cost', 'seconds'];
-const column = createColumnHelper<Row>();
-
-const oneOf: FilterFn<any> = (row, id, values: string[]) => values.includes(row.getValue(id));
+const column = createColumnHelper<HistoryJob>();
 
 type RunCellProps = { repoId: number; runId: number; jobId?: number; prefix?: ReactNode; label?: string; name?: string; children: ReactNode };
 
@@ -84,38 +57,27 @@ type CardProps = {
     filter: string | null;
     onClearFilter: () => void;
     toggle: ReactNode;
-    selected: readonly string[];
-    onSelectOutcomes: (outcomes: string[]) => void;
+    outcome: string | undefined;
+    onOutcome: (outcome: string | undefined) => void;
 };
 
 type TableCardProps<T> = CardProps & {
     title: string;
     noun: string;
-    data: T[];
+    data: T[] | undefined;
     columns: ColumnDef<T, any>[];
     outcomes: readonly string[];
 };
 
-function TableCard<T>({
-    title,
-    noun,
-    data,
-    columns,
-    outcomes,
-    filter,
-    onClearFilter,
-    toggle,
-    selected,
-    onSelectOutcomes,
-}: TableCardProps<T>): ReactNode {
-    const chosen = selected.filter((outcome) => outcomes.includes(outcome));
-    const columnFilters = useMemo(() => (chosen.length ? [{ id: 'outcome', value: chosen }] : []), [chosen.join()]);
-    const table = useReactTable({
-        data,
+const allOutcomes = 'all';
+
+const noRows: never[] = [];
+
+function TableCard<T>({ title, noun, data, columns, outcomes, filter, onClearFilter, toggle, outcome, onOutcome }: TableCardProps<T>): ReactNode {
+    const table = useReactTable<T>({
+        data: data ?? noRows,
         columns,
-        state: { columnFilters },
         getCoreRowModel: getCoreRowModel(),
-        getFilteredRowModel: getFilteredRowModel(),
         getPaginationRowModel: getPaginationRowModel(),
         initialState: { pagination: { pageSize: 10 } },
     });
@@ -138,7 +100,22 @@ function TableCard<T>({
                             <Icon name="xmark" size={12} />
                         </Button>
                     )}
-                    <ToggleButtons label="Outcome" values={chosen} options={outcomes} onChange={onSelectOutcomes} />
+                    <Select
+                        value={outcome && outcomes.includes(outcome) ? outcome : allOutcomes}
+                        onValueChange={(value) => onOutcome(value === allOutcomes ? undefined : value)}
+                    >
+                        <SelectTrigger aria-label="Outcome" className="bg-card min-w-40 data-[size=default]:h-10.5">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value={allOutcomes}>All outcomes</SelectItem>
+                            {outcomes.map((option) => (
+                                <SelectItem key={option} value={option}>
+                                    {option}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
                 </div>
             </div>
             {table.getRowModel().rows.length ? (
@@ -178,15 +155,16 @@ function TableCard<T>({
                 </Table>
             ) : (
                 <p className="text-muted-foreground px-5 py-8 text-sm">
-                    {filter
-                        ? `Nothing in the last ${historyPeriod} days matches this selection. Open older jobs from search.`
-                        : 'Nothing matches this selection.'}
+                    {!data
+                        ? 'Loading history…'
+                        : filter
+                          ? `Nothing in the last ${historyPeriod} days matches this selection. Open older jobs from search.`
+                          : 'Nothing matches this selection.'}
                 </p>
             )}
             <nav aria-label="History pages" className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5">
                 <p role="status" className="text-muted-foreground text-xs tabular-nums">
-                    {quantity(table.getFilteredRowModel().rows.length, noun)} · page {table.getState().pagination.pageIndex + 1} of{' '}
-                    {Math.max(table.getPageCount(), 1)}
+                    {quantity(data?.length ?? 0, noun)} · page {table.getState().pagination.pageIndex + 1} of {Math.max(table.getPageCount(), 1)}
                 </p>
                 <div className="flex gap-2">
                     <Button variant="outline" className="min-h-10" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>
@@ -203,25 +181,18 @@ function TableCard<T>({
     );
 }
 
-type JobTableProps = CardProps & { records: Records; runs: Snapshot['runs']; snapshotAt: string };
+type JobTableProps = CardProps & { rows: HistoryRows | undefined };
 
-function JobTable({ records, runs, snapshotAt, ...card }: JobTableProps): ReactNode {
+function JobTable({ rows, ...card }: JobTableProps): ReactNode {
     const { shortDate, clock } = useDates();
-    const data = useMemo(() => {
-        const claimed = claimedLaunches(records.launches);
-        return records.jobs
-            .filter((job) => job.status === 'completed')
-            .map((job) => ({ job, launch: claimed.get(job.id) }))
-            .reverse();
-    }, [records]);
+    const snapshotAt = rows?.snapshotAt ?? '';
     const columns = useMemo(
         () => [
             column.accessor((row) => row.job.name, {
                 id: 'name',
                 header: 'Job',
                 cell: ({ row }) => {
-                    const { job } = row.original;
-                    const pullRequest = runs[runKey(job)].pullRequest;
+                    const { job, pullRequest } = row.original;
                     return (
                         <RunCell repoId={job.repoId} runId={job.runId} jobId={job.id} label={job.name}>
                             <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 font-mono text-xs">
@@ -238,7 +209,6 @@ function JobTable({ records, runs, snapshotAt, ...card }: JobTableProps): ReactN
             column.accessor((row) => result(row.job, row.launch), {
                 id: 'outcome',
                 header: 'Outcome',
-                filterFn: oneOf,
                 cell: ({ getValue }) => <JobBadge result={getValue()} />,
             }),
             column.display({
@@ -265,9 +235,9 @@ function JobTable({ records, runs, snapshotAt, ...card }: JobTableProps): ReactN
                 cell: ({ row }) => <GitHubButton href={row.original.job.htmlUrl} label={`View ${row.original.job.name} on GitHub`} />,
             }),
         ],
-        [runs, snapshotAt, shortDate, clock]
+        [snapshotAt, shortDate, clock]
     );
-    return <TableCard title="Recent jobs" noun="job" data={data} columns={columns} outcomes={results} {...card} />;
+    return <TableCard title="Recent jobs" noun="job" data={rows?.jobs} columns={columns} outcomes={historyOutcomes.jobs} {...card} />;
 }
 
 const change = createColumnHelper<Change>();
@@ -302,7 +272,7 @@ const changeColumns = ({ shortDate, clock }: Dates) => [
             );
         },
     }),
-    change.accessor('outcome', { header: 'Outcome', filterFn: oneOf, cell: ({ getValue }) => <JobBadge result={getValue()} /> }),
+    change.accessor('outcome', { header: 'Outcome', cell: ({ getValue }) => <JobBadge result={getValue()} /> }),
     change.accessor('seconds', { header: 'Job time', cell: ({ getValue }) => <span className="tabular-nums">{duration(getValue())}</span> }),
     change.display({
         id: 'github',
@@ -322,22 +292,23 @@ const changeColumns = ({ shortDate, clock }: Dates) => [
     }),
 ];
 
-type HistoryProps = JobTableProps & Omit<CardProps, 'toggle'> & { view: HistoryView; onViewChange: (view: HistoryView) => void; changes: Change[] };
+type HistoryProps = Omit<JobTableProps, 'toggle'> & { view: HistoryView; onViewChange: (view: HistoryView) => void };
 
-export function History({ view, onViewChange, changes, records, runs, snapshotAt, ...card }: Omit<HistoryProps, 'toggle'>): ReactNode {
+export function History({ view, onViewChange, rows, ...card }: HistoryProps): ReactNode {
     const dates = useDates();
     const columns = useMemo(() => changeColumns(dates), [dates]);
     const toggle = <Segmented label="History view" value={view} options={historyViews} onChange={onViewChange} />;
+    const shown = rows?.view === view ? rows : undefined;
     return view === 'jobs' ? (
-        <JobTable key={view} records={records} runs={runs} snapshotAt={snapshotAt} toggle={toggle} {...card} />
+        <JobTable key={view} rows={shown} toggle={toggle} {...card} />
     ) : (
         <TableCard
             key={view}
             title="Recent pull requests"
             noun="row"
-            data={changes}
+            data={shown?.changes}
             columns={columns}
-            outcomes={changeOutcomes}
+            outcomes={historyOutcomes.pulls}
             toggle={toggle}
             {...card}
         />

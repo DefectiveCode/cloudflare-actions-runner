@@ -3,24 +3,25 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvid
 import { renderToStaticMarkup } from 'react-dom/server';
 import { branchUrl } from '../app/lib/jobs';
 import { TooltipProvider } from '../app/components/ui/tooltip';
-import type { Change, Records } from '../app/lib/activity';
+import type { Change, Snapshot } from '../app/lib/activity';
+import { historyRows, type HistoryQuery, type HistoryView } from '../app/lib/search';
 
 mock.module('~/lib/member', () => ({ useMember: () => undefined, useIsAdmin: () => false }));
 
 const { History } = await import('../app/components/dashboard/history');
 
-const job = {
-    id: 1,
+const job = (id: number, name: string, conclusion: string, createdAt = '2026-12-01T10:00:00Z') => ({
+    id,
     repoId: 5,
     runId: 7,
     attempt: 1,
-    name: 'finished-job',
+    name,
     repository: 'owner/repository',
     branch: 'main',
     htmlUrl: 'https://github.com/owner/repository/actions/runs/7/job/1',
     status: 'completed',
-    conclusion: 'success',
-    createdAt: '2026-12-01T10:00:00Z',
+    conclusion,
+    createdAt,
     startedAt: null,
     completedAt: '2026-12-01T10:01:00Z',
     runnerId: null,
@@ -28,7 +29,7 @@ const job = {
     label: 'label',
     profile: 'standard-1',
     steps: [],
-};
+});
 
 const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
 
@@ -46,20 +47,30 @@ const change = {
     outcome: 'Failed',
 } satisfies Change;
 
-const render = (view: 'pulls' | 'jobs', selected: string[] = []) =>
+const snapshot = {
+    snapshotAt: '2026-12-02T10:00:00Z',
+    timeZone: 'UTC',
+    jobs: [job(1, 'finished-job', 'success'), job(2, 'broken-job', 'failure'), job(3, 'old-job', 'success', '2026-11-10T10:00:00Z')],
+    launches: [],
+    runs: { 'owner/repository/7/1': {} },
+    changes: [change, { ...change, key: '5:main', branch: 'main', pullRequest: undefined, outcome: 'Succeeded' }],
+} as unknown as Snapshot;
+
+const rows = (view: HistoryView, query: Partial<HistoryQuery> = {}) => historyRows(snapshot, { days: 7, view, ...query });
+
+const names = (query: Partial<HistoryQuery>) => rows('jobs', query).jobs.map(({ job: found }) => found.name);
+
+const render = (view: HistoryView, outcome?: string) =>
     renderToStaticMarkup(
         <RouterContextProvider router={router}>
             <TooltipProvider>
                 <History
                     view={view}
                     onViewChange={() => {}}
-                    changes={[change]}
-                    records={{ jobs: [job], launches: [] } as unknown as Records}
-                    runs={{ 'owner/repository/7/1': {} }}
-                    snapshotAt="2026-12-02T10:00:00Z"
+                    rows={rows(view, { outcome })}
                     filter={null}
-                    selected={selected}
-                    onSelectOutcomes={() => {}}
+                    outcome={outcome}
+                    onOutcome={() => {}}
                     onClearFilter={() => {}}
                 />
             </TooltipProvider>
@@ -73,7 +84,7 @@ test('a job row opens its run with that job selected', () => {
 });
 
 test('a pull request row opens the run chosen for it and shows its outcome', () => {
-    const markup = render('pulls');
+    const markup = render('pulls', 'Failed');
     expect(markup).toContain('href="/runs/5/9"');
     expect(markup).toContain('Add rate limiter');
     expect(markup).toContain('href="https://github.com/owner/repository/pull/17"');
@@ -91,7 +102,7 @@ test('branch links encode each path segment and keep the slashes', () => {
 
 test('each row has one primary link stretched over it, a branch row shows only the chevron, and GitHub links sit above', () => {
     for (const view of ['jobs', 'pulls'] as const) {
-        const markup = render(view);
+        const markup = render(view, view === 'jobs' ? 'Succeeded' : 'Failed');
         expect(markup.match(/ data-primary="/g)).toHaveLength(1);
         expect(markup).toContain('after:inset-0');
         expect(markup).toContain('[clip-path:inset(0)]');
@@ -99,13 +110,25 @@ test('each row has one primary link stretched over it, a branch row shows only t
     }
 });
 
-test('outcomes are a multi-select button group per view, none selected shows all', () => {
-    expect(render('pulls')).toContain('Add rate limiter');
-    expect(render('pulls', ['Succeeded', 'Running'])).not.toContain('Add rate limiter');
-    expect(render('pulls', ['Failed', 'Running'])).toContain('Add rate limiter');
-    expect(render('pulls', ['Job failed'])).toContain('Add rate limiter');
-    expect(render('jobs', ['Succeeded'])).toContain('finished-job');
-    expect(render('jobs', ['Canceled'])).not.toContain('finished-job');
-    expect(render('pulls', ['Failed'])).toContain('aria-pressed="true"');
-    expect(render('pulls')).not.toContain('All outcomes');
+test('one outcome narrows each view on the server, and an unknown or other-view outcome shows all', () => {
+    expect(names({})).toEqual(['broken-job', 'finished-job']);
+    expect(names({ outcome: 'Job failed' })).toEqual(['broken-job']);
+    expect(names({ outcome: 'Canceled' })).toEqual([]);
+    expect(names({ outcome: 'Failed' })).toEqual(['broken-job', 'finished-job']);
+    expect(rows('pulls', { outcome: 'Succeeded' }).changes.map(({ key }) => key)).toEqual(['5:main']);
+    expect(rows('pulls', { outcome: 'Job failed' }).changes).toHaveLength(2);
+    expect(rows('pulls', { branch: 'feature' }).changes.map(({ key }) => key)).toEqual(['5#17']);
+});
+
+test('jobs stay inside the chosen period unless the history is filtered to a repository', () => {
+    expect(names({})).not.toContain('old-job');
+    expect(names({ days: 30 })).toContain('old-job');
+    expect(names({ repo: 'owner/repository' })).toContain('old-job');
+});
+
+test('the outcome filter is one dropdown with no separate label', () => {
+    const markup = render('jobs');
+    expect(markup).toContain('role="combobox"');
+    expect(markup).toContain('aria-label="Outcome"');
+    expect(markup).not.toContain('aria-pressed');
 });
