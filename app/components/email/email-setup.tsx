@@ -11,7 +11,8 @@ import { Button } from '~/components/ui/button';
 import { emailSendingDashboardUrl } from '~/lib/cloudflare';
 import { useDates } from '~/lib/dates';
 import { emailPaths, reportNames, reportTypes, sendHour, type EmailSettings } from '~/lib/email';
-import { emailSettingsQuery, saveEmailSender, sendTestEmail } from '~/lib/email-actions';
+import { emailSettingsQuery, saveEmailSender, sendTestEmail, senderSchema } from '~/lib/email-actions';
+import { validatedForm } from '~/lib/form';
 import { cn } from '~/lib/utils';
 
 const binding = '"send_email": [{ "name": "EMAIL" }],';
@@ -56,12 +57,15 @@ function Sender({ settings }: { settings: EmailSettings }): ReactNode {
     const error = saving.error ?? testing.error;
     function submit(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
+        const data = validatedForm(senderSchema, event.currentTarget);
+        if (!data) return;
         testing.reset();
-        saving.mutate({ from: String(new FormData(event.currentTarget).get('from')), timeZone });
+        saving.mutate(data);
     }
     return (
         <>
-            <form onSubmit={submit} className="max-w-sm space-y-3">
+            <form onSubmit={submit} onInput={(event) => (event.target as HTMLInputElement).setCustomValidity('')} className="max-w-sm space-y-3">
+                <input type="hidden" name="timeZone" value={timeZone} />
                 <Field
                     name="from"
                     type="email"

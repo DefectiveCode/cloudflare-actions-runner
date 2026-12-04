@@ -13,9 +13,9 @@ const coordinator = () => installation(env as unknown as Env);
 
 const address = z.string().trim().pipe(z.email('Enter an email address.'));
 
-const addressSchema = z.object({ address });
+export const addressSchema = z.object({ address });
 
-const senderSchema = z.object({ from: address, timeZone: z.string().refine(isTimeZone, 'Unknown time zone.') });
+export const senderSchema = z.object({ from: address, timeZone: z.string().refine(isTimeZone, 'Unknown time zone.') });
 
 const subscriptionsSchema = z.object({ weekly: z.boolean(), daily: z.boolean(), upgrade: z.boolean() });
 

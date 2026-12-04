@@ -6,7 +6,8 @@ import { SectionCard } from '~/components/app/section-card';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { reportHelp, reportNames, reportTypes, type EmailSettings, type Subscriptions } from '~/lib/email';
-import { emailSettingsQuery, saveReportAddress, saveReportSubscriptions } from '~/lib/email-actions';
+import { addressSchema, emailSettingsQuery, saveReportAddress, saveReportSubscriptions } from '~/lib/email-actions';
+import { validatedForm } from '~/lib/form';
 import { useIsAdmin } from '~/lib/member';
 import { cn } from '~/lib/utils';
 
@@ -70,17 +71,18 @@ export function ReportSettings(): ReactNode {
     const queryClient = useQueryClient();
     const submit = useServerFn(saveReportAddress);
     const mutation = useMutation({
-        mutationFn: (address: string) => submit({ data: { address } }),
+        mutationFn: (data: { address: string }) => submit({ data }),
         onSettled: () => queryClient.invalidateQueries(emailSettingsQuery()),
     });
     if (!data?.available) return null;
     function save(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
-        mutation.mutate(String(new FormData(event.currentTarget).get('address')));
+        const data = validatedForm(addressSchema, event.currentTarget);
+        if (data) mutation.mutate(data);
     }
     return (
         <SectionCard title="Email reports">
-            <form onSubmit={save} className="max-w-sm space-y-3">
+            <form onSubmit={save} onInput={(event) => (event.target as HTMLInputElement).setCustomValidity('')} className="max-w-sm space-y-3">
                 <Field
                     key={data.address ?? data.suggested}
                     name="address"
