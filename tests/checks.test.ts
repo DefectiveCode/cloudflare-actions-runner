@@ -70,6 +70,7 @@ test('one check follows a run: created on admission, started on the first claim,
     const { output } = (await checks())[2];
     expect(output.title).toStartWith('2 jobs on Cloudflare · 1m 46s · ');
     expect(output.summary).toContain(`| [job 1](${url}?job=1) | standard-3 | 53s | Succeeded |`);
+    expect(output.summary).toEndWith('\n\n---\nRuns on Defective Runners · [defectivecode.com](https://defectivecode.com)');
     await stub.tick();
     expect(await sent()).toHaveLength(3);
 });

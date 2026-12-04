@@ -1,5 +1,5 @@
 import { claimedLaunches, isProblem, money, problemReasons, result, totalCost, type Launch } from './activity';
-import { productName } from './brand';
+import { companyDomain, productName } from './brand';
 import { claimedProblemReasons, profileText } from './cloudflare';
 import { duration, quantity, secondsBetween } from './jobs';
 import type { Job } from './proof';
@@ -10,6 +10,7 @@ export function checkName({ workflowName, workflowPath }: Pick<Job, 'workflowNam
 }
 
 const summaryBudget = 60_000;
+const footer = `Runs on ${productName} · [${companyDomain}](https://${companyDomain})`;
 
 export type CheckState = { status: 'queued' | 'in_progress' | 'completed'; conclusion?: 'success' | 'failure' };
 
@@ -83,5 +84,5 @@ export function checkOutput({ jobs, launches, givenUp, now, url }: CheckSource, 
         summary += '\n\n**Runner problems**\n';
         append(problems, (left) => `…and ${quantity(left, 'more problem')}.`);
     }
-    return { title, summary };
+    return { title, summary: `${summary}\n\n---\n${footer}` };
 }
