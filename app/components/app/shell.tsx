@@ -10,7 +10,7 @@ import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { Logo } from '~/components/ui/logo';
 import { productName } from '~/lib/brand';
-import { useIsAdmin } from '~/lib/member';
+import { useIsAdmin, useMember } from '~/lib/member';
 import { limitsQuery } from '~/lib/snapshot';
 
 export function Brand(): ReactNode {
@@ -47,9 +47,10 @@ function Actions(): ReactNode {
 
 export function Shell({ signedIn = true, children }: { signedIn?: boolean; children: ReactNode }): ReactNode {
     const resetOwnerEnabled = useRouteContext({ strict: false, select: (context) => context.resetOwnerEnabled });
-    const admin = useIsAdmin();
+    const member = useMember();
     return (
         <>
+            {signedIn && member?.role === 'admin' && <ThemeSwitcher session={member.sessionId} />}
             <a href="#main" className="bg-card sr-only focus:not-sr-only focus:absolute focus:z-50 focus:rounded focus:p-3">
                 Skip to content
             </a>
@@ -79,7 +80,6 @@ export function Shell({ signedIn = true, children }: { signedIn?: boolean; child
                     <p className="text-sm text-white/80">© {new Date().getFullYear()} Defective Code</p>
                 </div>
             </footer>
-            {signedIn && admin && <ThemeSwitcher />}
         </>
     );
 }
