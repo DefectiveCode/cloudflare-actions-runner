@@ -37,6 +37,12 @@ test('an admin is offered the repositories that have the demo and dispatches it 
     ]);
 }, 60_000);
 
+test('only a repository this installation has on record can be dispatched', async () => {
+    const before = dispatches().length;
+    expect(await (await server('runDemo', 'POST', admin, { repoId: repository.id + 1 })).text()).toContain('missing');
+    expect(dispatches()).toHaveLength(before);
+}, 60_000);
+
 test('a viewer can neither list nor start the demo', async () => {
     await server('inviteMember', 'POST', admin, { login: 'hubot', role: 'viewer' });
     const viewer = (await authorize(base, 'hubot')).cookie!;

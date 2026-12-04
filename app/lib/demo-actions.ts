@@ -11,15 +11,16 @@ import { connectGitHub } from '../server/github';
 
 const coordinator = () => installation(env as unknown as Env);
 
-async function installationClient() {
-    const credentials = await coordinator().installationCredentials();
-    if (!credentials) throw new Error('Install the GitHub App on a repository first.');
-    return connectGitHub(credentials).octokit();
-}
+const notInstalled = 'Install the GitHub App on a repository first.';
 
 export const getDemoRepositories = createServerFn({ method: 'GET' })
     .middleware([requireAdmin])
-    .handler(async (): Promise<DemoRepository[]> => demoRepositories(await installationClient()));
+    .handler(async (): Promise<DemoRepository[]> => {
+        const credentials = await coordinator().installationCredentials();
+        if (!credentials) throw new Error(notInstalled);
+        const github = connectGitHub(credentials);
+        return demoRepositories(await github.octokit(), await github.repositories());
+    });
 
 export const demoRepositoriesQuery = () => queryOptions({ queryKey: ['demo-repositories'], queryFn: () => getDemoRepositories() });
 
@@ -27,7 +28,9 @@ export const runDemo = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])
     .validator(z.object({ repoId: z.number().int().positive() }))
     .handler(async ({ data }): Promise<DemoRun> => {
-        const result = await dispatchDemo(await installationClient(), data.repoId);
+        const source = await coordinator().repositorySource(data.repoId);
+        if (!source) return { state: 'missing' };
+        const result = await dispatchDemo(await connectGitHub(source.credentials).octokit(), data.repoId, source.repository);
         if (result.state !== 'forbidden') return result;
         const access = (await coordinator().appAccess())!;
         const requested = access.checks.some(({ name, state }) => name === 'Actions' && state === 'missing');

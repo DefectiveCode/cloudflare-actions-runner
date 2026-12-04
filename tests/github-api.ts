@@ -119,10 +119,9 @@ export function fakeGitHub() {
         }
         if (state.failing && pathname.startsWith(`/repos/${state.failing}/`)) return Response.json({ message: 'broken' }, { status: 500 });
         if (pathname === '/installation/repositories') await state.beforeRepositories?.();
-        if (pathname === '/installation/repositories') {
-            const repositories = installed.map((entry) => ({ ...entry, default_branch: 'main' }));
-            return Response.json({ total_count: repositories.length, repositories });
-        }
+        if (pathname === '/installation/repositories') return Response.json({ total_count: installed.length, repositories: installed });
+        if (request.method === 'GET' && pathname === `/repos/${repository.full_name}`)
+            return Response.json({ ...repository, default_branch: 'main' });
         if (pathname.endsWith('/contents/.github%2Fworkflows%2Fdefective-runners-demo.yml')) {
             return state.demoMissing ? Response.json({ message: 'Not Found' }, { status: 404 }) : Response.json({ type: 'file' });
         }

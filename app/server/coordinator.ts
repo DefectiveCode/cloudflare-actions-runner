@@ -520,6 +520,7 @@ export class Coordinator extends DurableObject<Env> {
             .toArray();
         if (!adopted.length) return false;
         this.ctx.storage.kv.put('installed_repositories', repositories.map(({ full_name }) => full_name).sort());
+        for (const repository of repositories) this.upsertRepository(repository);
         this.github = client;
         this.ctx.storage.kv.put('tick_at', Date.now());
         this.changed();
