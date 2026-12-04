@@ -74,6 +74,8 @@ async function failingApp() {
             },
         }),
         history: createMemoryHistory(),
+        isServer: false,
+        origin: 'http://localhost',
     });
     watchRouteRetries(app);
     await app.load();
