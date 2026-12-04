@@ -297,6 +297,35 @@ export class MailCoordinator extends TestCoordinator {
         return this.release;
     }
 
+    protected interruption?: { userId: string; change: () => Promise<unknown> };
+
+    protected mailer() {
+        const mailer = super.mailer();
+        const target = mailer as unknown as { compose: (...args: unknown[]) => Promise<unknown> };
+        const compose = target.compose.bind(mailer);
+        target.compose = async (...args) => {
+            const composed = await compose(...args);
+            const interruption = this.interruption;
+            if (interruption?.userId !== args[2]) return composed;
+            this.interruption = undefined;
+            await interruption!.change();
+            return composed;
+        };
+        return mailer;
+    }
+
+    async interruptPreparation(userId: string, change: 'removed' | 'unsubscribed' | 'unconfirmed' | 'readdressed' | 'sender') {
+        const write = (statement: string) => async () => this.ctx.storage.sql.exec(statement, userId);
+        const changes = {
+            removed: () => this.removeMember('session-ada', userId),
+            unsubscribed: write('UPDATE email_recipients SET weekly = 0 WHERE user_id = ?'),
+            unconfirmed: write('UPDATE email_recipients SET verified_at = NULL WHERE user_id = ?'),
+            readdressed: write("UPDATE email_recipients SET address = 'elsewhere@example.com' WHERE user_id = ?"),
+            sender: () => this.saveEmailSender('session-ada', 'untested@runners.example', 'UTC'),
+        };
+        this.interruption = { userId, change: changes[change] };
+    }
+
     async addMember(id: string, role: 'admin' | 'viewer') {
         this.ctx.storage.sql.exec(
             'INSERT INTO user (id, name, email, role, contact_email) VALUES (?, ?, ?, ?, ?)',

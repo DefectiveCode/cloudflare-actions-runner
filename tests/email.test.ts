@@ -288,6 +288,19 @@ test('only verified, subscribed, current members get mail, and one-click unsubsc
     expect(await recipients()).toEqual(['ada@example.com']);
 });
 
+test('a change made while a report is being prepared stops it before it reaches the binding', async () => {
+    for (const change of ['removed', 'unsubscribed', 'unconfirmed', 'readdressed', 'sender'] as const) {
+        const { owner, enable, subscribe, recipients, ledger } = await mailbox(`late-${change}`);
+        await enable();
+        await subscribe('vic', 'viewer');
+        await owner.interruptPreparation('vic', change);
+        await owner.mailAt(mondayMorning);
+
+        expect([change, await recipients()]).toEqual([change, ['ada@example.com']]);
+        expect([change, (await ledger()).map(({ user_id }) => user_id)]).toEqual([change, ['ada']]);
+    }
+}, 30_000);
+
 test('a report is sent once per period and recipient, across ticks and a restart in the middle of a send', async () => {
     const { owner, sql, enable, ledger, subscribe, get } = await mailbox('once');
     await enable();

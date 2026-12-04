@@ -92,10 +92,11 @@ export class Mailer {
             })
             .run();
         const recipient = this.recipient(userId)!;
-        if (recipient.verifiedAt || !this.options.binding || !this.stored()?.enabledAt) return null;
+        const settings = this.stored();
+        if (recipient.verifiedAt || !this.options.binding || !settings?.enabledAt) return null;
         const { renderVerification } = await templates();
         const content = await renderVerification({ origin: this.origin(origin), url: await this.verifyUrl(userId, address, origin) });
-        const outcome = await this.post(address, content);
+        const outcome = await this.post(settings.from, address, content);
         return outcome && `The confirmation email could not be sent. ${outcome.message}`;
     }
 
@@ -111,7 +112,7 @@ export class Mailer {
         if (!recipient) return 'Save your own email for reports first. The test is sent to it.';
         const { renderTest } = await templates();
         const url = recipient.verifiedAt ? undefined : await this.verifyUrl(userId, recipient.address, origin);
-        const outcome = await this.post(recipient.address, await renderTest({ origin: this.origin(origin), url }));
+        const outcome = await this.post(settings.from, recipient.address, await renderTest({ origin: this.origin(origin), url }));
         if (outcome) return `The test email was not sent. ${outcome.message}`;
         const current = this.stored();
         if (current?.from !== settings.from) return 'The from address changed while the test was sending. Send it again.';
@@ -213,8 +214,8 @@ export class Mailer {
                 this.options.db.delete(emailSends).where(this.entry(due, userId)).run();
                 continue;
             }
-            if (!this.claim(due, userId, now)) continue;
-            const outcome = await this.post(address, prepared.content, prepared.unsubscribeUrl);
+            if (!this.deliverable(due, userId, address, settings.from) || !this.claim(due, userId, now)) continue;
+            const outcome = await this.post(settings.from, address, prepared.content, prepared.unsubscribeUrl);
             if (outcome) console.error(`The ${due.type} email was not sent`, outcome.message);
             this.settle(
                 due,
@@ -226,6 +227,12 @@ export class Mailer {
                       : { error: outcome.message }
             );
         }
+    }
+
+    protected deliverable(due: Due, userId: string, address: string, from: string) {
+        const settings = this.stored();
+        if (this.options.storage.kv.get('uninstalling') || !settings?.enabledAt || settings.from !== from) return false;
+        return this.subscribers(due.type, userId)[0]?.address === address;
     }
 
     protected async prepare(due: Due, settings: Stored, userId: string, report: () => ReturnType<typeof readReport>) {
@@ -318,11 +325,11 @@ export class Mailer {
             .all();
     }
 
-    protected async post(to: string, { subject, html, text }: Content, unsubscribeUrl?: string): Promise<Outcome> {
+    protected async post(from: string, to: string, { subject, html, text }: Content, unsubscribeUrl?: string): Promise<Outcome> {
         let refused = false;
         const sending = this.options
             .binding!.send({
-                from: { email: this.stored()!.from, name: productName },
+                from: { email: from, name: productName },
                 to,
                 subject: singleLine(subject),
                 html,
