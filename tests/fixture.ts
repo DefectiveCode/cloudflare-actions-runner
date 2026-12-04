@@ -297,21 +297,37 @@ export class MailCoordinator extends TestCoordinator {
         return this.release;
     }
 
-    protected interruption?: { userId: string; change: () => Promise<unknown> };
+    protected interruption?: { userId: string; change: (due: { type: string; period: string }) => Promise<unknown> };
 
     protected mailer() {
         const mailer = super.mailer();
-        const target = mailer as unknown as { compose: (...args: unknown[]) => Promise<unknown> };
-        const compose = target.compose.bind(mailer);
-        target.compose = async (...args) => {
-            const composed = await compose(...args);
+        const target = mailer as unknown as { prepare: (...args: unknown[]) => Promise<unknown> };
+        const prepare = target.prepare.bind(mailer);
+        target.prepare = async (...args) => {
+            const prepared = await prepare(...args);
             const interruption = this.interruption;
-            if (interruption?.userId !== args[2]) return composed;
+            if (interruption?.userId !== args[2]) return prepared;
             this.interruption = undefined;
-            await interruption!.change();
-            return composed;
+            await interruption!.change(args[0] as { type: string; period: string });
+            return prepared;
         };
         return mailer;
+    }
+
+    async overtakePreparation(userId: string, status: 'sending' | 'sent', then: 'finishes' | 'fails') {
+        this.interruption = {
+            userId,
+            change: async ({ type, period }) => {
+                this.ctx.storage.sql.exec(
+                    'INSERT INTO email_sends (type, period, user_id, status, attempts, claimed_at) VALUES (?, ?, ?, ?, 1, 1)',
+                    type,
+                    period,
+                    userId,
+                    status
+                );
+                if (then === 'fails') throw new Error('Rendering failed');
+            },
+        };
     }
 
     async interruptPreparation(userId: string, change: 'removed' | 'unsubscribed' | 'unconfirmed' | 'readdressed' | 'sender') {

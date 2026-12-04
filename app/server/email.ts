@@ -213,7 +213,10 @@ export class Mailer {
                 continue;
             }
             if (!prepared) {
-                this.options.db.delete(emailSends).where(this.entry(due, userId)).run();
+                this.options.db
+                    .delete(emailSends)
+                    .where(and(this.entry(due, userId), this.retryable(now)))
+                    .run();
                 continue;
             }
             if (!this.deliverable(due, userId, address, settings.from) || !this.claim(due, userId, now)) continue;
@@ -303,7 +306,11 @@ export class Mailer {
         this.options.db
             .insert(emailSends)
             .values({ type, period, userId, attempts: 0, ...values })
-            .onConflictDoUpdate({ target: [emailSends.type, emailSends.period, emailSends.userId], set: values })
+            .onConflictDoUpdate({
+                target: [emailSends.type, emailSends.period, emailSends.userId],
+                set: values,
+                setWhere: this.retryable(now),
+            })
             .run();
     }
 

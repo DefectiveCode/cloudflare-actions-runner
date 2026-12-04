@@ -379,6 +379,23 @@ test('a change made while a report is being prepared stops it before it reaches 
     }
 }, 30_000);
 
+test('a delivery overtaken while preparing neither erases nor replaces the other row', async () => {
+    const { owner, enable, ledger, recipients } = await mailbox('overtaken');
+    await enable();
+    await owner.saveReportSubscriptions('ada', { weekly: false, daily: true, upgrade: true });
+    const tuesday = mondayMorning + day;
+    await owner.overtakePreparation('ada', 'sent', 'finishes');
+    await owner.mailAt(tuesday);
+    await owner.overtakePreparation('ada', 'sending', 'fails');
+    await owner.mailAt(tuesday + day);
+
+    expect((await ledger()).map(({ period, status, attempts }) => [period, status, attempts])).toEqual([
+        ['2027-03-02', 'sent', 1],
+        ['2027-03-03', 'sending', 1],
+    ]);
+    expect(await recipients()).toEqual([]);
+});
+
 test('a report is sent once per period and recipient, across ticks and a restart in the middle of a send', async () => {
     const { owner, sql, enable, ledger, subscribe, get } = await mailbox('once');
     await enable();
