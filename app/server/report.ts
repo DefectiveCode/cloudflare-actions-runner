@@ -1,0 +1,118 @@
+import { countBy, groupBy, median, sortBy, uniqBy } from 'es-toolkit';
+import { claimedLaunches, isProblem, problemReasons, result, summarize, type Records } from '../lib/activity';
+import { secondsBetween, started } from '../lib/jobs';
+import type { Job } from '../lib/proof';
+import type { ReportWindow } from '../lib/schedule';
+import { readPeriod, readRunHistory } from './queries';
+
+const listed = 5;
+
+export type JobRef = Readonly<{ repoId: number; runId: number; repository: string; workflow: string; job: string; ref: string }>;
+
+export type Totals = Readonly<{
+    run: number;
+    succeeded: number;
+    failed: number;
+    canceled: number;
+    problems: number;
+    cost: number;
+    successRate: number | null;
+    reruns: number;
+    recovered: number;
+}>;
+
+export type Report = Readonly<{
+    current: Totals;
+    previous: Totals;
+    empty: boolean;
+    failures: readonly (JobRef & { count: number })[];
+    problems: readonly Readonly<{ label: string; count: number }>[];
+    slowest: readonly Readonly<{ repository: string; workflow: string; seconds: number; runs: number; previousSeconds: number | null }>[];
+    recovered: readonly JobRef[];
+}>;
+
+const jobRef = ({ repoId, runId, repository, workflowName, name, displayTitle, branch }: Job): JobRef => ({
+    repoId,
+    runId,
+    repository,
+    workflow: workflowName,
+    job: name,
+    ref: displayTitle || branch,
+});
+
+const jobKey = ({ repoId, workflowName, name }: Job) => JSON.stringify([repoId, workflowName, name]);
+
+function recoveredJobs(sql: SqlStorage, jobs: readonly Job[]) {
+    const reruns = jobs.filter((job) => job.attempt > 1);
+    const history = readRunHistory(
+        sql,
+        uniqBy(reruns, ({ repoId, runId }) => `${repoId}:${runId}`)
+    );
+    const claimed = claimedLaunches(history.launches);
+    const inPeriod = new Set(reruns.map(({ id, attempt }) => `${id}:${attempt}`));
+    const sameJob = groupBy(history.jobs, ({ repoId, runId, name }) => JSON.stringify([repoId, runId, name]));
+    return Object.values(sameJob).flatMap((attempts) => {
+        const ordered = sortBy(attempts, ['attempt']);
+        const failedAt = ordered.findIndex((job) => result(job, claimed.get(job.id)) === 'Job failed');
+        if (failedAt === -1) return [];
+        const passed = ordered
+            .slice(failedAt + 1)
+            .find((job) => job.attempt > ordered[failedAt].attempt && result(job, claimed.get(job.id)) === 'Succeeded');
+        return passed && inPeriod.has(`${passed.id}:${passed.attempt}`) ? [passed] : [];
+    });
+}
+
+function workflowDurations(jobs: readonly Job[]) {
+    const timed = jobs.filter(started).filter((job) => job.attempt === 1 && job.completedAt !== null);
+    const runs = Object.values(groupBy(timed, ({ repoId, runId }) => `${repoId}:${runId}`)).flatMap((run) =>
+        Object.values(groupBy(run, ({ workflowName }) => workflowName)).map((own) => ({
+            repository: own[0].repository,
+            workflow: own[0].workflowName,
+            seconds: secondsBetween(sortBy(own, ['startedAt'])[0].startedAt!, sortBy(own, ['completedAt']).at(-1)!.completedAt!),
+        }))
+    );
+    return Object.values(groupBy(runs, ({ repository, workflow }) => JSON.stringify([repository, workflow]))).map((own) => ({
+        repository: own[0].repository,
+        workflow: own[0].workflow,
+        seconds: Math.round(median(own.map(({ seconds }) => seconds))),
+        runs: own.length,
+    }));
+}
+
+function totals(sql: SqlStorage, records: Records, now: string) {
+    const { run, succeeded, failed, canceled, problems, cost } = summarize(records, now);
+    const recovered = recoveredJobs(sql, records.jobs);
+    const reruns = uniqBy(
+        records.jobs.filter((job) => job.attempt > 1),
+        ({ repoId, runId, attempt }) => `${repoId}:${runId}:${attempt}`
+    ).length;
+    const decided = run - canceled;
+    const successRate = decided ? succeeded / decided : null;
+    const values: Totals = { run, succeeded, failed, canceled, problems, cost, successRate, reruns, recovered: recovered.length };
+    return { values, recovered };
+}
+
+export function readReport(sql: SqlStorage, { previous, from, to }: ReportWindow, now = new Date().toISOString()): Report {
+    const records = readPeriod(sql, from, to);
+    const before = readPeriod(sql, previous, from);
+    const current = totals(sql, records, now);
+    const claimed = claimedLaunches(records.launches);
+    const failed = records.jobs.filter((job) => result(job, claimed.get(job.id)) === 'Job failed');
+    const earlier = new Map(workflowDurations(before.jobs).map((workflow) => [`${workflow.repository} ${workflow.workflow}`, workflow.seconds]));
+    return {
+        current: current.values,
+        previous: totals(sql, before, now).values,
+        empty: !records.jobs.length && !records.launches.length,
+        failures: sortBy(Object.values(groupBy(failed, jobKey)), [(own) => -own.length])
+            .slice(0, listed)
+            .map((own) => ({ ...jobRef(own.at(-1)!), count: own.length })),
+        problems: Object.entries(countBy(records.launches.filter(isProblem), ({ stopReason }) => stopReason)).map(([reason, count]) => ({
+            label: problemReasons[reason as keyof typeof problemReasons].label,
+            count,
+        })),
+        slowest: sortBy(workflowDurations(records.jobs), [({ seconds }) => -seconds])
+            .slice(0, listed)
+            .map((workflow) => ({ ...workflow, previousSeconds: earlier.get(`${workflow.repository} ${workflow.workflow}`) ?? null })),
+        recovered: current.recovered.slice(0, listed).map(jobRef),
+    };
+}

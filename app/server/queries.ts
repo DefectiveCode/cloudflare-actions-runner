@@ -105,6 +105,19 @@ function launchRecords(sql: SqlStorage, where: string, ...values: SqlStorageValu
         .toArray() as unknown as Snapshot['launches'][number][];
 }
 
+export function readPeriod(sql: SqlStorage, from: number, to: number) {
+    return {
+        ...records(sql, 'COALESCE(launches.launched_at, jobs.queued_at) >= ? AND COALESCE(launches.launched_at, jobs.queued_at) < ?', from, to),
+        launches: launchRecords(sql, 'launches.launched_at >= ? AND launches.launched_at < ?', from, to),
+    };
+}
+
+export function readRunHistory(sql: SqlStorage, runs: readonly { repoId: number; runId: number }[]) {
+    const where = '(jobs.repo_id, jobs.run_id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))';
+    const keys = JSON.stringify(runs.map(({ repoId, runId }) => [repoId, runId]));
+    return { jobs: records(sql, where, keys).jobs, launches: launchRecords(sql, where, keys) };
+}
+
 export function readLaunchedRuns(sql: SqlStorage, since: number) {
     const launched = sql
         .exec<{ repoId: number; repository: string; label: string; latest: number }>(
