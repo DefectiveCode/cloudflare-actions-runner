@@ -1,0 +1,14 @@
+name: Starved runner check
+
+on: workflow_dispatch
+
+jobs:
+  starved:
+    runs-on: cloudflare=${{ github.run_id }}/runner=lite
+    timeout-minutes: 10
+    steps:
+      - run: |
+          nproc
+          free -m
+          df -h /
+          docker run --rm alpine sh -c 'dd if=/dev/zero of=/dev/shm/fill bs=1M count=512; sleep 600'
