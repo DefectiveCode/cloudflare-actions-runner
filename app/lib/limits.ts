@@ -37,7 +37,7 @@ export const spendingCap = {
     name: 'spendingCap',
     label: 'Monthly spending cap (USD)',
     hint: 'Optional, greater than 0. Leave empty for no cap.',
-    help: 'Once this month’s estimated cost reaches the cap, no new runners launch; running jobs finish and queued jobs wait. Uses the same estimate as the dashboard, counted by launch time. Months start at 00:00 UTC on the 1st. An estimate, not your Cloudflare invoice.',
+    help: 'Once this month’s estimated cost reaches the cap, no new runners launch; running jobs finish and queued jobs wait. Uses the dashboard’s prices, counting each runner’s running time inside the month. Months start at 00:00 UTC on the 1st. An estimate, not your Cloudflare invoice.',
 } as const;
 
 export const limitsIntro = 'Caps on what can run, and for how long. Changes apply to new runners.';

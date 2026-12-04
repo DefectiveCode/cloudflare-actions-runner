@@ -1144,8 +1144,7 @@ export class Coordinator extends DurableObject<Env> {
         if (!this.github.connected || this.ctx.storage.kv.get('uninstalling')) return [];
         if ((this.ctx.storage.kv.get<number>('registrations_resume_at') ?? 0) > now) return [];
         const { concurrent, unclaimed, lifetime, retries, forks, spendingCap } = this.currentSettings();
-        const spending = readSpending(sql, spendingCap, now);
-        if (spending && spending.spent >= spending.cap) return [];
+        if (this.capReached(spendingCap)) return [];
         const count = (where: string, ...values: number[]) =>
             sql.exec<{ total: number }>(`SELECT COUNT(*) AS total FROM launches WHERE ${where}`, ...values).one().total;
         let free = Math.min(concurrent - count('stopped_at IS NULL'), registrationsPerWindow - count('launched_at > ?', now - registrationWindowMs));
@@ -1194,6 +1193,16 @@ export class Coordinator extends DurableObject<Env> {
         return admitted;
     }
 
+    protected capReached(cap: number | null) {
+        const spending = readSpending(this.ctx.storage.sql, cap, Date.now());
+        return spending !== null && spending.spent >= spending.cap;
+    }
+
+    protected release(name: string) {
+        this.ctx.storage.sql.exec('UPDATE launches SET stopped_at = ?, retry_at = NULL WHERE name = ? AND stopped_at IS NULL', Date.now(), name);
+        this.changed();
+    }
+
     protected async launch({ name, label, repository, instance, lifetimeMs }: Admitted) {
         const [owner, repo] = repository.split('/');
         const { runnerId, encodedJitConfig } = await this.within(this.github.jitConfig({ owner, repo, name, labels: [label] })).catch((error) => {
@@ -1205,8 +1214,14 @@ export class Coordinator extends DurableObject<Env> {
         const { stop_by } = this.ctx.storage.sql
             .exec<{ stop_by: number }>('UPDATE launches SET runner_id = ? WHERE name = ? RETURNING stop_by', runnerId, name)
             .one();
+        if (this.capReached(this.currentSettings().spendingCap)) return this.release(name);
+        const { sql } = this.ctx.storage;
+        sql.exec('UPDATE launches SET started_at = ? WHERE name = ? AND stopped_at IS NULL AND stop_requested_at IS NULL', Date.now(), name);
         await this.within(this.env.RUNNERS.getByName(name).start(encodedJitConfig, instance, lifetimeMs, stop_by)).catch(async (error) => {
-            if (!(await this.running(name))) this.recordExit(name);
+            if (!(await this.running(name))) {
+                sql.exec('UPDATE launches SET started_at = NULL WHERE name = ?', name);
+                this.recordExit(name);
+            }
             throw error;
         });
     }

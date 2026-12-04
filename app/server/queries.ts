@@ -127,7 +127,11 @@ export function readSpending(sql: SqlStorage, cap: number | null, now: number) {
     if (cap === null) return null;
     const { startsAt, endsAt } = billingMonth(now);
     const launches = sql
-        .exec(`SELECT profile, ${iso('launched_at')} AS launchedAt, ${iso('stopped_at')} AS stoppedAt FROM launches WHERE launched_at >= ?`, startsAt)
+        .exec(
+            `SELECT profile, ${iso('max(started_at, ?1)')} AS launchedAt, ${iso('stopped_at')} AS stoppedAt FROM launches
+            WHERE started_at IS NOT NULL AND (stopped_at IS NULL OR stopped_at > ?1)`,
+            startsAt
+        )
         .toArray() as unknown as Snapshot['launches'][number][];
     return { cap, spent: totalCost(launches, new Date(now).toISOString()), resetsAt: new Date(endsAt).toISOString() };
 }

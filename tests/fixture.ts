@@ -78,7 +78,7 @@ export class TestCoordinator extends Coordinator {
     }
 
     async markStarted(name: string) {
-        this.ctx.storage.sql.exec('UPDATE launches SET claimed_at = claimed_at WHERE name = ?', name);
+        this.ctx.storage.sql.exec('UPDATE launches SET started_at = launched_at WHERE name = ?', name);
     }
 
     async seedRegistrations(count: number, at: number) {

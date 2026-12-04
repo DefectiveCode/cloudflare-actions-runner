@@ -782,8 +782,9 @@ test('a backfilled run unblocks a job whose run event never arrived, and a fork 
 
 const spent = (query: (sql: string, ...values: (string | number)[]) => Promise<unknown>, name: string, from: string, hours: number) =>
     query(
-        "INSERT INTO launches (name, repo_id, label, profile, launched_at, pickup_by, stop_by, stopped_at) VALUES (?, 1, 'spent', 'standard-4', ?, 0, 0, ?)",
+        "INSERT INTO launches (name, repo_id, label, profile, launched_at, started_at, pickup_by, stop_by, stopped_at) VALUES (?, 1, 'spent', 'standard-4', ?, ?, 0, 0, ?)",
         name,
+        Date.parse(from),
         Date.parse(from),
         Date.parse(from) + hours * 3_600_000
     );
@@ -794,8 +795,8 @@ test('the monthly cap holds queued jobs until the UTC month rolls over or the ca
     const started = async () => (await launches()).filter((row) => row.label !== 'spent');
     await stub.setClock('2026-12-31T23:00:00Z');
     await stub.saveSettings({ ...releaseLimits, spendingCap: 0.5 });
-    await spent(query, 'november', '2026-11-30T23:59:59Z', 10);
-    await spent(query, 'december', '2026-12-01T00:00:00Z', 1);
+    await spent(query, 'november', '2026-11-30T00:00:00Z', 10);
+    await spent(query, 'crossing-in', '2026-11-30T23:00:00Z', 1.5);
     await send(1);
     expect(await started()).toHaveLength(1);
 
@@ -1107,4 +1108,46 @@ test('a failed redelivery is tried again, and a refused one does not stop the re
     await stub.recordDeliveries([delivery(1, 40), delivery(2, 30), delivery(3, 29, { guid: 'guid-2', redelivery: true, status_code: 302 })]);
     await stub.refuseRedelivery(1);
     expect(await pass()).toEqual([2]);
+});
+
+test('a cap reached while GitHub registers the runner keeps its container from starting', async () => {
+    const { stub, send, query, launches, starts, live, until } = await installation('cap-recheck');
+    await stub.saveSettings({ ...releaseLimits, spendingCap: 0.1 });
+    await stub.holdJit();
+    const sending = send(1);
+    await until(async () => (await stub.requests()).length === 1);
+    await query(
+        "INSERT INTO launches (name, repo_id, label, profile, launched_at, pickup_by, stop_by, stopped_at) VALUES ('spent', 1, 'spent', 'standard-4', ?, 0, 0, ?)",
+        Date.now() - 1000,
+        Date.now() + 3_600_000
+    );
+    await stub.markStarted('spent');
+    await stub.releaseJit();
+    await sending;
+
+    const refused = (await launches())[0];
+    expect(await starts(refused.name)).toEqual([]);
+    expect(await live()).toEqual([]);
+    expect(await query('SELECT status, misses FROM jobs')).toEqual([{ status: 'queued', misses: 0 }]);
+    await stub.tick();
+    expect(await stub.deletions()).toEqual([1]);
+    expect((await stub.snapshot(1)).launches.filter((launch) => launch.stopReason !== null)).toEqual([]);
+});
+
+test('a runner crossing into a new month counts only its time inside that month', async () => {
+    const host = await boot();
+    const { stub, send, query, live } = await installation('proration', host);
+    await stub.setClock('2027-01-01T00:30:00Z');
+    await stub.saveSettings({ ...releaseLimits, concurrent: 5, spendingCap: 0.5 });
+    await query(
+        "INSERT INTO launches (name, repo_id, label, profile, launched_at, pickup_by, stop_by) VALUES ('crossing', 1, 'spent', 'standard-4', ?, 9e15, 9e15)",
+        Date.parse('2026-12-31T12:00:00Z')
+    );
+    await stub.markStarted('crossing');
+    await send(1);
+    expect(await live()).toHaveLength(2);
+    await stub.setClock('2027-01-01T01:30:00Z');
+    await send(2);
+    expect(await live()).toHaveLength(2);
+    await host.dispose();
 });
