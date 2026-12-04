@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { RepositoryLink } from '~/components/app/github-link';
 import { DetailDialog, Section } from '~/components/dashboard/detail-dialog';
-import { Field, Help, LinkValue, Truncated } from '~/components/dashboard/job-field';
+import { Field, Help, Truncated } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
@@ -9,7 +9,7 @@ import { Icon } from '~/components/ui/icon';
 import { cost, costHelp, isProblem, money, problemReasons, totalCost, type ProblemLaunch, type ProblemReason, type Records } from '~/lib/activity';
 import { instanceSpec, profileText } from '~/lib/cloudflare';
 import { useDates } from '~/lib/dates';
-import { duration, repositoryUrl, secondsBetween } from '~/lib/jobs';
+import { duration, secondsBetween } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 
 const problemCostHelp = `Estimated compute of the launches in this period that ended as a runner problem: the container failed to start, no job claimed it in time, it hit the maximum lifetime before its job finished, or it was lost mid-job. Runners that finished their job are not counted, even when the job failed. ${costHelp}`;
@@ -48,7 +48,7 @@ function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job
                         <Truncated value={profileText(launch.profile)} />
                     </Field>
                     <Field label="Repository" help="The repository whose job caused this runner to launch.">
-                        <LinkValue value={launch.repository} href={repositoryUrl(launch.repository)} />
+                        <RepositoryLink repository={launch.repository} truncate />
                     </Field>
                     {job && (
                         <Field label="Job" help="The job this runner was given.">

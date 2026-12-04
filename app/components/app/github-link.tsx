@@ -21,18 +21,49 @@ export function GitHubLink({ href, className, title, children }: GitHubLinkProps
     );
 }
 
-export const RepositoryLink = ({ repository }: { repository: string }) => <GitHubLink href={repositoryUrl(repository)}>{repository}</GitHubLink>;
+type ValueLinkProps = { href: string; full: string; truncate: boolean | undefined; className?: string; title?: string; children: ReactNode };
 
-export const BranchLink = ({ repository, branch }: { repository: string; branch: string }) => (
-    <GitHubLink href={branchUrl(repository, branch)}>{branch}</GitHubLink>
+function ValueLink({ full, truncate, className, title, children, href }: ValueLinkProps): ReactNode {
+    return (
+        <GitHubLink href={href} title={truncate ? full : title} className={cn(truncate && 'max-w-full min-w-0 whitespace-nowrap', className)}>
+            {truncate ? <span className="truncate">{children}</span> : children}
+        </GitHubLink>
+    );
+}
+
+export const RepositoryLink = ({ repository, truncate }: { repository: string; truncate?: boolean }) => (
+    <ValueLink href={repositoryUrl(repository)} full={repository} truncate={truncate}>
+        {repository}
+    </ValueLink>
 );
 
-export const CommitLink = ({ repository, sha }: { repository: string; sha: string }) => (
-    <GitHubLink href={commitUrl(repository, sha)} title={sha} className="font-mono">
+export const BranchLink = ({ repository, branch, truncate }: { repository: string; branch: string; truncate?: boolean }) => (
+    <ValueLink href={branchUrl(repository, branch)} full={branch} truncate={truncate}>
+        {branch}
+    </ValueLink>
+);
+
+export const CommitLink = ({ repository, sha, truncate }: { repository: string; sha: string; truncate?: boolean }) => (
+    <ValueLink href={commitUrl(repository, sha)} full={sha} title={sha} truncate={truncate} className="font-mono">
         {sha.slice(0, 7)}
-    </GitHubLink>
+    </ValueLink>
 );
 
-export const PullRequestLink = ({ repository, number }: { repository: string; number: number }) => (
-    <GitHubLink href={pullRequestUrl(repository, number)}>#{number}</GitHubLink>
-);
+export const PullRequestLink = ({
+    repository,
+    number,
+    title,
+    truncate,
+}: {
+    repository: string;
+    number: number;
+    title?: string;
+    truncate?: boolean;
+}) => {
+    const text = title ? `#${number} ${title}` : `#${number}`;
+    return (
+        <ValueLink href={pullRequestUrl(repository, number)} full={text} truncate={truncate}>
+            {text}
+        </ValueLink>
+    );
+};

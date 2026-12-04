@@ -77,19 +77,6 @@ export function Truncated({ value, display = value, className }: { value: string
     );
 }
 
-export function LinkValue({ value, display, href, className }: { value: string; display?: string; href: string; className?: string }): ReactNode {
-    return (
-        <div className="flex min-w-0 items-center gap-1">
-            <Truncated value={value} display={display} className={cn('w-auto', className)} />
-            <Button asChild variant="ghost" size="icon-xs">
-                <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`Open ${value} on GitHub`}>
-                    <Icon name="arrow-up-right-from-square" size={11} />
-                </a>
-            </Button>
-        </div>
-    );
-}
-
 export function Field({ label, help, className, children }: { label: string; help: ReactNode; className?: string; children: ReactNode }): ReactNode {
     return (
         <div className={cn('min-w-0', className)}>

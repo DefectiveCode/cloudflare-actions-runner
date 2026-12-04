@@ -1,25 +1,14 @@
 import type { ReactNode } from 'react';
 import { DetailDialog, Section, type DetailControl } from '~/components/dashboard/detail-dialog';
 import { JobBadge } from '~/components/dashboard/job-badge';
-import { Field, Help, LinkValue, Truncated } from '~/components/dashboard/job-field';
+import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
+import { Field, Help, Truncated } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
 import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
 import { conclusions, cost, costHelp, money, result, type Launch, type PullRequest } from '~/lib/activity';
 import { instanceSpec, profileText } from '~/lib/cloudflare';
-import {
-    branchUrl,
-    commitUrl,
-    duration,
-    outcome,
-    pullRequestUrl,
-    repositoryUrl,
-    runtime,
-    secondsBetween,
-    shortRefs,
-    started,
-    wait,
-} from '~/lib/jobs';
+import { duration, outcome, runtime, secondsBetween, shortRefs, started, wait } from '~/lib/jobs';
 import { useDates } from '~/lib/dates';
 import type { Job } from '~/lib/proof';
 
@@ -61,28 +50,20 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: 
             <Section title="Overview">
                 <dl className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
                     <Field label="Repository" help="The GitHub repository whose workflow queued this job.">
-                        <LinkValue value={job.repository} href={repositoryUrl(job.repository)} />
+                        <RepositoryLink repository={job.repository} truncate />
                     </Field>
                     <Field label="Branch" help="The branch the workflow ran against.">
-                        <LinkValue value={job.branch} href={branchUrl(job.repository, job.branch)} />
+                        <BranchLink repository={job.repository} branch={job.branch} truncate />
                     </Field>
                     <Field label="Pull request" help="The pull request GitHub linked to this workflow run, if any." className="sm:col-span-2">
                         {pullRequest ? (
-                            <LinkValue
-                                value={`#${pullRequest.number} ${pullRequest.title}`}
-                                href={pullRequestUrl(job.repository, pullRequest.number)}
-                            />
+                            <PullRequestLink repository={job.repository} number={pullRequest.number} title={pullRequest.title} truncate />
                         ) : (
                             'None'
                         )}
                     </Field>
                     <Field label="Commit" help="The commit the run checked out, shown as its first seven characters.">
-                        <LinkValue
-                            value={job.headSha}
-                            display={job.headSha.slice(0, 7)}
-                            href={commitUrl(job.repository, job.headSha)}
-                            className="font-mono"
-                        />
+                        <CommitLink repository={job.repository} sha={job.headSha} truncate />
                     </Field>
                     <Field label="Trigger" help="The GitHub event that started the run, and the account behind it.">
                         <Truncated value={`${job.event} by ${job.actor}`} />

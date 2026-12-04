@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { StatusDot } from '~/components/dashboard/status-dot';
+import { JobBadge } from '~/components/dashboard/job-badge';
 import { Button } from '~/components/ui/button';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandLoading } from '~/components/ui/command';
 import { DialogClose } from '~/components/ui/dialog';
@@ -14,16 +14,6 @@ import { cn } from '~/lib/utils';
 
 const subscribe = () => () => {};
 const isApple = () => /Mac|iPhone|iPad/.test(navigator.platform);
-
-const dots: Record<SearchHit['result'], string> = {
-    Succeeded: 'bg-success',
-    Failed: 'bg-destructive',
-    'Job failed': 'bg-destructive',
-    'Runner problem': 'bg-chart-problems',
-    Canceled: 'bg-muted-foreground/40',
-    Queued: 'bg-muted-foreground/40',
-    Running: 'bg-success',
-};
 
 type Group = {
     key: keyof SearchResults;
@@ -74,10 +64,7 @@ function SearchHitRow({ hit, group }: { hit: SearchHit; group: Group }): ReactNo
                 </span>
             </span>
             <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs">
-                <span className="flex items-center gap-1.5">
-                    <StatusDot className={dots[hit.result]} />
-                    {hit.result}
-                </span>
+                <JobBadge result={hit.result} compact />
                 <span className="text-muted-foreground tabular-nums">
                     {shortDate(hit.at)} {clock(hit.at)}
                 </span>

@@ -2,21 +2,10 @@ import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { SectionCard } from '~/components/app/section-card';
 import { Button } from '~/components/ui/button';
-import { Icon } from '~/components/ui/icon';
+import { GitHubLink } from '~/components/app/github-link';
 import { getRegisteredApp } from '~/lib/auth';
 import { appSettingsUrl } from '~/lib/github-app';
 import { appAccessQuery } from '~/lib/snapshot';
-
-function ExternalButton({ href, variant, children }: { href: string; variant: 'default' | 'outline'; children: ReactNode }): ReactNode {
-    return (
-        <Button asChild variant={variant} className="min-h-11">
-            <a href={href} target="_blank" rel="noopener noreferrer">
-                {children}
-                <Icon name="arrow-up-right-from-square" size={12} />
-            </a>
-        </Button>
-    );
-}
 
 export function GitHubAppSettings(): ReactNode {
     const { data } = useQuery({ queryKey: ['registered-app'], queryFn: () => getRegisteredApp() });
@@ -33,13 +22,13 @@ export function GitHubAppSettings(): ReactNode {
             </dl>
             <p className="text-muted-foreground text-sm">The app’s logo, description and permissions are changed on GitHub.</p>
             <div className="flex flex-wrap gap-2">
-                <ExternalButton variant="default" href={appSettingsUrl(data.app)}>
-                    Configure GitHub App
-                </ExternalButton>
+                <Button asChild className="min-h-11 no-underline">
+                    <GitHubLink href={appSettingsUrl(data.app)}>Configure GitHub App</GitHubLink>
+                </Button>
                 {access && (
-                    <ExternalButton variant="outline" href={access.installationUrl}>
-                        Manage installation
-                    </ExternalButton>
+                    <Button asChild variant="outline" className="min-h-11 no-underline">
+                        <GitHubLink href={access.installationUrl}>Manage installation</GitHubLink>
+                    </Button>
                 )}
             </div>
         </SectionCard>
