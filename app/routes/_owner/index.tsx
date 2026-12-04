@@ -10,31 +10,17 @@ import { LiveBoard } from '~/components/dashboard/live-board';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { DashboardSkeleton } from '~/components/dashboard/skeletons';
 import { Summary } from '~/components/dashboard/summary';
-import {
-    defaultBoardQuery,
-    defaultPeriod,
-    historyPeriod,
-    periodLabel,
-    periodRecords,
-    periods,
-    type BoardQuery,
-    type Period,
-    type Snapshot,
-} from '~/lib/activity';
-import { filterLabel, filterSchema, type Filter, type HistoryQuery } from '~/lib/search';
+import { defaultBoardQuery, defaultPeriod, periodLabel, periodRecords, periods, type BoardQuery, type Period, type Snapshot } from '~/lib/activity';
+import { filterSchema, type Filter, type HistoryQuery } from '~/lib/search';
 import { boardQuery, historyQuery, snapshotQuery } from '~/lib/snapshot';
 
 export const Route = createFileRoute('/_owner/')({
     validateSearch: filterSchema,
-    loaderDeps: ({ search }) => ({
-        days: filterLabel(search) ? historyPeriod : defaultPeriod,
-        board: boardSearch(search),
-        history: historySearch(search, defaultPeriod),
-    }),
+    loaderDeps: ({ search }) => ({ board: boardSearch(search), history: historySearch(search, defaultPeriod) }),
     loader: async ({ context, deps }) => {
         await Promise.all([
             context.queryClient.ensureQueryData(historyQuery(deps.history)),
-            context.queryClient.ensureQueryData(snapshotQuery(deps.days)),
+            context.queryClient.ensureQueryData(snapshotQuery()),
             context.queryClient.ensureQueryData(boardQuery(deps.board)),
         ]);
     },
@@ -48,14 +34,7 @@ export const Route = createFileRoute('/_owner/')({
 
 type PeriodOption = `${Period}`;
 
-const historySearch = ({ repo, branch, pr, view, outcome }: Filter, days: Period): HistoryQuery => ({
-    days: filterLabel({ repo, branch, pr }) ? historyPeriod : days,
-    view: view ?? 'pulls',
-    outcome,
-    repo,
-    branch,
-    pr,
-});
+const historySearch = ({ view, outcome }: Filter, days: Period): HistoryQuery => ({ days, view: view ?? 'pulls', outcome });
 
 const boardSearch = ({ show, group, page }: Filter): BoardQuery => ({
     show: show ?? defaultBoardQuery.show,
@@ -65,15 +44,8 @@ const boardSearch = ({ show, group, page }: Filter): BoardQuery => ({
 
 function Home(): ReactNode {
     const [period, setPeriod] = useState<PeriodOption>(`${defaultPeriod}`);
-    const label = filterLabel(Route.useSearch());
-    const filtered = label !== null;
-    const [shownLabel, setShownLabel] = useState<string | null>(null);
-    if (label !== shownLabel) {
-        setShownLabel(label);
-        if (label) setPeriod(`${historyPeriod}`);
-    }
     const days = useDeferredValue(Number(period) as Period);
-    const { data } = useSuspenseQuery(snapshotQuery(useDeferredValue(filtered) ? historyPeriod : days));
+    const { data } = useSuspenseQuery(snapshotQuery(days));
     return <Dashboard data={data} days={days} period={period} onPeriodChange={setPeriod} />;
 }
 
@@ -83,7 +55,6 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
     const { snapshotAt, installation, health, jobs } = data;
     const filter = Route.useSearch();
     const navigate = Route.useNavigate();
-    const label = filterLabel(filter);
     const records = useMemo(() => periodRecords(data, days), [data, days]);
     const shownBoard = boardSearch(filter);
     const { data: board } = useQuery(boardQuery(shownBoard));
@@ -135,8 +106,6 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                 outcome={filter.outcome}
                 onOutcome={(outcome) => navigate({ search: (current) => ({ ...current, outcome }), replace: true, resetScroll: false })}
                 rows={history}
-                filter={label}
-                onClearFilter={() => navigate({ search: ({ repo, branch, pr, ...kept }) => kept, resetScroll: false })}
             />
         </Shell>
     );

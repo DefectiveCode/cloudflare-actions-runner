@@ -10,7 +10,6 @@ import {
     type Change,
     type Launch,
     type PullRequest,
-    type Records,
     type Result,
     type Snapshot,
 } from './activity';
@@ -26,9 +25,6 @@ export type HistoryView = (typeof historyViews)[number][0];
 const optional = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
 
 export const filterSchema = z.object({
-    repo: optional(z.string()),
-    branch: optional(z.string()),
-    pr: optional(z.number()),
     view: optional(z.enum(['pulls', 'jobs'])),
     outcome: optional(z.string()),
     page: optional(z.number().int().positive()),
@@ -40,41 +36,12 @@ export const runSearchSchema = z.object({ node: optional(z.coerce.string()), job
 
 export type Filter = z.infer<typeof filterSchema>;
 
-export function filterLabel({ repo, branch, pr }: Filter): string | null {
-    const suffix = repo ? ` in ${repo}` : '';
-    if (pr !== undefined) return `PR #${pr}${suffix}`;
-    if (branch) return `Branch: ${branch}${suffix}`;
-    return repo ? `Repository: ${repo}` : null;
-}
-
-export function filterRecords({ jobs, launches, runs }: Snapshot, { repo, branch, pr }: Filter): Records {
-    return {
-        jobs: jobs.filter(
-            (job) =>
-                (!repo || job.repository === repo) &&
-                (!branch || job.branch === branch) &&
-                (pr === undefined || runs[runKey(job)].pullRequest?.number === pr)
-        ),
-        launches,
-    };
-}
-
-export function filterChanges(changes: readonly Change[], { repo, branch, pr }: Filter): Change[] {
-    return changes.filter(
-        (change) =>
-            (!repo || change.repository === repo) && (!branch || change.branch === branch) && (pr === undefined || change.pullRequest?.number === pr)
-    );
-}
-
 export const historyOutcomes = { pulls: changeOutcomes, jobs: results } as const;
 
 export const historySchema = z.object({
     days: z.literal(periods),
     view: z.enum(['pulls', 'jobs']),
     outcome: z.string().optional(),
-    repo: z.string().optional(),
-    branch: z.string().optional(),
-    pr: z.number().optional(),
 });
 
 export type HistoryQuery = z.infer<typeof historySchema>;
@@ -83,14 +50,14 @@ export type HistoryJob = Readonly<{ job: Job; launch: Launch | undefined; pullRe
 
 export type HistoryRows = Readonly<{ view: HistoryView; snapshotAt: string; changes: Change[]; jobs: HistoryJob[] }>;
 
-export function historyRows(snapshot: Snapshot, { days, view, outcome, ...filter }: HistoryQuery): HistoryRows {
+export function historyRows(snapshot: Snapshot, { days, view, outcome }: HistoryQuery): HistoryRows {
     const { snapshotAt, runs } = snapshot;
     const chosen = historyOutcomes[view].find((option) => option === outcome);
     if (view === 'pulls') {
-        const changes = filterChanges(snapshot.changes, filter).filter((change) => !chosen || change.outcome === chosen);
+        const changes = snapshot.changes.filter((change) => !chosen || change.outcome === chosen);
         return { view, snapshotAt, changes, jobs: [] };
     }
-    const records = filterLabel(filter) ? filterRecords(snapshot, filter) : periodRecords(snapshot, days);
+    const records = periodRecords(snapshot, days);
     const claimed = claimedLaunches(records.launches);
     const jobs = records.jobs
         .filter((job) => job.status === 'completed' && (!chosen || result(job, claimed.get(job.id)) === chosen))

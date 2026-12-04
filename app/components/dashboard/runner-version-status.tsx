@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Help } from '~/components/dashboard/job-field';
 import { useDates, type Dates } from '~/lib/dates';
-import { staleAfterDays, supportDays, type RunnerSupport } from '~/lib/runner-version';
+import { runnerPolicyUrl, staleAfterDays, supportDays, type RunnerSupport } from '~/lib/runner-version';
 
 export const supportStates = {
     current: { label: 'Up to date', icon: 'check', tone: 'text-success' },
@@ -24,7 +24,10 @@ export function RunnerVersionStatus({ support }: { support: RunnerSupport }): Re
     return (
         <Help field={`runner version: ${label}`} icon={icon} className={tone}>
             <strong className="block">{label}</strong>
-            {supportText(support, dates)}
+            {supportText(support, dates)}{' '}
+            <a href={runnerPolicyUrl} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+                GitHub’s update rule
+            </a>
         </Help>
     );
 }

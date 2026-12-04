@@ -34,7 +34,9 @@ export function Help({ field, icon = 'circle-info', className, children }: HelpP
                     <Icon name={icon} size={12} />
                 </Button>
             </TooltipTrigger>
-            <TooltipContent className="w-64 max-w-[calc(100vw-2rem)] px-3 py-2 text-xs font-normal">{children}</TooltipContent>
+            <TooltipContent className="w-64 max-w-[calc(100vw-2rem)] px-3 py-2 text-xs font-normal" onMouseDown={(event) => event.preventDefault()}>
+                {children}
+            </TooltipContent>
         </Tooltip>
     );
 }

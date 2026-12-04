@@ -64,15 +64,7 @@ const render = (view: HistoryView, outcome?: string) =>
     renderToStaticMarkup(
         <RouterContextProvider router={router}>
             <TooltipProvider>
-                <History
-                    view={view}
-                    onViewChange={() => {}}
-                    rows={rows(view, { outcome })}
-                    filter={null}
-                    outcome={outcome}
-                    onOutcome={() => {}}
-                    onClearFilter={() => {}}
-                />
+                <History view={view} onViewChange={() => {}} rows={rows(view, { outcome })} outcome={outcome} onOutcome={() => {}} />
             </TooltipProvider>
         </RouterContextProvider>
     );
@@ -117,13 +109,11 @@ test('one outcome narrows each view on the server, and an unknown or other-view 
     expect(names({ outcome: 'Failed' })).toEqual(['broken-job', 'finished-job']);
     expect(rows('pulls', { outcome: 'Succeeded' }).changes.map(({ key }) => key)).toEqual(['5:main']);
     expect(rows('pulls', { outcome: 'Job failed' }).changes).toHaveLength(2);
-    expect(rows('pulls', { branch: 'feature' }).changes.map(({ key }) => key)).toEqual(['5#17']);
 });
 
-test('jobs stay inside the chosen period unless the history is filtered to a repository', () => {
+test('jobs stay inside the chosen period', () => {
     expect(names({})).not.toContain('old-job');
     expect(names({ days: 30 })).toContain('old-job');
-    expect(names({ repo: 'owner/repository' })).toContain('old-job');
 });
 
 test('the outcome filter is one dropdown with no separate label', () => {

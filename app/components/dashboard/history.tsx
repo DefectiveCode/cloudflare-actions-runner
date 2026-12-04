@@ -10,7 +10,7 @@ import { Card } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { cost, costHelp, historyPeriod, money, result, type Change } from '~/lib/activity';
+import { cost, costHelp, money, result, type Change } from '~/lib/activity';
 import { useDates, type Dates } from '~/lib/dates';
 import { commitUrl, duration, pullRequestUrl, quantity, runtime } from '~/lib/jobs';
 import { historyOutcomes, historyViews, type HistoryJob, type HistoryRows, type HistoryView } from '~/lib/search';
@@ -54,8 +54,6 @@ function GitHubButton({ href, label }: { href: string; label: string }): ReactNo
 }
 
 type CardProps = {
-    filter: string | null;
-    onClearFilter: () => void;
     toggle: ReactNode;
     outcome: string | undefined;
     onOutcome: (outcome: string | undefined) => void;
@@ -73,7 +71,7 @@ const allOutcomes = 'all';
 
 const noRows: never[] = [];
 
-function TableCard<T>({ title, noun, data, columns, outcomes, filter, onClearFilter, toggle, outcome, onOutcome }: TableCardProps<T>): ReactNode {
+function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, onOutcome }: TableCardProps<T>): ReactNode {
     const table = useReactTable<T>({
         data: data ?? noRows,
         columns,
@@ -82,24 +80,16 @@ function TableCard<T>({ title, noun, data, columns, outcomes, filter, onClearFil
         initialState: { pagination: { pageSize: 10 } },
     });
     return (
-        <Card id="history" role="region" aria-labelledby="history-title" className="gap-0 overflow-hidden py-0">
+        <Card role="region" aria-labelledby="history-title" className="gap-0 overflow-hidden py-0">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4 sm:p-5">
                 <div>
                     <p className="eyebrow">History</p>
                     <h2 id="history-title" className="section-title mt-2">
                         {title}
                     </h2>
-                    {filter && <p className="text-muted-foreground mt-2 text-xs">Matches from all {historyPeriod} days, not just the range above.</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                     {toggle}
-                    {filter && (
-                        <Button variant="secondary" className="h-auto min-h-10 max-w-full whitespace-normal" onClick={onClearFilter}>
-                            <span className="min-w-0 wrap-anywhere">{filter}</span>
-                            <span className="sr-only">, remove filter</span>
-                            <Icon name="xmark" size={12} />
-                        </Button>
-                    )}
                     <Select
                         value={outcome && outcomes.includes(outcome) ? outcome : allOutcomes}
                         onValueChange={(value) => onOutcome(value === allOutcomes ? undefined : value)}
@@ -154,13 +144,7 @@ function TableCard<T>({ title, noun, data, columns, outcomes, filter, onClearFil
                     </TableBody>
                 </Table>
             ) : (
-                <p className="text-muted-foreground px-5 py-8 text-sm">
-                    {!data
-                        ? 'Loading history…'
-                        : filter
-                          ? `Nothing in the last ${historyPeriod} days matches this selection. Open older jobs from search.`
-                          : 'Nothing matches this selection.'}
-                </p>
+                <p className="text-muted-foreground px-5 py-8 text-sm">{data ? 'Nothing matches this selection.' : 'Loading history…'}</p>
             )}
             <nav aria-label="History pages" className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5">
                 <p role="status" className="text-muted-foreground text-xs tabular-nums">
