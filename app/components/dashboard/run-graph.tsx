@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { graphlib, layout } from '@dagrejs/dagre';
 import { Background, BackgroundVariant, Handle, Position, ReactFlow, type Node, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
@@ -24,6 +24,7 @@ import {
     type GraphNode,
 } from '~/lib/graph';
 import { combinedProgress } from '~/lib/estimate';
+import { openingViewport } from '~/lib/graph-viewport';
 import { duration, quantity, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
@@ -149,6 +150,7 @@ function JobCard({ data: { node, now, selected, child, onLogs } }: NodeProps<Job
 }
 
 const nodeTypes = { job: JobCard };
+const fitOptions = { padding: 0.1, maxZoom: 1 };
 const edgeTypes = { flow: GraphEdge };
 
 function arrange(structure: string) {
@@ -179,11 +181,19 @@ export default function RunGraphCanvas({ nodes, selected, selectedJob, onSelect,
     const now = useNow(opened);
     const reduced = useReducedMotion();
     const [touch] = useState(() => matchMedia('(pointer: coarse)').matches);
+    const [phone] = useState(() => matchMedia('(max-width: 639px)').matches);
+    const frame = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const element = frame.current!;
+        const leaveToPage = (event: TouchEvent) => event.touches.length < 2 && event.stopPropagation();
+        element.addEventListener('touchstart', leaveToPage, { capture: true, passive: true });
+        return () => element.removeEventListener('touchstart', leaveToPage, { capture: true });
+    }, []);
     const structure = JSON.stringify(nodes.map(({ id, needs }) => [id, needs]));
     const positions = useMemo(() => arrange(structure), [structure]);
     return (
         <MotionConfig reducedMotion="user">
-            <div className={cn('bg-card overflow-hidden', graphBox)}>
+            <div ref={frame} className={cn('bg-card overflow-hidden', graphBox)}>
                 <ReactFlow
                     key={structure}
                     forceColorMode="light"
@@ -207,8 +217,14 @@ export default function RunGraphCanvas({ nodes, selected, selectedJob, onSelect,
                     nodeTypes={nodeTypes}
                     edgeTypes={edgeTypes}
                     onNodeClick={(_, node) => onSelect(node.id)}
-                    fitView
-                    fitViewOptions={{ padding: 0.1, maxZoom: 1 }}
+                    fitView={!phone}
+                    fitViewOptions={fitOptions}
+                    onInit={(flow) => {
+                        if (!phone) return;
+                        const box = { width: frame.current!.clientWidth, height: frame.current!.clientHeight };
+                        const opening = openingViewport(positions, size, box, selected);
+                        void (opening ? flow.setViewport(opening) : flow.fitView(fitOptions));
+                    }}
                     minZoom={0.2}
                     nodesDraggable={false}
                     nodesConnectable={false}
@@ -216,7 +232,7 @@ export default function RunGraphCanvas({ nodes, selected, selectedJob, onSelect,
                     edgesFocusable={false}
                     elementsSelectable={false}
                     selectionKeyCode={null}
-                    panOnDrag={!touch}
+                    noPanClassName={touch ? 'nopan-pointer' : 'nopan'}
                     zoomOnScroll={false}
                     zoomOnDoubleClick={false}
                     preventScrolling={false}
