@@ -36,6 +36,7 @@ const broadcastWindowMs = 100;
 const runSignalWindowMs = 1000;
 const githubStateMs = 60 * 60 * 1000;
 const releaseCheckMs = 24 * 60 * 60 * 1000;
+const releaseRetryMs = 60 * 60 * 1000;
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
 WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
@@ -148,6 +149,7 @@ export class Coordinator extends DurableObject<Env> {
     protected launching = new Map<string, Promise<void>>();
     protected passing?: Promise<void>;
     protected publishing?: Promise<void>;
+    protected checkingReleases?: Promise<void>;
     protected unpublished = false;
     protected draining?: Promise<Uninstalled>;
     protected changed = throttle(() => this.broadcast(), broadcastWindowMs, { edges: ['trailing'] });
@@ -628,7 +630,7 @@ export class Coordinator extends DurableObject<Env> {
     protected async drain(): Promise<Uninstalled> {
         const { kv, sql } = this.ctx.storage;
         kv.put('uninstalling', true);
-        await Promise.allSettled([this.passing, this.publishing, ...this.launching.values()]);
+        await Promise.allSettled([this.passing, this.publishing, this.checkingReleases, ...this.launching.values()]);
         const live = sql.exec<{ name: string; stop_by: number }>('SELECT name, stop_by FROM launches WHERE stopped_at IS NULL').toArray();
         await settleOrThrow(live.map(({ name, stop_by }) => this.within(this.env.RUNNERS.getByName(name).stop(stop_by))));
         if (this.app()?.installation_id) {
@@ -657,7 +659,7 @@ export class Coordinator extends DurableObject<Env> {
         await this.arm();
         await this.maintain(decisions);
         pruneChecks(this.ctx.storage);
-        if (tickDue) await this.refreshRunnerReleases().catch((error) => console.error('Runner releases were not checked', error));
+        if (tickDue) this.checkReleases();
         if (tickDue)
             await this.backfillQueued(() => this.within(this.github.queuedJobs())).catch((error) => console.error('Backfill skipped', error));
         await this.reconcile();
@@ -665,14 +667,24 @@ export class Coordinator extends DurableObject<Env> {
         await this.arm();
     }
 
-    protected async refreshRunnerReleases() {
+    protected checkReleases() {
         const { kv } = this.ctx.storage;
-        const now = Date.now();
-        if (now - (kv.get<number>('releases_checked_at') ?? 0) < releaseCheckMs) return;
-        const releases = await this.within(this.github.runnerReleases());
-        kv.put('runner_releases', releases);
-        kv.put('releases_checked_at', now);
-        this.changed();
+        if (this.checkingReleases || Date.now() < (kv.get<number>('releases_next_check') ?? 0)) return;
+        this.checkingReleases = this.within(this.github.runnerReleases())
+            .then(
+                (releases) => {
+                    kv.put('runner_releases', releases);
+                    kv.put('releases_next_check', Date.now() + releaseCheckMs);
+                    this.changed();
+                },
+                (error) => {
+                    kv.put('releases_next_check', Date.now() + releaseRetryMs);
+                    console.error('Runner releases were not checked', error);
+                }
+            )
+            .finally(() => {
+                this.checkingReleases = undefined;
+            });
     }
 
     protected async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {
