@@ -160,3 +160,11 @@ test('the report sent on exit is marked final', async () => {
     const { sent } = await boot();
     expect(sent.trim().split('\n--- ').at(-1)).toContain('X-Runner-Final: 1');
 }, 20_000);
+
+test('lines written while the log is being bounded are not lost', async () => {
+    const result = await boot({
+        runner: 'head -c 1500000 /dev/zero | tr "\\0" x; echo; for number in $(seq 1 80); do echo "line-$number."; sleep 0.1; done',
+        fakes: { tail: `${Bun.which('tail')} "$@"\ncase "$*" in "-c 65536"*) sleep 2 ;; esac` },
+    });
+    expect(Array.from({ length: 80 }, (_, index) => `line-${index + 1}.`).filter((line) => !result.log.includes(line))).toEqual([]);
+}, 40_000);

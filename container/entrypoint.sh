@@ -2,27 +2,34 @@
 log=${TMPDIR:-/tmp}/runner.log
 daemon_log=${TMPDIR:-/tmp}/dockerd.log
 exec 3>&1
-exec > >(tee -a "$log") 2>&1
 
-send() {
-    tail -c 16384 "$log" | curl --silent --max-time 5 "$@" --data-binary @- http://192.0.2.1/ > /dev/null
-}
-
-trim() {
-    for file in "$log" "$daemon_log"; do
-        if [ -f "$file" ] && [ "$(wc -c < "$file")" -gt 1048576 ]; then
-            tail -c 65536 "$file" > "$file.tail" && cat "$file.tail" > "$file"
-            rm -f "$file.tail"
+keep() {
+    local LC_ALL=C line size=0
+    while IFS= read -r -n 4096 line || [ -n "$line" ]; do
+        printf '%s\n' "$line"
+        printf '%s\n' "$line" >> "$1"
+        size=$((size + ${#line} + 1))
+        if [ "$size" -ge 524288 ]; then
+            mv -f "$1" "$1.1"
+            size=0
         fi
     done
 }
 
+recent() {
+    cat "$1.1" "$1" 2> /dev/null
+}
+
+exec > >(keep "$log") 2>&1
+
+send() {
+    recent "$log" | tail -c 16384 | curl --silent --max-time 5 "$@" --data-binary @- http://192.0.2.1/ > /dev/null
+}
+
 report() {
-    local sent='' current ticks=0
-    while sleep 5; do
-        trim || true
-        ((++ticks % 6)) && continue
-        current=$(tail -c 16384 "$log" | cksum)
+    local sent='' current
+    while sleep 30; do
+        current=$(recent "$log" | tail -c 16384 | cksum)
         [ "$current" != "$sent" ] && send && sent=$current
     done
 }
@@ -33,17 +40,16 @@ reporter=$!
 finish() {
     sleep 1
     kill "$reporter" 2> /dev/null || true
-    trim || true
     send --header 'X-Runner-Final: 1' || true
     exit "$1"
 }
 
-sudo dockerd > >(tee -a "$daemon_log" >&3) 2>&1 &
+sudo dockerd > >(keep "$daemon_log" >&3) 2>&1 &
 daemon=$!
 until docker info > /dev/null 2>&1; do
     if [ ! -d "/proc/$daemon" ]; then
         echo "The Docker daemon exited during startup:"
-        tail -n 20 "$daemon_log"
+        recent "$daemon_log" | tail -n 20
         finish 1
     fi
     sleep 1
