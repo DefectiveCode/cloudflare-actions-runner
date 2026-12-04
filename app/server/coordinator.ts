@@ -18,7 +18,7 @@ import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { invite, rateLimit, session, user, verification } from './auth-schema';
 import { noteCommit, pruneChecks, publishChecks } from './checks';
-import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
+import { connectGitHub, convertManifest, disconnected, isAppDeleted, rateLimitDelay, type GitHubClient } from './github';
 import { readEstimates, readRunCommit, readSnapshot, readSpending, readWorkflows, searchRecords } from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
 import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
@@ -37,6 +37,8 @@ const runSignalWindowMs = 1000;
 const githubStateMs = 60 * 60 * 1000;
 const releaseCheckMs = 24 * 60 * 60 * 1000;
 const releaseRetryMs = 60 * 60 * 1000;
+const registrationWindowMs = 5 * 60 * 1000;
+const registrationsPerWindow = 1200;
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
 WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
@@ -786,6 +788,7 @@ export class Coordinator extends DurableObject<Env> {
         const { kv, sql } = this.ctx.storage;
         const tickAt = kv.get<number>('tick_at') ?? Date.now() + tickMs;
         kv.put('tick_at', tickAt);
+        const resumeAt = kv.get<number>('registrations_resume_at') ?? 0;
         const { at } = sql
             .exec<{ at: number | null }>(
                 `SELECT MIN(at) AS at FROM (
@@ -800,7 +803,8 @@ export class Coordinator extends DurableObject<Env> {
                 )`
             )
             .one();
-        await this.within(this.ctx.storage.setAlarm(Math.min(tickAt, kv.get<number>('recovery_at') ?? tickAt, at ?? tickAt)));
+        const next = Math.min(tickAt, kv.get<number>('recovery_at') ?? tickAt, at ?? tickAt, resumeAt > Date.now() ? resumeAt : tickAt);
+        await this.within(this.ctx.storage.setAlarm(next));
     }
 
     protected persistDecisions() {
@@ -1032,10 +1036,13 @@ export class Coordinator extends DurableObject<Env> {
         const sql = this.ctx.storage.sql;
         const now = Date.now();
         if (!this.github.connected || this.ctx.storage.kv.get('uninstalling')) return [];
+        if ((this.ctx.storage.kv.get<number>('registrations_resume_at') ?? 0) > now) return [];
         const { concurrent, unclaimed, lifetime, retries, forks, spendingCap } = this.currentSettings();
         const spending = readSpending(sql, spendingCap, now);
         if (spending && spending.spent >= spending.cap) return [];
-        let free = concurrent - sql.exec<{ total: number }>('SELECT COUNT(*) AS total FROM launches WHERE stopped_at IS NULL').one().total;
+        const count = (where: string, ...values: number[]) =>
+            sql.exec<{ total: number }>(`SELECT COUNT(*) AS total FROM launches WHERE ${where}`, ...values).one().total;
+        let free = Math.min(concurrent - count('stopped_at IS NULL'), registrationsPerWindow - count('launched_at > ?', now - registrationWindowMs));
         const labels = sql
             .exec<{ repo_id: number; label: string; repository: string; wanted: number; failures: number }>(
                 `SELECT jobs.repo_id, jobs.label, repositories.full_name AS repository, COALESCE(labels.failures, 0) AS failures, COUNT(*) - (
@@ -1084,7 +1091,9 @@ export class Coordinator extends DurableObject<Env> {
     protected async launch({ name, label, repository, instance, lifetimeMs }: Admitted) {
         const [owner, repo] = repository.split('/');
         const { runnerId, encodedJitConfig } = await this.within(this.github.jitConfig({ owner, repo, name, labels: [label] })).catch((error) => {
-            this.recordExit(name);
+            const delay = rateLimitDelay(error);
+            if (delay === undefined) this.recordExit(name);
+            else this.deferRegistrations(name, delay);
             throw error;
         });
         const { stop_by } = this.ctx.storage.sql
@@ -1094,6 +1103,13 @@ export class Coordinator extends DurableObject<Env> {
             if (!(await this.running(name))) this.recordExit(name);
             throw error;
         });
+    }
+
+    protected deferRegistrations(name: string, delay: number) {
+        const { kv, sql } = this.ctx.storage;
+        sql.exec('DELETE FROM launches WHERE name = ?', name);
+        kv.put('registrations_resume_at', Math.max(kv.get<number>('registrations_resume_at') ?? 0, Date.now() + delay));
+        this.changed();
     }
 
     protected applyJob(repositoryId: number, job: WorkflowJob) {

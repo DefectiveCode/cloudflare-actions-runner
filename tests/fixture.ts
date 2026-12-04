@@ -1,3 +1,4 @@
+import { RequestError } from '@octokit/request-error';
 import { Runner } from '../app/server/container';
 import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
 import type { CheckRequest, GitHubClient, JitRequest } from '../app/server/github';
@@ -95,6 +96,7 @@ export class TestCoordinator extends Coordinator {
 export class AdmissionCoordinator extends TestCoordinator {
     protected requested: JitRequest[] = [];
     protected failures = 0;
+    protected throttled?: { status: number; headers: Record<string, string> };
     protected jitConfig?: string;
     protected deleted: number[] = [];
     protected refusing = false;
@@ -114,6 +116,13 @@ export class AdmissionCoordinator extends TestCoordinator {
         connected: true,
         jitConfig: async (request) => {
             this.requested.push(request);
+            if (this.throttled) {
+                const { status, headers } = this.throttled;
+                throw new RequestError('You have exceeded a secondary rate limit', status, {
+                    request: { method: 'POST', url: 'https://api.github.com', headers: {} },
+                    response: { status, url: 'https://api.github.com', headers, data: {} },
+                });
+            }
             if (this.failures > 0) {
                 this.failures--;
                 throw new Error('JIT refused');
@@ -231,6 +240,10 @@ export class AdmissionCoordinator extends TestCoordinator {
     async skipCheckBackoff() {
         const { kv } = this.ctx.storage;
         for (const [name, record] of [...kv.list<object>({ prefix: 'check:' })]) kv.put(name, { ...record, retryAt: undefined });
+    }
+
+    async throttleJit(status?: number, headers: Record<string, string> = {}) {
+        this.throttled = status ? { status, headers } : undefined;
     }
 
     async failJit(count: number) {

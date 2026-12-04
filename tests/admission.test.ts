@@ -1,7 +1,9 @@
+import { RequestError } from '@octokit/request-error';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
 import { queuedRows, result } from '../app/lib/activity';
 import { limitsSchema, releaseLimits } from '../app/lib/limits';
+import { rateLimitDelay } from '../app/server/github';
 import type { AdmissionCoordinator, TestContainer } from './fixture';
 import { repository, workflowJob } from './payloads';
 import { bundle, coordinator, start, storage } from './runtime';
@@ -827,4 +829,67 @@ test('the cap is optional and must be greater than zero', () => {
     const parse = (spendingCap: unknown) => limitsSchema.safeParse({ ...releaseLimits, spendingCap });
     expect([parse('').data?.spendingCap, parse(undefined).data?.spendingCap, parse('12.50').data?.spendingCap]).toEqual([null, null, 12.5]);
     expect([parse('0').success, parse(-1).success, parse('abc').success]).toEqual([false, false, false]);
+});
+
+test('registrations stay under the five minute budget and the rest launch once it frees', async () => {
+    const host = await boot();
+    const { stub, send, query, live } = await installation('pacing', host);
+    const at = Date.parse('2027-02-01T00:00:00Z');
+    await stub.setClock('2027-02-01T00:00:00Z');
+    await stub.saveSettings({ ...releaseLimits, concurrent: 5 });
+    await query(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1199)
+        INSERT INTO launches (name, repo_id, label, profile, launched_at, pickup_by, stop_by, stopped_at) SELECT 'old-' || i, 1, 'old', 'lite', ?, 0, 0, ? FROM n`,
+        at - 60_000,
+        at
+    );
+    for (let id = 1; id <= 3; id++) await send(id);
+    expect(await live()).toHaveLength(1);
+    await stub.setClock('2027-02-01T00:03:59Z');
+    await send(3);
+    expect(await live()).toHaveLength(1);
+    await stub.setClock('2027-02-01T00:04:00Z');
+    await send(3);
+    expect(await live()).toHaveLength(3);
+    await host.dispose();
+});
+
+test('a rate-limited registration is not a runner problem and waits for the time GitHub asks', async () => {
+    const host = await boot();
+    const { stub, send, launches, label } = await installation('throttled', host);
+    await stub.setClock('2027-02-01T00:00:00Z');
+    await stub.throttleJit(403, { 'retry-after': '120' });
+    await send(1);
+    expect(await launches()).toEqual([]);
+    expect(await label()).toBeUndefined();
+    expect(await stub.armed()).toBe(Date.parse('2027-02-01T00:02:00Z'));
+
+    await stub.throttleJit();
+    await stub.setClock('2027-02-01T00:01:59Z');
+    await send(1);
+    expect(await stub.requests()).toHaveLength(1);
+    await stub.setClock('2027-02-01T00:02:00Z');
+    await send(1);
+    expect(await launches()).toHaveLength(1);
+    await host.dispose();
+});
+
+test('only rate limit answers delay registrations', () => {
+    const answer = (status: number, headers: Record<string, string> = {}, message = 'refused') =>
+        rateLimitDelay(
+            new RequestError(message, status, {
+                request: { method: 'POST', url: 'https://api.github.com', headers: {} },
+                response: { status, url: 'https://api.github.com', headers, data: {} },
+            })
+        );
+    expect(answer(429, { 'retry-after': '30' })).toBe(30_000);
+    expect(answer(429)).toBe(60_000);
+    expect(answer(403, {}, 'You have exceeded a secondary rate limit')).toBe(60_000);
+    const reset = Math.floor(Date.now() / 1000) + 600;
+    expect(answer(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset) })).toBeGreaterThan(590_000);
+    expect([answer(403, {}, 'Resource not accessible by integration'), answer(500), rateLimitDelay(new Error('Call timed out'))]).toEqual([
+        undefined,
+        undefined,
+        undefined,
+    ]);
 });
