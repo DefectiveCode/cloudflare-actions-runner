@@ -55,55 +55,37 @@ until docker info > /dev/null 2>&1; do
     sleep 1
 done
 
-remaining() {
-    echo "$((deadline > SECONDS ? deadline - SECONDS : 1))"
+budgeted() {
+    local left=$((deadline - SECONDS))
+    [ "$left" -gt 0 ] && timeout "$left" "$@"
 }
 
 fetch_runner() {
     local url="https://github.com/actions/runner/releases/download/v$RUNNER_DOWNLOAD_VERSION/actions-runner-linux-x64-$RUNNER_DOWNLOAD_VERSION.tar.gz"
-    mkdir "$staging" &&
-        curl --fail --silent --show-error --location --connect-timeout 10 --max-time "$(remaining)" --output "$archive" "$url" &&
-        echo "$RUNNER_DOWNLOAD_SHA256  $archive" | timeout "$(remaining)" sha256sum --check --status - &&
-        timeout "$(remaining)" tar xzf "$archive" -C "$staging" &&
-        [ -x "$staging/run.sh" ] && [ -d "$staging/bin" ] && [ -d "$staging/externals" ]
+    mkdir latest &&
+        budgeted curl --fail --silent --show-error --location --connect-timeout 10 --output "$archive" "$url" &&
+        echo "$RUNNER_DOWNLOAD_SHA256  $archive" | budgeted sha256sum --check --status - &&
+        budgeted tar xzf "$archive" -C latest &&
+        [ -x latest/run.sh ] && [ -d latest/bin ] && [ -d latest/externals ]
 }
 
-activate() {
-    local name
-    mkdir "$previous" || return 1
-    for name in "$staging"/*; do
-        name=${name##*/}
-        if [ -e "$name" ]; then mv "$name" "$previous/" || return 1; fi
-        mv "$staging/$name" "$name" || return 1
-    done
-}
-
-restore() {
-    local path
-    for path in "$previous"/*; do
-        [ -e "$path" ] || continue
-        rm -rf "${path##*/}" && mv "$path" .
-    done
-}
-
+directory=.
 if [ -n "$RUNNER_DOWNLOAD_VERSION" ]; then
     archive=${TMPDIR:-/tmp}/actions-runner.tar.gz
-    staging=.runner-download
-    previous=.runner-previous
     deadline=$((SECONDS + RUNNER_DOWNLOAD_SECONDS))
-    if fetch_runner && activate; then
+    if fetch_runner; then
+        directory=latest
         outcome=ok
         echo "Downloaded runner $RUNNER_DOWNLOAD_VERSION"
     else
-        restore
         outcome=failed
         echo "Runner $RUNNER_DOWNLOAD_VERSION could not be downloaded; starting the built-in runner${RUNNER_BUILT_IN_EXPIRED:+, which is past GitHub’s support cutoff}"
     fi
     curl --silent --max-time 5 --request POST --header "X-Runner-Download: $outcome" http://192.0.2.1/ > /dev/null || true
-    rm -rf "$archive" "$staging" "$previous"
+    rm -f "$archive"
 fi
 
-./run.sh &
+"$directory/run.sh" &
 runner=$!
 trap 'kill -TERM "$runner"' TERM INT
 code=0

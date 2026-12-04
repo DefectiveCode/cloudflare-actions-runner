@@ -23,7 +23,7 @@ async function install(root: string, version: string) {
     await mkdir(join(root, 'bin'), { recursive: true });
     await mkdir(join(root, 'externals'), { recursive: true });
     await Bun.write(join(root, 'bin/version'), version);
-    await script(join(root, 'run.sh'), 'echo "ran $(cat bin/version)"');
+    await script(join(root, 'run.sh'), 'echo "ran $(cat "$(dirname "$0")/bin/version")"');
 }
 
 async function archive(prepare: (root: string) => Promise<unknown>) {
@@ -88,11 +88,12 @@ test('a download that stalls is abandoned within its budget and the built-in run
     expect(result.log).not.toContain('Downloaded runner');
 }, 20_000);
 
-test('a verified release that unpacks completely replaces the built-in runner', async () => {
+test('a verified release runs from its own directory and leaves the built-in install as it was', async () => {
     served = await archive((root) => install(root, 'latest'));
     const result = await boot({ env: download(served) });
     expect(result.log).toContain('Downloaded runner 9.9.9');
     expect(result.log).toContain('ran latest');
+    expect(await result.built()).toBe('built-in');
 }, 20_000);
 
 test('an archive that fails to unpack or lacks the runner leaves the built-in install untouched', async () => {
@@ -127,15 +128,15 @@ test('the outcome of a download is posted before the runner starts, and an expir
     expect(failed.log).toContain('past GitHub’s support cutoff');
 }, 20_000);
 
-test('a move that fails after the release checks out puts the built-in runner back', async () => {
+test('no stage of a download starts once its budget is spent', async () => {
     served = await archive((root) => install(root, 'latest'));
     const result = await boot({
-        env: download(served),
-        fakes: { mv: `case "$*" in *.runner-download/externals*) exit 1 ;; esac\nexec ${Bun.which('mv')} "$@"` },
+        env: { ...download(served), RUNNER_DOWNLOAD_SECONDS: '0' },
+        fakes: Object.fromEntries(['sha256sum', 'tar'].map((name) => [name, 'echo "stage ran"'])),
     });
-    expect(await result.built()).toBe('built-in');
+    expect(result.log).not.toContain('stage ran');
+    expect(result.log).toContain('could not be downloaded');
     expect(result.log).toContain('ran built-in');
-    expect(result.log).not.toContain('Downloaded runner');
 }, 20_000);
 
 test('verification and unpacking share what is left of the download budget', async () => {
