@@ -40,18 +40,6 @@ export const runSearchSchema = z.object({ node: optional(z.coerce.string()), job
 
 export type Filter = z.infer<typeof filterSchema>;
 
-export type JobMatch = Readonly<{ job: Job; launch: Launch | undefined; pullRequest: PullRequest | undefined; result: Result }>;
-
-export type JobGroup = Readonly<{
-    key: string;
-    repository: string;
-    branch: string;
-    pullRequest: PullRequest | undefined;
-    count: number;
-    failed: number;
-    last: Result;
-}>;
-
 export function filterLabel({ repo, branch, pr }: Filter): string | null {
     const suffix = repo ? ` in ${repo}` : '';
     if (pr !== undefined) return `PR #${pr}${suffix}`;
@@ -76,18 +64,6 @@ export function filterChanges(changes: readonly Change[], { repo, branch, pr }: 
         (change) =>
             (!repo || change.repository === repo) && (!branch || change.branch === branch) && (pr === undefined || change.pullRequest?.number === pr)
     );
-}
-
-export function jobMatches({ jobs, launches, runs }: Pick<Snapshot, 'jobs' | 'launches' | 'runs'>): JobMatch[] {
-    const claimed = claimedLaunches(launches);
-    return jobs
-        .flatMap((job): JobMatch[] => {
-            const launch = claimed.get(job.id);
-            return launch || job.status === 'completed'
-                ? [{ job, launch, pullRequest: runs[runKey(job)].pullRequest, result: result(job, launch) }]
-                : [];
-        })
-        .reverse();
 }
 
 export const historyOutcomes = { pulls: changeOutcomes, jobs: results } as const;
@@ -123,15 +99,33 @@ export function historyRows(snapshot: Snapshot, { days, view, outcome, ...filter
     return { view, snapshotAt, changes: [], jobs };
 }
 
-export const searchLimits = { pullRequests: 5, branches: 5, jobs: 8 };
+export const searchLimits = { pullRequests: 5, runs: 5, jobs: 8, branches: 5 };
 
 export const searchSchema = z.object({ query: z.string().max(100) });
 
-export type SearchResults = Readonly<{ jobs: JobMatch[]; pullRequests: JobGroup[]; branches: JobGroup[] }>;
+export type SearchHit = Readonly<{
+    repoId: number;
+    repository: string;
+    runId: number;
+    jobId: number;
+    branch: string;
+    sha: string;
+    workflow: string;
+    name: string;
+    title: string;
+    prNumber: number | null;
+    at: string;
+    result: Result | 'Failed';
+}>;
+
+export type SearchResults = Readonly<Record<keyof typeof searchLimits, SearchHit[]>>;
 
 export const searchTerms = (query: string) =>
     query
         .toLowerCase()
         .split(/\s+/)
         .filter(Boolean)
-        .map((text) => ({ text, number: /^#?\d+$/.test(text) ? text.replace('#', '') : null }));
+        .map((text) => {
+            const [, hash, digits] = text.match(/^(#?)(\d+)$/) ?? [];
+            return { text, pull: digits ?? null, id: digits && !hash ? digits : null };
+        });

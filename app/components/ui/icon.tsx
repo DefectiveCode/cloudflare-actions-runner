@@ -13,6 +13,10 @@ import {
     faChevronRight,
     faChevronUp,
     faCircleInfo,
+    faCirclePlay,
+    faCodeBranch,
+    faCodePullRequest,
+    faGear,
     faCircleUser,
     faCopy,
     faMagnifyingGlass,
@@ -41,6 +45,10 @@ const iconMap: Record<string, typeof faXmark> = {
     search: faMagnifyingGlass,
     'chevron-up': faChevronUp,
     'circle-info': faCircleInfo,
+    'circle-play': faCirclePlay,
+    'code-branch': faCodeBranch,
+    'code-pull-request': faCodePullRequest,
+    gear: faGear,
     'arrow-up-right-from-square': faArrowUpRightFromSquare,
 };
 export interface IconProps {

@@ -100,7 +100,12 @@ export const snapshotQuery = (days: Period = defaultPeriod) =>
     queryOptions({ queryKey: [...snapshotKey, days], queryFn: () => getSnapshot({ data: { days } }), refetchInterval: fallbackRefetchMs });
 
 export const searchQuery = (query: string) =>
-    queryOptions({ queryKey: [...searchKey, query], queryFn: () => search({ data: { query } }), refetchInterval: fallbackRefetchMs });
+    queryOptions({
+        queryKey: [...searchKey, query],
+        queryFn: () => search({ data: { query } }),
+        refetchInterval: fallbackRefetchMs,
+        placeholderData: keepPreviousData,
+    });
 
 export const runRecordsQuery = () =>
     queryOptions({ queryKey: runRecordsKey, queryFn: () => getSnapshot({ data: { days: historyPeriod } }), refetchInterval: fallbackRefetchMs });

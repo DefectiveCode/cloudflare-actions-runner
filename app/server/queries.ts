@@ -19,7 +19,7 @@ import { onboardingHealth, type Onboarding } from '../lib/onboarding';
 import { runnerSupport, type RunnerRelease } from '../lib/runner-version';
 import type { Job } from '../lib/proof';
 import { minimumSamples, sampleWindow, type Estimate } from '../lib/estimate';
-import { jobMatches, searchLimits, searchTerms, type JobGroup, type SearchResults } from '../lib/search';
+import { searchLimits, searchTerms, type SearchHit, type SearchResults } from '../lib/search';
 
 type JobRow = Omit<Job, 'steps'> & { prNumber: number | null; prTitle: string };
 
@@ -51,8 +51,6 @@ const jobSource = `jobs
     LEFT JOIN launches ON ${assigned}`;
 
 const notSkipped = "jobs.conclusion IS NOT 'skipped'";
-
-const searchable = `(launches.name IS NOT NULL OR jobs.status = 'completed') AND ${notSkipped}`;
 
 const newestFirst = 'jobs.queued_at DESC, jobs.job_id DESC, jobs.attempt DESC';
 
@@ -400,78 +398,101 @@ export function readSnapshot(
     };
 }
 
-const everyTerm = (test: string) => `NOT EXISTS (SELECT 1 FROM json_each(?) AS term WHERE NOT ifnull(${test}, 0))`;
-const contains = (...columns: string[]) => columns.map((column) => `instr(lower(${column}), term.value ->> 'text') > 0`).join(' OR ');
-const numbered = (column: string) => `instr(${column}, term.value ->> 'number') = 1`;
-const shaPrefix = (column: string) => `length(term.value ->> 'text') >= 4 AND instr(${column}, term.value ->> 'text') = 1`;
+type Fields = { pullNumbers?: string[]; ids?: string[]; sha?: boolean; text: string[] };
 
-type GroupRow = Omit<JobGroup, 'pullRequest'> & { prNumber: number | null; prTitle: string };
+const word = "term.value ->> 'text'";
 
-type GroupColumns = { number: string; repository: string; branch: string; title: string };
+function matchRank({ pullNumbers = [], ids = [], sha, text }: Fields) {
+    const numbers = [...pullNumbers.map((column) => [column, "term.value ->> 'pull'"]), ...ids.map((column) => [column, "term.value ->> 'id'"])];
+    const hex = `length(${word}) >= 4`;
+    const tests = (number: (column: string, value: string) => string, string: (column: string) => string, commit: string[]) =>
+        [...numbers.map(([column, value]) => number(column, value)), ...text.map(string), ...(sha ? commit : [])].join(' OR ');
+    return `CASE
+        WHEN ${tests(
+            (column, value) => `CAST(${column} AS TEXT) = ${value}`,
+            (column) => `lower(${column}) = ${word}`,
+            [`${hex} AND sha = ${word}`]
+        )} THEN 0
+        WHEN ${tests(
+            (column, value) => `instr(${column}, ${value}) = 1`,
+            (column) => `instr(lower(${column}), ${word}) = 1`,
+            [`${hex} AND instr(sha, ${word}) = 1`]
+        )} THEN 1
+        WHEN ${text.map((column) => `instr(lower(${column}), ${word}) > 0`).join(' OR ')} THEN 2
+    END`;
+}
 
-function groups(sql: SqlStorage, key: string, separator: string, test: (columns: GroupColumns) => string, limit: number, terms: string): JobGroup[] {
-    const rows = sql
+type SearchRow = Omit<SearchHit, 'result' | 'at'> & { queuedAt: number };
+
+function ranked(sql: SqlStorage, group: string, where: string, fields: Fields, limit: number, terms: string) {
+    const rank = matchRank(fields);
+    return sql
         .exec(
-            `WITH grouped AS (
-                SELECT jobs.repo_id, ${key} AS group_key, repositories.full_name AS repository, COALESCE(${branch}, '') AS group_branch,
-                    runs.pr_number, runs.title, jobs.queued_at, jobs.job_id, jobs.attempt,
-                    ${outcome} AS outcome
-                FROM ${jobSource}
-                WHERE ${searchable} AND (jobs.repo_id, ${key}) IN (
-                    SELECT jobs.repo_id, ${key} FROM ${jobSource}
-                    WHERE ${searchable} AND ${everyTerm(
-                        test({ number: 'runs.pr_number', repository: 'repositories.full_name', branch, title: 'runs.title' })
-                    )}
-                )
-            ), ranked AS (
-                SELECT *, COUNT(*) OVER same AS total, SUM(outcome = 'Job failed') OVER same AS failures,
-                    ROW_NUMBER() OVER (PARTITION BY repo_id, group_key ORDER BY queued_at DESC, job_id DESC, attempt DESC) AS position
-                FROM grouped
-                WINDOW same AS (PARTITION BY repo_id, group_key)
+            `WITH source AS (
+                SELECT jobs.repo_id AS repoId, jobs.run_id AS runId, jobs.job_id AS jobId, jobs.queued_at AS queuedAt,
+                    repositories.full_name AS repository, COALESCE(${branch}, '') AS branch, COALESCE(${commit}, '') AS sha,
+                    COALESCE(jobs.workflow_name, '') AS workflow, COALESCE(jobs.name, '') AS name, COALESCE(runs.title, '') AS title,
+                    runs.pr_number AS prNumber
+                FROM jobs
+                JOIN repositories ON repositories.repo_id = jobs.repo_id
+                LEFT JOIN runs ON runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.attempt = jobs.attempt
+                WHERE ${notSkipped}
+                    AND jobs.attempt = (SELECT MAX(attempt) FROM jobs AS other WHERE other.repo_id = jobs.repo_id AND other.run_id = jobs.run_id)
+            ), scored AS (
+                SELECT *, (
+                    SELECT iif(COUNT(${rank}) = COUNT(*), IFNULL(MAX(${rank}), 0), NULL) FROM json_each(?) AS term
+                ) AS score
+                FROM source
+                WHERE ${where}
+            ), grouped AS (
+                SELECT *, MIN(score) OVER same AS best, ROW_NUMBER() OVER (same ORDER BY runId DESC, jobId DESC) AS position
+                FROM scored
+                WINDOW same AS (PARTITION BY repoId, ${group})
             )
-            SELECT repository || ? || group_key AS key, repository, group_branch AS branch, pr_number AS prNumber, COALESCE(title, '') AS prTitle,
-                total AS count, failures AS failed, outcome AS last
-            FROM ranked
-            WHERE position = 1 AND ${everyTerm(test({ number: 'pr_number', repository: 'repository', branch: 'group_branch', title: 'title' }))}
-            ORDER BY queued_at DESC, job_id DESC, attempt DESC, repo_id, group_key
+            SELECT repoId, repository, runId, jobId, branch, sha, workflow, name, title, prNumber, queuedAt
+            FROM grouped
+            WHERE position = 1 AND best IS NOT NULL
+            ORDER BY best, queuedAt DESC, runId DESC, jobId DESC
             LIMIT ?`,
-            ...outcomeValues,
-            terms,
-            separator,
             terms,
             limit
         )
-        .toArray() as unknown as GroupRow[];
-    return rows.map(({ prNumber, prTitle, ...group }) => ({
-        ...group,
-        pullRequest: prNumber === null ? undefined : { number: prNumber, title: prTitle },
-    }));
+        .toArray() as unknown as SearchRow[];
 }
 
 export function searchRecords(sql: SqlStorage, query: string): SearchResults {
     const terms = JSON.stringify(searchTerms(query));
-    const found = records(
-        sql,
-        `jobs.rowid IN (
-            SELECT jobs.rowid FROM ${jobSource}
-            WHERE ${searchable} AND ${everyTerm(`${numbered('runs.pr_number')} OR ${shaPrefix(commit)} OR ${contains('repositories.full_name', branch, 'jobs.name', 'jobs.workflow_name', 'runs.title')}`)}
-            ORDER BY ${newestFirst}
-            LIMIT ${searchLimits.jobs}
-        )`,
-        terms
-    );
-    const names = JSON.stringify(found.jobs.map((job) => job.runnerName));
-    const matched = jobMatches({ ...found, launches: launchRecords(sql, 'launches.name IN (SELECT value FROM json_each(?))', names) });
-    return {
-        pullRequests: groups(
-            sql,
-            'runs.pr_number',
-            '#',
-            (columns) => `${numbered(columns.number)} OR ${contains(columns.repository, columns.branch, columns.title)}`,
-            searchLimits.pullRequests,
-            terms
+    const find = (group: string, where: string, fields: Fields, limit: number) => ranked(sql, group, where, fields, limit, terms);
+    const found = {
+        pullRequests: find(
+            'prNumber',
+            'prNumber IS NOT NULL',
+            { pullNumbers: ['prNumber'], sha: true, text: ['title', 'branch', 'repository'] },
+            searchLimits.pullRequests
         ),
-        branches: groups(sql, branch, ':', (columns) => contains(columns.repository, columns.branch), searchLimits.branches, terms),
-        jobs: matched,
+        runs: find(
+            'runId',
+            '1',
+            { pullNumbers: ['prNumber'], ids: ['runId'], sha: true, text: ['title', 'workflow', 'branch', 'repository'] },
+            searchLimits.runs
+        ),
+        jobs: find('jobId', '1', { ids: ['jobId'], sha: true, text: ['name', 'workflow', 'branch', 'repository'] }, searchLimits.jobs),
+        branches: find('branch', "branch <> ''", { text: ['branch', 'repository'] }, searchLimits.branches),
+    };
+    const hits = Object.values(found).flat();
+    const states = changeJobs(sql, 'jobs.run_id IN (SELECT value FROM json_each(?))', JSON.stringify(hits.map(({ runId }) => runId)));
+    const runs = Map.groupBy(states, (job) => `${job.repoId}:${job.runId}`);
+    const results = (rows: SearchRow[], of: 'run' | 'job') =>
+        rows.map(({ queuedAt, ...row }): SearchHit => {
+            const [own] = latestAttempts(runs.get(`${row.repoId}:${row.runId}`)!);
+            const job = own.find(({ jobId }) => jobId === row.jobId)!;
+            const jobResult = job.status === 'queued' || job.status === 'waiting' ? 'Queued' : (job.outcome as SearchHit['result']);
+            return { ...row, at: new Date(queuedAt).toISOString(), result: of === 'job' ? jobResult : rollup(own) };
+        });
+    return {
+        pullRequests: results(found.pullRequests, 'run'),
+        runs: results(found.runs, 'run'),
+        jobs: results(found.jobs, 'job'),
+        branches: results(found.branches, 'run'),
     };
 }

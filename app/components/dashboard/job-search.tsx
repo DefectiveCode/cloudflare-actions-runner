@@ -1,32 +1,97 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { JobBadge } from '~/components/dashboard/job-badge';
+import { StatusDot } from '~/components/dashboard/status-dot';
 import { Button } from '~/components/ui/button';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandLoading } from '~/components/ui/command';
 import { DialogClose } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
+import { Skeleton } from '~/components/ui/skeleton';
 import { useDates } from '~/lib/dates';
-import { quantity } from '~/lib/jobs';
-import { searchSchema, type Filter, type JobMatch } from '~/lib/search';
+import { searchSchema, type SearchHit, type SearchResults } from '~/lib/search';
 import { searchQuery } from '~/lib/snapshot';
 import { cn } from '~/lib/utils';
 
 const subscribe = () => () => {};
 const isApple = () => /Mac|iPhone|iPad/.test(navigator.platform);
-const item = 'min-h-11 flex-col items-start gap-0.5 py-2';
-const detail = 'text-muted-foreground text-xs wrap-anywhere';
+
+const dots: Record<SearchHit['result'], string> = {
+    Succeeded: 'bg-success',
+    Failed: 'bg-destructive',
+    'Job failed': 'bg-destructive',
+    'Runner problem': 'bg-chart-problems',
+    Canceled: 'bg-muted-foreground/40',
+    Queued: 'bg-muted-foreground/40',
+    Running: 'bg-(--wait)',
+};
+
+type Group = {
+    key: keyof SearchResults;
+    heading: string;
+    icon: string;
+    title: (hit: SearchHit) => string;
+    note: (hit: SearchHit) => string;
+};
+
+const searchGroups: Group[] = [
+    {
+        key: 'pullRequests',
+        heading: 'Pull requests',
+        icon: 'code-pull-request',
+        title: ({ prNumber, title, branch }) => `#${prNumber} ${title || branch}`,
+        note: ({ workflow }) => workflow,
+    },
+    {
+        key: 'runs',
+        heading: 'Runs',
+        icon: 'circle-play',
+        title: ({ title, workflow, runId }) => title || workflow || `Run ${runId}`,
+        note: ({ workflow, runId }) => `${workflow} #${runId}`.trim(),
+    },
+    { key: 'jobs', heading: 'Jobs', icon: 'gear', title: ({ name }) => name, note: ({ workflow }) => workflow },
+    { key: 'branches', heading: 'Branches', icon: 'code-branch', title: ({ branch }) => branch, note: () => '' },
+];
+
+function SearchHitRow({ hit, group }: { hit: SearchHit; group: Group }): ReactNode {
+    const { shortDate, clock } = useDates();
+    const note = group.note(hit);
+    return (
+        <>
+            <Icon name={group.icon} size={14} className="text-muted-foreground mt-0.5 shrink-0 self-start" />
+            <span className="min-w-0 flex-1">
+                <span className="flex items-baseline gap-2">
+                    <span className="truncate font-medium" title={group.title(hit)}>
+                        {group.title(hit)}
+                    </span>
+                    {note && <span className="text-muted-foreground shrink-0 text-xs">{note}</span>}
+                </span>
+                <span className="text-muted-foreground flex min-w-0 gap-1.5 font-mono text-xs">
+                    <span className="truncate">{hit.repository}</span>
+                    {group.key !== 'branches' && <span className="truncate">· {hit.branch}</span>}
+                    <span className="shrink-0">· {hit.sha.slice(0, 7)}</span>
+                </span>
+            </span>
+            <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs">
+                <span className="flex items-center gap-1.5">
+                    <StatusDot className={dots[hit.result]} />
+                    {hit.result}
+                </span>
+                <span className="text-muted-foreground tabular-nums">
+                    {shortDate(hit.at)} {clock(hit.at)}
+                </span>
+            </span>
+        </>
+    );
+}
 
 export function JobSearch(): ReactNode {
     const navigate = useNavigate();
-    const { shortDate, clock } = useDates();
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [selected, setSelected] = useState('');
     const trigger = useRef<HTMLButtonElement>(null);
     const apple = useSyncExternalStore(subscribe, isApple, () => true);
-    const { data: found, isPending, isError } = useQuery({ ...searchQuery(query), enabled: open });
+    const { data: found, isPending, isError, isPlaceholderData } = useQuery({ ...searchQuery(query), enabled: open });
     const focusTrigger = (event: Event) => {
         event.preventDefault();
         trigger.current?.focus({ preventScroll: true });
@@ -49,13 +114,10 @@ export function JobSearch(): ReactNode {
         window.addEventListener('keydown', shortcut);
         return () => window.removeEventListener('keydown', shortcut);
     }, [open]);
-    function openJob({ job }: JobMatch): void {
+    function openHit(group: Group, { repoId, runId, jobId }: SearchHit): void {
+        if (isPlaceholderData) return;
         setOpen(false);
-        void navigate({ to: '/runs/$repoId/$runId', params: { repoId: job.repoId, runId: job.runId }, search: { job: job.id } });
-    }
-    function filterHistory(filter: Filter): void {
-        setOpen(false);
-        navigate({ to: '/', search: { ...filter, view: 'jobs' }, hash: 'history' });
+        void navigate({ to: '/runs/$repoId/$runId', params: { repoId, runId }, search: group.key === 'jobs' ? { job: jobId } : {} });
     }
     return (
         <>
@@ -70,9 +132,10 @@ export function JobSearch(): ReactNode {
                 open={open}
                 onOpenChange={toggle}
                 title="Search"
+                description="Search by pull request, run or job ID, commit, branch, repository, workflow or job name."
                 commandProps={{ shouldFilter: false, value: selected, onValueChange: setSelected, label: 'Search' }}
                 contentProps={{
-                    className: 'overflow-hidden p-0 gap-0 sm:max-w-2xl',
+                    className: 'top-[8dvh] translate-y-0 gap-0 overflow-hidden rounded-xl p-0 sm:max-w-2xl',
                     onCloseAutoFocus: focusTrigger,
                 }}
             >
@@ -82,87 +145,56 @@ export function JobSearch(): ReactNode {
                         setQuery(value);
                         setSelected('');
                     }}
-                    placeholder="Branch, #PR, repository, job or commit…"
+                    placeholder="PR #, commit, branch, repository, job or run…"
                     maxLength={searchSchema.shape.query.maxLength!}
+                    className="text-base"
                 />
-                <CommandList className="max-h-[min(24rem,60dvh)]">
-                    {isPending && <CommandLoading label="Searching…">Searching…</CommandLoading>}
+                <CommandList className={cn('max-h-[min(32rem,68dvh)] transition-opacity', isPlaceholderData && 'opacity-60')}>
+                    {isPending && (
+                        <CommandLoading label="Searching…">
+                            <span className="block space-y-2 px-3">
+                                <Skeleton className="h-9 w-full" />
+                                <Skeleton className="h-9 w-full" />
+                                <Skeleton className="h-9 w-full" />
+                                <span className="sr-only">Searching…</span>
+                            </span>
+                        </CommandLoading>
+                    )}
                     {isError && (
                         <p role="alert" className="text-destructive py-6 text-center text-sm">
                             Search failed. Try again.
                         </p>
                     )}
-                    {found && <CommandEmpty>No jobs match</CommandEmpty>}
-                    {found && found.pullRequests.length > 0 && (
-                        <CommandGroup heading="Pull requests">
-                            {found.pullRequests.map(({ key, repository, branch, pullRequest, count, failed }) => (
-                                <div key={key}>
-                                    <CommandItem
-                                        value={`pr:${key}`}
-                                        className={item}
-                                        onSelect={() => filterHistory({ repo: repository, pr: pullRequest!.number })}
-                                    >
-                                        <span className="font-medium wrap-anywhere">
-                                            #{pullRequest!.number} {pullRequest!.title}
-                                        </span>
-                                        <span className={detail}>
-                                            {quantity(count, 'job')} · {failed} failed
-                                        </span>
-                                    </CommandItem>
-                                    <p className={cn(detail, 'flex flex-wrap items-center gap-x-1.5 px-2 pb-2')}>
-                                        <PullRequestLink repository={repository} number={pullRequest!.number} /> ·{' '}
-                                        <RepositoryLink repository={repository} /> · <BranchLink repository={repository} branch={branch} />
-                                    </p>
-                                </div>
-                            ))}
-                        </CommandGroup>
+                    {found && (
+                        <CommandEmpty>
+                            <span className="block font-medium">Nothing matches “{query}”</span>
+                            <span className="text-muted-foreground mt-1 block text-xs">Try a PR number, 4+ characters of a commit, or a branch.</span>
+                        </CommandEmpty>
                     )}
-                    {found && found.branches.length > 0 && (
-                        <CommandGroup heading="Branches">
-                            {found.branches.map(({ key, repository, branch, count, last }) => (
-                                <div key={key}>
-                                    <CommandItem
-                                        value={`branch:${key}`}
-                                        className={item}
-                                        onSelect={() => filterHistory({ repo: repository, branch })}
-                                    >
-                                        <span className="font-medium wrap-anywhere">{branch}</span>
-                                        <span className={detail}>
-                                            {quantity(count, 'job')} · last: {last}
-                                        </span>
-                                    </CommandItem>
-                                    <p className={cn(detail, 'flex flex-wrap items-center gap-x-1.5 px-2 pb-2')}>
-                                        <RepositoryLink repository={repository} /> · <BranchLink repository={repository} branch={branch} />
-                                    </p>
-                                </div>
-                            ))}
-                        </CommandGroup>
-                    )}
-                    {found && found.jobs.length > 0 && (
-                        <CommandGroup heading="Jobs">
-                            {found.jobs.map((match) => (
-                                <div key={match.job.id}>
-                                    <CommandItem value={`job:${match.job.id}`} className={item} onSelect={() => openJob(match)}>
-                                        <span className="flex flex-wrap items-center gap-2">
-                                            <span className="font-medium">{match.job.name}</span>
-                                            <JobBadge result={match.result} />
-                                        </span>
-                                        <span className={detail}>
-                                            {shortDate(match.job.createdAt)} {clock(match.job.createdAt)}
-                                        </span>
-                                    </CommandItem>
-                                    <p className={cn(detail, 'flex flex-wrap items-center gap-x-1.5 px-2 pb-2')}>
-                                        <RepositoryLink repository={match.job.repository} /> ·{' '}
-                                        <BranchLink repository={match.job.repository} branch={match.job.branch} /> ·{' '}
-                                        <CommitLink repository={match.job.repository} sha={match.job.headSha} />
-                                    </p>
-                                </div>
-                            ))}
-                        </CommandGroup>
-                    )}
+                    {found &&
+                        searchGroups.map(
+                            (group) =>
+                                found[group.key].length > 0 && (
+                                    <CommandGroup key={group.key} heading={group.heading}>
+                                        {found[group.key].map((hit) => {
+                                            const key = `${group.key}:${hit.repoId}:${hit.runId}:${hit.jobId}`;
+                                            return (
+                                                <CommandItem
+                                                    key={key}
+                                                    value={key}
+                                                    className="min-h-12 gap-3 py-2"
+                                                    onSelect={() => openHit(group, hit)}
+                                                >
+                                                    <SearchHitRow hit={hit} group={group} />
+                                                </CommandItem>
+                                            );
+                                        })}
+                                    </CommandGroup>
+                                )
+                        )}
                 </CommandList>
-                <div className="text-muted-foreground flex items-center justify-between gap-3 border-t px-3 py-1.5 text-xs">
-                    <span>↑ ↓ to move · Enter to open</span>
+                <div className="text-muted-foreground bg-muted flex items-center justify-between gap-3 border-t px-3 py-1 text-xs">
+                    <span>↑ ↓ to move · Enter to open the run</span>
                     <DialogClose asChild>
                         <Button variant="ghost" className="min-h-10">
                             Close <kbd className="font-sans">Esc</kbd>
