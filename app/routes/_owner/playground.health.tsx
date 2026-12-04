@@ -7,7 +7,13 @@ import type { Health, Installation } from '~/lib/activity';
 
 export const Route = createFileRoute('/_owner/playground/health')({ ssr: false, component: Playground });
 
-const states = ['current', 'behind', 'downloading', 'unsupported'] as const;
+const scenarios = [
+    { state: 'current', download: null },
+    { state: 'behind', download: null },
+    { state: 'downloading', download: null },
+    { state: 'downloading', download: { version: '2.339.0', downloaded: false } },
+    { state: 'unsupported', download: null },
+] as const;
 
 function mock(now: number) {
     const health: Health = { status: 'verified', lastEventAt: new Date(now - 120_000).toISOString() };
@@ -34,11 +40,15 @@ function Playground(): ReactNode {
                 <p className="text-muted-foreground mt-1 text-sm">Mock data only.</p>
             </div>
             <h2 className="text-xl font-semibold">Dashboard strip</h2>
-            {states.map((state) => (
+            {scenarios.map(({ state, download }) => (
                 <HealthStrip
-                    key={state}
+                    key={`${state} ${download?.downloaded}`}
                     {...data}
-                    installation={{ ...data.installation, runnerSupport: { ...data.installation.runnerSupport!, state } }}
+                    installation={{
+                        ...data.installation,
+                        runnerDownload: download,
+                        runnerSupport: { ...data.installation.runnerSupport!, state, download: '2.339.0' },
+                    }}
                 />
             ))}
             <h2 className="text-xl font-semibold">Health page</h2>
