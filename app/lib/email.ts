@@ -28,7 +28,6 @@ export type LinkPurpose = 'verify' | 'unsubscribe';
 export const oneClickBody = 'List-Unsubscribe=One-Click';
 
 export type EmailSettings = Readonly<{
-    available: boolean;
     enabled: boolean;
     from: string | null;
     timeZone: string | null;

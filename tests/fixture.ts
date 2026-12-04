@@ -393,7 +393,7 @@ export class AdmissionCoordinator extends TestCoordinator {
     }
 }
 
-type MailResult = 'sent' | 'refused' | 'hung';
+type MailResult = 'sent' | 'refused' | 'unonboarded' | 'hung';
 
 class Outbox {
     messages: EmailMessageBuilder[] = [];
@@ -401,6 +401,11 @@ class Outbox {
 
     async send(message: EmailMessageBuilder) {
         const delivery = this.next.shift() ?? 'sent';
+        if (delivery === 'unonboarded') {
+            throw Object.assign(new Error('email from example.com not allowed because domain is not owned by the same account'), {
+                code: 'E_SENDER_DOMAIN_NOT_AVAILABLE',
+            });
+        }
         if (delivery === 'refused') throw Object.assign(new Error('Quota reached'), { code: 'E_DAILY_LIMIT_EXCEEDED' });
         this.messages.push(message);
         if (delivery === 'hung') await new Promise(() => {});

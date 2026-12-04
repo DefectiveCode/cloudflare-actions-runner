@@ -31,7 +31,7 @@ test('the built Worker renders previews for admins and enables email through the
     expect(await post('saveEmailSender', { from: 'reports@runners.example', timeZone: 'UTC' })).toBe(200);
     expect(await post('saveReportAddress', { address: 'owner@example.com' })).toBe(200);
     expect(await post('sendTestEmail')).toBe(200);
-    expect(await owner.emailSettings((await owner.member(cookie, base.origin))!.id)).toMatchObject({ available: true, enabled: true });
+    expect(await owner.emailSettings((await owner.member(cookie, base.origin))!.id)).toMatchObject({ enabled: true });
 
     const oneClick = (token: string) =>
         fetch(new URL(`/email/unsubscribe?token=${token}`, base), { method: 'POST', body: 'List-Unsubscribe=One-Click' });

@@ -168,17 +168,18 @@ Optional. The installation can email a weekly report, a daily report and upgrade
 
 ### Turn it on
 
-1. In the Cloudflare dashboard, go to **Compute** > **Email Service** > **Email Sending** and [onboard a sending domain](https://developers.cloudflare.com/email-service/get-started/send-emails/). The domain must use Cloudflare DNS. Use a dedicated subdomain such as `runners.example.com`.
+The setup guide offers this as an optional last step, and the **Settings** page has the same walkthrough under **Email setup**.
 
-    On a domain with no DMARC record, Cloudflare adds one with `p=reject`. That can make other mail your company already sends from the domain bounce.
+1. Pick a subdomain just for these emails, such as `runners.example.com`. Its domain must use [Cloudflare DNS](https://developers.cloudflare.com/email-service/get-started/send-emails/) in the same account as the Worker.
+2. In the Cloudflare dashboard, go to **Compute** > **Email Service** > **Email Sending**, select **Onboard Domain**, choose the [subdomain](https://developers.cloudflare.com/email-service/configuration/subdomains/), review the records and select **Done**.
+3. Cloudflare [adds the DNS records](https://developers.cloudflare.com/email-service/configuration/domains/): `MX` and SPF `TXT` records on `cf-bounce.<domain>`, a DKIM `TXT` record on `cf-bounce._domainkey.<domain>`, and a DMARC `TXT` record on `_dmarc.<domain>`.
 
-2. Add the [send binding](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/) to `wrangler.jsonc` in your copy of the repository, then deploy:
+    On a domain with no DMARC record, Cloudflare adds one with `p=reject`. If other services already send mail from that domain, it can be rejected. A new subdomain avoids that.
 
-    ```jsonc
-    "send_email": [{ "name": "EMAIL" }],
-    ```
+4. Wait for the records, usually 5 to 15 minutes and up to 24 hours.
+5. Save **Email for reports** for yourself, then a from address on the subdomain and a time zone, and choose **Send test email**. Email turns on when Cloudflare accepts the test for sending. Changing the from address turns it off until another test succeeds.
 
-3. On the **Settings** page, save **Email for reports** for yourself. Under **Email setup**, save a from address on the onboarded domain and a time zone, then choose **Send test email**. Email turns on when Cloudflare accepts the test for sending. Changing the from address turns it off until another test succeeds.
+The Worker already has the [send binding](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/) in `wrangler.jsonc`. Sending to anyone but your account's verified addresses needs the [Workers Paid plan](https://developers.cloudflare.com/email-service/platform/pricing/).
 
 ### Who gets what
 

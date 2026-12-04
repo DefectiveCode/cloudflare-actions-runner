@@ -12,6 +12,10 @@ import { useIsAdmin } from '~/lib/member';
 import { cn } from '~/lib/utils';
 
 function AddressStatus({ verified, enabled }: EmailSettings): ReactNode {
+    const admin = useIsAdmin();
+    const pending = admin
+        ? 'The test email includes your confirmation link.'
+        : 'Once an admin turns email on, press Save again to get a confirmation link.';
     return (
         <p className="flex flex-wrap items-center gap-2 text-sm">
             <Badge
@@ -20,10 +24,7 @@ function AddressStatus({ verified, enabled }: EmailSettings): ReactNode {
             >
                 {verified ? 'Confirmed' : 'Not confirmed'}
             </Badge>
-            {!verified &&
-                (enabled
-                    ? 'Open the link in the confirmation email. Press Save again for a new one.'
-                    : 'Once an admin turns email on, press Save again to get a confirmation link.')}
+            {!verified && (enabled ? 'Open the link in the confirmation email. Press Save again for a new one.' : pending)}
         </p>
     );
 }
@@ -66,43 +67,47 @@ function Reports({ subscriptions }: { subscriptions: Subscriptions }): ReactNode
     );
 }
 
-export function ReportSettings(): ReactNode {
-    const { data } = useQuery(emailSettingsQuery());
+export function ReportAddress({ settings }: { settings: EmailSettings }): ReactNode {
     const queryClient = useQueryClient();
     const submit = useServerFn(saveReportAddress);
     const mutation = useMutation({
         mutationFn: (data: { address: string }) => submit({ data }),
         onSettled: () => queryClient.invalidateQueries(emailSettingsQuery()),
     });
-    if (!data?.available) return null;
     function save(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
         const data = validatedForm(addressSchema, event.currentTarget);
         if (data) mutation.mutate(data);
     }
     return (
-        <SectionCard title="Email reports">
+        <>
             <form onSubmit={save} onInput={(event) => (event.target as HTMLInputElement).setCustomValidity('')} className="max-w-sm space-y-3">
                 <Field
-                    key={data.address ?? data.suggested}
+                    key={settings.address ?? settings.suggested}
                     name="address"
                     type="email"
                     autoComplete="email"
                     label="Email for reports"
                     hint="Only used for the emails below, from this installation."
                     error={mutation.error?.message}
-                    defaultValue={data.address ?? data.suggested ?? ''}
+                    defaultValue={settings.address ?? settings.suggested ?? ''}
                 />
                 <Button type="submit" className="min-h-11" disabled={mutation.isPending}>
                     Save
                 </Button>
             </form>
-            {data.address && (
-                <>
-                    <AddressStatus {...data} />
-                    <Reports subscriptions={data.subscriptions} />
-                </>
-            )}
+            {settings.address && <AddressStatus {...settings} />}
+        </>
+    );
+}
+
+export function ReportSettings(): ReactNode {
+    const { data } = useQuery(emailSettingsQuery());
+    if (!data) return null;
+    return (
+        <SectionCard title="Email reports">
+            <ReportAddress settings={data} />
+            {data.address && <Reports subscriptions={data.subscriptions} />}
         </SectionCard>
     );
 }

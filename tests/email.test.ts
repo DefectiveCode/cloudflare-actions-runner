@@ -256,6 +256,10 @@ test('email stays off until a test send succeeds, and only the emailed link conf
     await owner.saveEmailSender('session-ada', 'reports@runners.example', 'America/New_York');
     await owner.saveReportAddress('ada', 'ada@example.com', origin);
     expect(await owner.takeMail()).toEqual([]);
+    await owner.deliveries('unonboarded');
+    expect(await owner.sendTestEmail('session-ada', 'ada', origin)).toBe(
+        "The test email was not sent. This domain isn't set up for sending in this Cloudflare account."
+    );
     await owner.deliveries('refused');
     expect(await owner.sendTestEmail('session-ada', 'ada', origin)).toBe('The test email was not sent. E_DAILY_LIMIT_EXCEEDED: Quota reached');
     expect(await owner.emailSettings('ada')).toMatchObject({ enabled: false, subscriptions: { weekly: false } });
@@ -437,14 +441,14 @@ test('a report is sent once per period and recipient, across ticks and a restart
 test('a refused send is retried twice, then shown as failed; a send with no answer is never repeated', async () => {
     const { owner, enable, ledger } = await mailbox('retries');
     await enable();
-    await owner.deliveries('refused', 'refused', 'refused', 'refused');
+    await owner.deliveries('unonboarded', 'unonboarded', 'unonboarded', 'unonboarded');
     const minute = 60_000;
     for (const minutes of [0, 5, 20, 40, 60, 80]) await owner.mailAt(mondayMorning + minutes * minute);
 
     expect(await ledger()).toEqual([{ type: 'weekly', period: '2027-03-01', user_id: 'ada', status: 'failed', attempts: 3 }]);
     expect(await owner.takeMail()).toEqual([]);
     expect(await owner.emailFailures()).toMatchObject([
-        { state: 'failed', name: 'ada', attempts: 3, error: 'E_DAILY_LIMIT_EXCEEDED: Quota reached' },
+        { state: 'failed', name: 'ada', attempts: 3, error: "This domain isn't set up for sending in this Cloudflare account." },
     ]);
 
     await owner.limitCalls(20);

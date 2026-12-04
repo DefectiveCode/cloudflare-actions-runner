@@ -39,7 +39,7 @@ type Send = typeof emailSends.$inferInsert;
 type Options = {
     storage: DurableObjectStorage;
     db: Database;
-    binding: SendEmail | undefined;
+    binding: SendEmail;
     secret: () => string;
     within: <T>(call: PromiseLike<T>) => Promise<T>;
     upgrade: () => Promise<ProductRelease | null>;
@@ -49,9 +49,11 @@ const templates = () => import('./email-templates');
 
 const singleLine = (value: string) => value.replace(/\s+/g, ' ').trim();
 
-const errorText = (error: Error & { code?: string }) => (error.code ? `${error.code}: ${error.message}` : error.message);
+const explained: Record<string, string> = {
+    E_SENDER_DOMAIN_NOT_AVAILABLE: "This domain isn't set up for sending in this Cloudflare account.",
+};
 
-const unavailable = 'This Worker has no EMAIL binding, so it cannot send email.';
+const errorText = (error: Error & { code?: string }) => (error.code ? (explained[error.code] ?? `${error.code}: ${error.message}`) : error.message);
 
 export class Mailer {
     constructor(protected options: Options) {}
@@ -66,7 +68,6 @@ export class Mailer {
             .all();
         const { weekly, daily, upgrade } = recipient ?? defaultSubscriptions;
         return {
-            available: this.options.binding !== undefined,
             enabled: Boolean(settings?.enabledAt),
             from: settings?.from ?? null,
             timeZone: settings?.timeZone ?? null,
@@ -95,7 +96,7 @@ export class Mailer {
             .run();
         const recipient = this.recipient(userId)!;
         const settings = this.stored();
-        if (recipient.verifiedAt || !this.options.binding || !settings?.enabledAt) return null;
+        if (recipient.verifiedAt || !settings?.enabledAt) return null;
         const { renderVerification } = await templates();
         const content = await renderVerification({ origin: this.origin(origin), url: await this.verifyUrl(recipient, origin) });
         const outcome = await this.post(settings.from, address, content);
@@ -107,7 +108,6 @@ export class Mailer {
     }
 
     async sendTest(userId: string, origin: string) {
-        if (!this.options.binding) return unavailable;
         const settings = this.stored();
         if (!settings) return 'Save a from address first.';
         const recipient = this.recipient(userId);
@@ -194,7 +194,7 @@ export class Mailer {
 
     async deliver(now = Date.now()) {
         const settings = this.stored();
-        if (!this.options.binding || !settings?.enabledAt) return;
+        if (!settings?.enabledAt) return;
         const release = await this.options.upgrade();
         const due: Due[] = [
             ...duePeriods(now, settings.timeZone, settings.enabledAt),
@@ -340,8 +340,8 @@ export class Mailer {
 
     protected async post(from: string, to: string, { subject, html, text }: Content, unsubscribeUrl?: string): Promise<Outcome> {
         let refused = false;
-        const sending = this.options
-            .binding!.send({
+        const sending = this.options.binding
+            .send({
                 from: { email: from, name: productName },
                 to,
                 subject: singleLine(subject),
