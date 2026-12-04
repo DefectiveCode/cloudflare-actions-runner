@@ -842,16 +842,11 @@ test('the cap is optional and must be greater than zero', () => {
 
 test('registrations stay under the five minute budget and the rest launch once it frees', async () => {
     const host = await boot();
-    const { stub, send, query, live } = await installation('pacing', host);
+    const { stub, send, live } = await installation('pacing', host);
     const at = Date.parse('2027-02-01T00:00:00Z');
     await stub.setClock('2027-02-01T00:00:00Z');
     await stub.saveSettings({ ...releaseLimits, concurrent: 5 });
-    await query(
-        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1199)
-        INSERT INTO launches (name, repo_id, label, profile, launched_at, pickup_by, stop_by, stopped_at) SELECT 'old-' || i, 1, 'old', 'lite', ?, 0, 0, ? FROM n`,
-        at - 60_000,
-        at
-    );
+    await stub.seedRegistrations(1199, at - 60_000);
     for (let id = 1; id <= 3; id++) await send(id);
     expect(await live()).toHaveLength(1);
     await stub.setClock('2027-02-01T00:03:59Z');
@@ -1150,4 +1145,37 @@ test('a runner crossing into a new month counts only its time inside that month'
     await send(2);
     expect(await live()).toHaveLength(2);
     await host.dispose();
+});
+
+test('a registration GitHub rate limits still counts against the window', async () => {
+    const host = await boot();
+    const { stub, send, live } = await installation('pacing-requests', host);
+    await stub.setClock('2027-02-01T00:00:00Z');
+    await stub.seedRegistrations(1199, Date.parse('2027-02-01T00:00:00Z'));
+    await stub.throttleJit(429, { 'retry-after': '60' });
+    await send(1);
+    await stub.throttleJit();
+    await stub.setClock('2027-02-01T00:02:00Z');
+    await send(1);
+    expect(await live()).toEqual([]);
+    await stub.setClock('2027-02-01T00:05:00Z');
+    await send(1);
+    expect(await live()).toHaveLength(1);
+    await host.dispose();
+});
+
+test('unreadable rate limit headers fall back to a minute', () => {
+    const answer = (headers: Record<string, string>) =>
+        rateLimitDelay(
+            new RequestError('refused', 403, {
+                request: { method: 'POST', url: 'https://api.github.com', headers: {} },
+                response: { status: 403, url: 'https://api.github.com', headers, data: {} },
+            })
+        );
+    expect([
+        answer({ 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' }),
+        answer({ 'retry-after': '-5' }),
+        answer({ 'x-ratelimit-remaining': '0' }),
+        answer({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1' }),
+    ]).toEqual([60_000, 60_000, 60_000, 60_000]);
 });

@@ -1145,9 +1145,8 @@ export class Coordinator extends DurableObject<Env> {
         if ((this.ctx.storage.kv.get<number>('registrations_resume_at') ?? 0) > now) return [];
         const { concurrent, unclaimed, lifetime, retries, forks, spendingCap } = this.currentSettings();
         if (this.capReached(spendingCap)) return [];
-        const count = (where: string, ...values: number[]) =>
-            sql.exec<{ total: number }>(`SELECT COUNT(*) AS total FROM launches WHERE ${where}`, ...values).one().total;
-        let free = Math.min(concurrent - count('stopped_at IS NULL'), registrationsPerWindow - count('launched_at > ?', now - registrationWindowMs));
+        const live = sql.exec<{ total: number }>('SELECT COUNT(*) AS total FROM launches WHERE stopped_at IS NULL').one().total;
+        let free = Math.min(concurrent - live, registrationsPerWindow - this.recentRegistrations(now).length);
         const labels = sql
             .exec<{ repo_id: number; label: string; repository: string; wanted: number; failures: number }>(
                 `SELECT jobs.repo_id, jobs.label, repositories.full_name AS repository, COALESCE(labels.failures, 0) AS failures, COUNT(*) - (
@@ -1203,8 +1202,14 @@ export class Coordinator extends DurableObject<Env> {
         this.changed();
     }
 
+    protected recentRegistrations(now: number) {
+        return (this.ctx.storage.kv.get<number[]>('registrations') ?? []).filter((at) => at > now - registrationWindowMs);
+    }
+
     protected async launch({ name, label, repository, instance, lifetimeMs }: Admitted) {
         const [owner, repo] = repository.split('/');
+        const requestedAt = Date.now();
+        this.ctx.storage.kv.put('registrations', [...this.recentRegistrations(requestedAt), requestedAt]);
         const { runnerId, encodedJitConfig } = await this.within(this.github.jitConfig({ owner, repo, name, labels: [label] })).catch((error) => {
             const delay = rateLimitDelay(error);
             if (delay === undefined) this.recordExit(name);

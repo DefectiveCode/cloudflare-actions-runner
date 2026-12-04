@@ -82,13 +82,7 @@ export class TestCoordinator extends Coordinator {
     }
 
     async seedRegistrations(count: number, at: number) {
-        this.ctx.storage.sql.exec(
-            `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-            INSERT INTO launches (name, repo_id, label, profile, launched_at, pickup_by, stop_by, stopped_at) SELECT 'old-' || i, 1, 'old', 'lite', ?, 0, 0, ? FROM n`,
-            count,
-            at,
-            at
-        );
+        this.ctx.storage.kv.put('registrations', Array(count).fill(at));
     }
 
     async makeTickDue() {

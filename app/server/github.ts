@@ -83,12 +83,18 @@ export const disconnected: GitHubClient = {
 
 const secondaryLimitDelayMs = 60 * 1000;
 
+const headerSeconds = (value: string | number | undefined) => (/^\d+$/.test(String(value)) ? Number(value) : 0);
+
 export function rateLimitDelay(error: unknown) {
     if (!(error instanceof RequestError) || (error.status !== 403 && error.status !== 429)) return;
     const headers = error.response?.headers ?? {};
-    if (headers['retry-after']) return Number(headers['retry-after']) * 1000;
-    if (headers['x-ratelimit-remaining'] === '0') return Number(headers['x-ratelimit-reset']) * 1000 - Date.now();
-    if (error.status === 429 || /secondary rate limit/i.test(error.message)) return secondaryLimitDelayMs;
+    const exhausted = headers['x-ratelimit-remaining'] === '0';
+    const limited = error.status === 429 || headers['retry-after'] !== undefined || exhausted || /secondary rate limit/i.test(error.message);
+    if (!limited) return;
+    const retryAfter = headerSeconds(headers['retry-after']) * 1000;
+    if (retryAfter > 0) return retryAfter;
+    const untilReset = exhausted ? headerSeconds(headers['x-ratelimit-reset']) * 1000 - Date.now() : 0;
+    return untilReset > 0 ? untilReset : secondaryLimitDelayMs;
 }
 
 const deletion = (request: Promise<unknown>) =>
