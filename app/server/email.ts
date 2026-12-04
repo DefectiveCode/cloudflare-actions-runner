@@ -1,6 +1,6 @@
 import { and, desc, eq, gt, inArray, isNotNull, lt, lte, or, sql } from 'drizzle-orm';
 import { jwtVerify, SignJWT } from 'jose';
-import { once } from 'es-toolkit';
+import { attempt, once } from 'es-toolkit';
 import {
     defaultSubscriptions,
     emailPaths,
@@ -204,7 +204,12 @@ export class Mailer {
     }
 
     protected async deliverPeriod(due: Due, settings: Stored, now: number) {
-        const report = once(() => readReport(this.options.storage.sql, due as DuePeriod, new Date(now).toISOString()));
+        const read = once(() => attempt(() => readReport(this.options.storage.sql, due as DuePeriod, new Date(now).toISOString())));
+        const report = () => {
+            const [error, value] = read();
+            if (error) throw error;
+            return value!;
+        };
         for (const { userId, address } of this.subscribers(due.type)) {
             if (this.options.storage.kv.get('uninstalling')) return;
             if (!this.claimable(due, userId, now)) continue;

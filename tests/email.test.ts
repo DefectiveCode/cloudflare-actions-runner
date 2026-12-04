@@ -478,26 +478,29 @@ test('the daily report skips a day without activity, and an upgrade notice reach
 });
 
 test('a report that cannot be prepared is not claimed, shows as a preparation error and is sent once it can be', async () => {
-    const { owner, sql, enable, ledger, recipients } = await mailbox('unprepared');
+    const { owner, sql, enable, ledger, subscribe, recipients } = await mailbox('unprepared');
     await enable();
+    await subscribe('vic', 'viewer');
     await owner.saveReportSubscriptions('ada', { weekly: true, daily: true, upgrade: true });
     await sql.exec('ALTER TABLE launches RENAME TO hidden_launches');
     await owner.mailAt(mondayMorning);
 
     const failures = await owner.emailFailures();
-    expect(failures.map(({ type, state, attempts }) => [type, state, attempts]).sort()).toEqual([
-        ['daily', 'unprepared', 0],
-        ['weekly', 'unprepared', 0],
+    expect(failures.map(({ type, name, state, attempts }) => [type, name, state, attempts]).sort()).toEqual([
+        ['daily', 'ada', 'unprepared', 0],
+        ['weekly', 'ada', 'unprepared', 0],
+        ['weekly', 'vic', 'unprepared', 0],
     ]);
-    expect(failures[0].error).toContain('launches');
+    expect(failures.filter(({ error }) => !error!.includes('no such table'))).toEqual([]);
     expect(await recipients()).toEqual([]);
 
     await sql.exec('ALTER TABLE hidden_launches RENAME TO launches');
     await owner.mailAt(mondayMorning + 20 * 60_000);
 
-    expect(await recipients()).toEqual(['ada@example.com']);
+    expect(await recipients()).toEqual(['ada@example.com', 'vic@example.com']);
     expect((await ledger()).map(({ type, status, attempts }) => [type, status, attempts])).toEqual([
         ['daily', 'skipped', 0],
+        ['weekly', 'sent', 1],
         ['weekly', 'sent', 1],
     ]);
     expect(await owner.emailFailures()).toEqual([]);
