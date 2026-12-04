@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import { WebSocket } from 'partysocket';
-import { onLiveMessage, onLiveOpen } from './live-refresh';
-import { refreshProfile } from './use-timezone';
+import { onLiveMessage, onLiveOpen, refreshProfile } from './live-refresh';
 import { livePath, profileMessage, sessionEnded, signedOutMessage, signInPath } from './session';
 
 export function useLiveUpdates(): void {

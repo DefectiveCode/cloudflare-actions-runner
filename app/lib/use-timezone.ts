@@ -1,14 +1,10 @@
 import { useEffect } from 'react';
-import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
+import { refreshProfile } from './live-refresh';
 import { useMember } from './member';
 import { saveTimezone } from './timezone';
-
-export async function refreshProfile(client: QueryClient, router: { invalidate: () => Promise<void> }) {
-    await client.invalidateQueries();
-    await router.invalidate();
-}
 
 export function useSaveTimezone() {
     const save = useServerFn(saveTimezone);
