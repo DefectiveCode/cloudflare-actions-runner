@@ -40,7 +40,6 @@ const cell: CSSProperties = {
     lineHeight: '18px',
     textAlign: 'left',
     verticalAlign: 'top',
-    wordBreak: 'break-word',
 };
 
 type FrameProps = { origin: string; preview: string; title: string; unsubscribeUrl?: string; children: ReactNode };
@@ -119,7 +118,7 @@ function DataTable({ columns, rows }: { columns: readonly string[]; rows: readon
                 {rows.map((row, index) => (
                     <tr key={index}>
                         {row.map((value, column) => (
-                            <td key={columns[column]} style={cell}>
+                            <td key={columns[column]} style={column ? cell : { ...cell, wordBreak: 'break-word' }}>
                                 {value}
                             </td>
                         ))}
