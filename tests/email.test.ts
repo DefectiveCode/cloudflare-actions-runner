@@ -228,6 +228,34 @@ test('confirmation emails are rate limited per member', async () => {
     expect((await owner.takeMail()).length).toBe(5);
 });
 
+test('opening an emailed link changes nothing; submitting it does, without a session', async () => {
+    const { owner, enable } = await mailbox('installation');
+    await enable();
+    await owner.addMember('vic', 'viewer');
+    await owner.saveReportAddress('vic', 'vic@example.com', origin);
+    const token = tokenIn((await owner.takeMail())[0], '/email/verify');
+    const base = await runtime.ready;
+    const open = async (path: string, init?: RequestInit) => {
+        const response = await fetch(new URL(path, base), init);
+        return [response.status, await response.text()] as const;
+    };
+
+    const [asked, question] = await open(`/email/verify?token=${token}`);
+    expect([asked, question.includes('vic@example.com'), question.includes('<form method="post">')]).toEqual([200, true, true]);
+    expect((await owner.emailSettings('vic')).verified).toBe(false);
+    expect((await open(`/email/verify?token=${token}`, { method: 'POST' }))[0]).toBe(200);
+    expect((await owner.emailSettings('vic')).verified).toBe(true);
+
+    await owner.saveReportSubscriptions('vic', { weekly: true, daily: false, upgrade: true });
+    await owner.mailAt(mondayMorning);
+    const mine = (await owner.takeMail()).find(({ to }) => to === 'vic@example.com')!;
+    const unsubscribe = `/email/unsubscribe?token=${tokenIn(mine, '/email/unsubscribe')}`;
+    expect((await open(unsubscribe))[0]).toBe(200);
+    expect((await owner.emailSettings('vic')).subscriptions.weekly).toBe(true);
+    expect((await open(unsubscribe, { method: 'POST', body: new URLSearchParams('List-Unsubscribe=One-Click') }))[0]).toBe(200);
+    expect((await owner.emailSettings('vic')).subscriptions.weekly).toBe(false);
+});
+
 test('only verified, subscribed, current members get mail, and one-click unsubscribe stops it', async () => {
     const { owner, enable, subscribe, recipients, sql } = await mailbox('audience');
     await enable();

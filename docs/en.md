@@ -185,18 +185,18 @@ Each member enters **Email for reports** on the Settings page and confirms it wi
 
 Times use the sending time zone. A report not sent on its day, for example because email was turned on later that day, is not sent afterwards. A send that Cloudflare refuses is retried twice; one that gets no answer is not repeated, so nothing arrives twice. Both appear on the **Health** page. Estimated cost in reports is the same [estimate](#cost-estimates) the dashboard shows.
 
-Every report has an unsubscribe link and the [one-click unsubscribe headers](https://developers.cloudflare.com/email-service/reference/headers/). If you [protect the Worker with Cloudflare Access](#cloudflare-access), those links ask for the Access sign-in, and mail providers cannot unsubscribe in one click unless you add a **Bypass** application for the path `email/unsubscribe` and do not set `ACCESS_AUD`.
+Every report has an unsubscribe link and the [one-click unsubscribe headers](https://developers.cloudflare.com/email-service/reference/headers/). If you [protect the Worker with Cloudflare Access](#cloudflare-access), [make the `email` path public](#let-github-and-email-links-through-first), or recipients are asked to sign in to confirm or unsubscribe and mail providers cannot do either.
 
 # Cloudflare Access
 
 Optional. The dashboard already requires you to sign in. [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) adds a sign-in that Cloudflare checks before a request reaches your Worker. It needs [Zero Trust](https://developers.cloudflare.com/cloudflare-one/setup/) enabled on your account.
 
-## Let GitHub through first
+## Let GitHub and email links through first
 
-GitHub cannot sign in to Access, so its webhook path must be public. The Worker still verifies the signature on every webhook.
+GitHub cannot sign in to Access, so its webhook path must be public. The Worker still verifies the signature on every webhook. If you use [email reports](#email-reports), mail providers and mail apps cannot sign in either, so the confirm and unsubscribe links and the logo in emails must be public too. The Worker accepts those links only with a token it signed.
 
 1. Go to **Zero Trust** > **Access controls** > **Applications** and create a [self-hosted application](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/).
-2. Add your Worker’s hostname with the path `github/webhook`.
+2. Add your Worker’s hostname with the path `github/webhook`. For email reports, add the same hostname again with the path `email`.
 3. Give it a policy with the action **Bypass** that includes **Everyone**.
 
 Add every hostname GitHub might use. The app sends webhooks to the hostname you used when you created it. A [path application takes precedence](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#understand-access-hierarchy) over the protection of the whole Worker.
@@ -233,9 +233,9 @@ npx wrangler secret put ACCESS_AUD --name cloudflare-actions-runner
 
 Find the tag under **Zero Trust** > **Access controls** > **Applications**, in the application’s **Additional settings**. Use secrets rather than plain variables: a deploy [replaces variables set in the dashboard](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth), which would silently turn this off.
 
-With both set, the Worker answers `403` to everything except GitHub’s `POST /github/webhook`, unless the request carries a valid [Access token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) for that application. Every hostname you use must belong to the same application. Static files such as scripts and images [run through the Worker](https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first) first, so the same check covers them.
+With both set, the Worker answers `403` to everything except GitHub’s `POST /github/webhook`, the signed `/email/verify` and `/email/unsubscribe` links and the email logo at `/email/mark.png`, unless the request carries a valid [Access token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) for that application. Every hostname you use must belong to the same application. Static files such as scripts and images [run through the Worker](https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first) first, so the same check covers them.
 
-Set both values or neither. With only one of them set, the Worker answers `403` to everything except GitHub’s webhook.
+Set both values or neither. With only one of them set, the Worker answers `403` to everything except those public paths.
 
 If you are locked out, delete both secrets.
 

@@ -3,7 +3,7 @@ import { Body, Button, Container, Head, Heading, Html, Img, Link, Preview, rende
 import { costHelp, money } from '../lib/activity';
 import { productName } from '../lib/brand';
 import { dateFormats } from '../lib/dates';
-import type { UpgradeRelease } from '../lib/email';
+import { emailPaths, reportNames, type EmailLink, type LinkPurpose, type UpgradeRelease } from '../lib/email';
 import { duration, quantity } from '../lib/jobs';
 import type { ReportWindow } from '../lib/schedule';
 import type { JobRef, Report, Totals } from './report';
@@ -42,6 +42,23 @@ const cell: CSSProperties = {
     verticalAlign: 'top',
 };
 
+function Band({ origin }: { origin: string }): ReactNode {
+    return (
+        <Section style={{ backgroundColor: color.night, borderTop: `3px solid ${color.brandRed}`, padding: '16px 24px' }}>
+            <table role="presentation" cellPadding={0} cellSpacing={0}>
+                <tbody>
+                    <tr>
+                        <td style={{ paddingRight: 12 }}>
+                            <Img src={`${origin}${emailPaths.logo}`} alt="Defective Code" width={36} height={36} />
+                        </td>
+                        <td style={{ color: '#ffffff', fontSize: 17, fontWeight: 700 }}>{productName}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </Section>
+    );
+}
+
 type FrameProps = { origin: string; preview: string; title: string; unsubscribeUrl?: string; children: ReactNode };
 
 function Frame({ origin, preview, title, unsubscribeUrl, children }: FrameProps): ReactNode {
@@ -53,18 +70,7 @@ function Frame({ origin, preview, title, unsubscribeUrl, children }: FrameProps)
             <Preview>{preview}</Preview>
             <Body style={{ margin: 0, padding: '24px 8px', backgroundColor: color.background, fontFamily: font }}>
                 <Container style={{ maxWidth: 600, backgroundColor: color.card, border: `1px solid ${color.border}`, borderRadius: 12 }}>
-                    <Section style={{ backgroundColor: color.night, borderTop: `3px solid ${color.brandRed}`, padding: '16px 24px' }}>
-                        <table role="presentation" cellPadding={0} cellSpacing={0}>
-                            <tbody>
-                                <tr>
-                                    <td style={{ paddingRight: 12 }}>
-                                        <Img src={`${origin}/defective-code-mark.png`} alt="Defective Code" width={36} height={36} />
-                                    </td>
-                                    <td style={{ color: '#ffffff', fontSize: 17, fontWeight: 700 }}>{productName}</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </Section>
+                    <Band origin={origin} />
                     <Section style={{ padding: '8px 24px 24px' }}>
                         <Heading as="h1" style={{ margin: '16px 0 12px', fontSize: 22, lineHeight: '28px', color: color.foreground }}>
                             {title}
@@ -93,11 +99,17 @@ function Frame({ origin, preview, title, unsubscribeUrl, children }: FrameProps)
     );
 }
 
+const button: CSSProperties = {
+    backgroundColor: color.primary,
+    color: color.card,
+    borderRadius: 6,
+    padding: '10px 18px',
+    fontSize: 14,
+    fontWeight: 600,
+};
+
 const Action = ({ href, children }: { href: string; children: ReactNode }): ReactNode => (
-    <Button
-        href={href}
-        style={{ backgroundColor: color.primary, color: color.card, borderRadius: 6, padding: '10px 18px', fontSize: 14, fontWeight: 600 }}
-    >
+    <Button href={href} style={button}>
         {children}
     </Button>
 );
@@ -318,5 +330,55 @@ export function renderTest({ origin, url }: { origin: string; url?: string }) {
                 <Action href={origin}>Open the dashboard</Action>
             )}
         </Frame>
+    );
+}
+
+const linkPages: Record<LinkPurpose, { title: string; question: (link: EmailLink) => string; action: string; done: string; invalid: string }> = {
+    verify: {
+        title: 'Email for reports',
+        question: ({ address }) => `Send reports from this installation to ${address}?`,
+        action: 'Confirm this address',
+        done: 'This address is confirmed. Choose which reports to receive on the Settings page.',
+        invalid: 'It has expired or the address has changed. Save your email on the Settings page to get a new link.',
+    },
+    unsubscribe: {
+        title: 'Unsubscribe',
+        question: ({ address, type }) => `Stop sending “${reportNames[type!]}” to ${address}?`,
+        action: 'Unsubscribe',
+        done: 'You will not get these emails again. You can turn them back on from the Settings page.',
+        invalid: 'Sign in and change your emails on the Settings page instead.',
+    },
+};
+
+export function renderLinkPage({ origin, purpose, done, link }: { origin: string; purpose: LinkPurpose; done: boolean; link: EmailLink | null }) {
+    const page = linkPages[purpose];
+    return render(
+        <Html lang="en">
+            <Head>
+                <meta name="viewport" content="width=device-width, initial-scale=1" />
+                <meta name="robots" content="noindex, nofollow" />
+                <title>{page.title}</title>
+            </Head>
+            <Body style={{ margin: 0, padding: '24px 8px', backgroundColor: color.background, fontFamily: font }}>
+                <Container style={{ maxWidth: 600, backgroundColor: color.card, border: `1px solid ${color.border}`, borderRadius: 12 }}>
+                    <Band origin={origin} />
+                    <Section style={{ padding: '8px 24px 24px' }}>
+                        <Heading as="h1" style={{ margin: '16px 0 12px', fontSize: 22, lineHeight: '28px', color: color.foreground }}>
+                            {page.title}
+                        </Heading>
+                        <Text style={{ ...text, wordBreak: 'break-word' }}>
+                            {done ? page.done : link ? page.question(link) : `This link does not work. ${page.invalid}`}
+                        </Text>
+                        {link && (
+                            <form method="post">
+                                <button type="submit" style={{ ...button, border: 0, minHeight: 44, cursor: 'pointer' }}>
+                                    {page.action}
+                                </button>
+                            </form>
+                        )}
+                    </Section>
+                </Container>
+            </Body>
+        </Html>
     );
 }

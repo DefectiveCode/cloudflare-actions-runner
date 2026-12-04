@@ -1,6 +1,6 @@
 import { redirect } from '@tanstack/react-router';
 import { installedPath, manifestCallbackPath, webhookPath } from '../lib/github-app';
-import { emailPaths, reportTypes } from '../lib/email';
+import { emailPaths, reportTypes, type LinkPurpose } from '../lib/email';
 import { artifactPattern } from '../lib/graph';
 import { authPath, livePath, signInPath } from '../lib/session';
 import { accessRefusal } from './access';
@@ -43,10 +43,23 @@ async function emailPreview(request: Request, env: Env) {
     });
 }
 
-async function unsubscribe(request: Request, env: Env) {
-    const done = await installation(env).unsubscribeEmail(new URL(request.url).searchParams.get('token') ?? '');
-    return done ? new Response('Unsubscribed.') : refuse('That unsubscribe link is not valid.', 400);
+const linkPurposes: Record<string, LinkPurpose> = { [emailPaths.verify]: 'verify', [emailPaths.unsubscribe]: 'unsubscribe' };
+
+async function emailLink(request: Request, env: Env, purpose: LinkPurpose) {
+    const { origin, searchParams } = new URL(request.url);
+    const token = searchParams.get('token') ?? '';
+    const coordinator = installation(env);
+    const perform = () => (purpose === 'verify' ? coordinator.confirmEmail(token) : coordinator.unsubscribeEmail(token));
+    const done = request.method === 'POST' && Boolean(await perform());
+    const link = request.method === 'GET' ? await coordinator.emailLink(purpose, token) : null;
+    const { renderLinkPage } = await import('./email-templates');
+    return new Response(await renderLinkPage({ origin, purpose, done, link }), {
+        status: done || link ? 200 : 400,
+        headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
 }
+
+const emailLogo = (request: Request, env: Env) => env.ASSETS.fetch(new URL('/defective-code-mark.png', request.url));
 
 async function github(request: Request, env: Env) {
     const { pathname, searchParams } = new URL(request.url);
@@ -74,11 +87,13 @@ async function github(request: Request, env: Env) {
 export async function route(request: Request, env: Env, fallback: (request: Request) => Response | Promise<Response>) {
     const { pathname } = new URL(request.url);
     if (pathname === webhookPath && request.method === 'POST') return webhook(request, env);
+    if (pathname === emailPaths.logo && request.method === 'GET') return emailLogo(request, env);
+    const purpose = linkPurposes[pathname];
+    if (purpose && (request.method === 'GET' || request.method === 'POST')) return emailLink(request, env, purpose);
     const refusal = await accessRefusal(request, env);
     if (refusal) return refuse(refusal, 403);
     if ((pathname === manifestCallbackPath || pathname === installedPath) && request.method === 'GET') return github(request, env);
     if (pathname === emailPaths.preview && request.method === 'GET') return emailPreview(request, env);
-    if (pathname === emailPaths.unsubscribe && request.method === 'POST') return unsubscribe(request, env);
     if (pathname.startsWith(`${authPath}/`)) return request.method === 'GET' ? installation(env).fetch(request) : fromThisOrigin(request, env);
     if (pathname === livePath && request.headers.get('Upgrade') === 'websocket') return fromThisOrigin(request, env);
     const download = request.method === 'GET' && pathname.match(artifactPattern);

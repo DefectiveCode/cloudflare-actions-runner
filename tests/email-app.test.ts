@@ -17,7 +17,7 @@ test('the built Worker renders previews for admins and enables email through the
 
     for (const type of ['weekly', 'daily', 'upgrade']) {
         const [status, , html] = await visit(base, `/settings/email/preview?type=${type}`, cookie);
-        expect([type, status, html.includes('/defective-code-mark.png'), html.includes('Unsubscribe')]).toEqual([type, 200, true, true]);
+        expect([type, status, html.includes('/email/mark.png'), html.includes('Unsubscribe')]).toEqual([type, 200, true, true]);
     }
     const [, , plain] = await visit(base, '/settings/email/preview?type=weekly&format=text', cookie);
     expect(plain).toContain('FLAKY-JOB SIGNALS');
@@ -37,5 +37,21 @@ test('the built Worker renders previews for admins and enables email through the
         fetch(new URL(`/email/unsubscribe?token=${token}`, base), { method: 'POST', body: 'List-Unsubscribe=One-Click' });
     expect((await oneClick('forged')).status).toBe(400);
     const [status, , page] = await visit(base, '/email/verify?token=forged');
-    expect([status, page.includes('This link does not work')]).toEqual([200, true]);
+    expect([status, page.includes('This link does not work')]).toEqual([400, true]);
 }, 120_000);
+
+test('behind Access the email links and logo stay public and nothing else does', async () => {
+    const runtime = deploy({ bindings: { ACCESS_AUD: 'audience', ACCESS_TEAM_DOMAIN: 'https://runner-test.cloudflareaccess.com' } });
+    runtimes.push(runtime);
+    const base = await runtime.ready;
+    const answer = async (path: string, method = 'GET') => (await fetch(new URL(path, base), { method })).status;
+    const logo = await fetch(new URL('/email/mark.png', base));
+
+    expect([logo.status, logo.headers.get('Content-Type')]).toEqual([200, 'image/png']);
+    for (const path of ['/email/verify?token=forged', '/email/unsubscribe?token=forged']) {
+        expect([path, await answer(path), await answer(path, 'POST')]).toEqual([path, 400, 400]);
+    }
+    for (const path of ['/', '/defective-code-mark.png', '/email/other', '/settings/email/preview?type=weekly']) {
+        expect([path, await answer(path)]).toEqual([path, 403]);
+    }
+}, 60_000);

@@ -5,7 +5,7 @@ import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import { adminOnlyMessage, forbid, requireAdmin, requireMember } from './auth';
 import { isTimeZone } from './dates';
-import type { EmailLink, EmailSettings, SendFailure } from './email';
+import type { EmailSettings, SendFailure } from './email';
 import { installation } from '../server/coordinator';
 import type { Env } from '../server/env';
 
@@ -18,10 +18,6 @@ const addressSchema = z.object({ address });
 const senderSchema = z.object({ from: address, timeZone: z.string().refine(isTimeZone, 'Unknown time zone.') });
 
 const subscriptionsSchema = z.object({ weekly: z.boolean(), daily: z.boolean(), upgrade: z.boolean() });
-
-const tokenSchema = z.object({ token: z.string().max(2000) });
-
-const linkSchema = tokenSchema.extend({ purpose: z.enum(['verify', 'unsubscribe']) });
 
 function accept(refusal: string | null): void {
     if (!refusal) return;
@@ -55,18 +51,6 @@ export const saveEmailSender = createServerFn({ method: 'POST' })
 export const sendTestEmail = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])
     .handler(async ({ context }) => accept(await coordinator().sendTestEmail(context.member.sessionId, context.member.id, getRequestUrl().origin)));
-
-export const getEmailLink = createServerFn({ method: 'GET' })
-    .validator(linkSchema)
-    .handler(async ({ data }): Promise<EmailLink | null> => await coordinator().emailLink(data.purpose, data.token));
-
-export const confirmReportAddress = createServerFn({ method: 'POST' })
-    .validator(tokenSchema)
-    .handler(async ({ data }): Promise<boolean> => Boolean(await coordinator().confirmEmail(data.token)));
-
-export const unsubscribeReports = createServerFn({ method: 'POST' })
-    .validator(tokenSchema)
-    .handler(async ({ data }): Promise<boolean> => await coordinator().unsubscribeEmail(data.token));
 
 export const getEmailFailures = createServerFn({ method: 'GET' })
     .middleware([requireAdmin])

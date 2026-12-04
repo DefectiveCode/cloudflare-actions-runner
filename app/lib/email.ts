@@ -16,7 +16,12 @@ export type Subscriptions = Readonly<Record<ReportType, boolean>>;
 
 export const defaultSubscriptions: Subscriptions = { weekly: false, daily: false, upgrade: true };
 
-export const emailPaths = { verify: '/email/verify', unsubscribe: '/email/unsubscribe', preview: '/settings/email/preview' } as const;
+export const emailPaths = {
+    verify: '/email/verify',
+    unsubscribe: '/email/unsubscribe',
+    logo: '/email/mark.png',
+    preview: '/settings/email/preview',
+} as const;
 
 export type LinkPurpose = 'verify' | 'unsubscribe';
 

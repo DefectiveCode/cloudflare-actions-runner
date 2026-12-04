@@ -18,8 +18,6 @@ import { Route as OwnerHealthRouteImport } from './routes/_owner/health'
 import { Route as OwnerSettingsRouteImport } from './routes/_owner/settings'
 import { Route as OwnerSetupRouteImport } from './routes/_owner/setup'
 import { Route as OwnerTeamRouteImport } from './routes/_owner/team'
-import { Route as EmailUnsubscribeRouteImport } from './routes/email.unsubscribe'
-import { Route as EmailVerifyRouteImport } from './routes/email.verify'
 import { Route as OwnerPlaygroundGraphRouteImport } from './routes/_owner/playground.graph'
 import { Route as OwnerPlaygroundHealthRouteImport } from './routes/_owner/playground.health'
 import { Route as OwnerRunsRepoIdRunIdRouteImport } from './routes/_owner/runs.$repoId.$runId'
@@ -68,16 +66,6 @@ const OwnerTeamRoute = OwnerTeamRouteImport.update({
   path: '/team',
   getParentRoute: () => OwnerRoute,
 } as any)
-const EmailUnsubscribeRoute = EmailUnsubscribeRouteImport.update({
-  id: '/email/unsubscribe',
-  path: '/email/unsubscribe',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const EmailVerifyRoute = EmailVerifyRouteImport.update({
-  id: '/email/verify',
-  path: '/email/verify',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const OwnerPlaygroundGraphRoute = OwnerPlaygroundGraphRouteImport.update({
   id: '/playground/graph',
   path: '/playground/graph',
@@ -103,8 +91,6 @@ export interface FileRoutesByFullPath {
   '/settings': typeof OwnerSettingsRoute
   '/setup': typeof OwnerSetupRoute
   '/team': typeof OwnerTeamRoute
-  '/email/unsubscribe': typeof EmailUnsubscribeRoute
-  '/email/verify': typeof EmailVerifyRoute
   '/playground/graph': typeof OwnerPlaygroundGraphRoute
   '/playground/health': typeof OwnerPlaygroundHealthRoute
   '/runs/$repoId/$runId': typeof OwnerRunsRepoIdRunIdRoute
@@ -117,8 +103,6 @@ export interface FileRoutesByTo {
   '/settings': typeof OwnerSettingsRoute
   '/setup': typeof OwnerSetupRoute
   '/team': typeof OwnerTeamRoute
-  '/email/unsubscribe': typeof EmailUnsubscribeRoute
-  '/email/verify': typeof EmailVerifyRoute
   '/': typeof OwnerIndexRoute
   '/playground/graph': typeof OwnerPlaygroundGraphRoute
   '/playground/health': typeof OwnerPlaygroundHealthRoute
@@ -134,8 +118,6 @@ export interface FileRoutesById {
   '/_owner/settings': typeof OwnerSettingsRoute
   '/_owner/setup': typeof OwnerSetupRoute
   '/_owner/team': typeof OwnerTeamRoute
-  '/email/unsubscribe': typeof EmailUnsubscribeRoute
-  '/email/verify': typeof EmailVerifyRoute
   '/_owner/': typeof OwnerIndexRoute
   '/_owner/playground/graph': typeof OwnerPlaygroundGraphRoute
   '/_owner/playground/health': typeof OwnerPlaygroundHealthRoute
@@ -152,8 +134,6 @@ export interface FileRouteTypes {
     | '/settings'
     | '/setup'
     | '/team'
-    | '/email/unsubscribe'
-    | '/email/verify'
     | '/playground/graph'
     | '/playground/health'
     | '/runs/$repoId/$runId'
@@ -166,8 +146,6 @@ export interface FileRouteTypes {
     | '/settings'
     | '/setup'
     | '/team'
-    | '/email/unsubscribe'
-    | '/email/verify'
     | '/'
     | '/playground/graph'
     | '/playground/health'
@@ -182,8 +160,6 @@ export interface FileRouteTypes {
     | '/_owner/settings'
     | '/_owner/setup'
     | '/_owner/team'
-    | '/email/unsubscribe'
-    | '/email/verify'
     | '/_owner/'
     | '/_owner/playground/graph'
     | '/_owner/playground/health'
@@ -194,8 +170,6 @@ export interface RootRouteChildren {
   OwnerRoute: typeof OwnerRouteWithChildren
   SignInRoute: typeof SignInRoute
   UninstallRoute: typeof UninstallRoute
-  EmailUnsubscribeRoute: typeof EmailUnsubscribeRoute
-  EmailVerifyRoute: typeof EmailVerifyRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -263,20 +237,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OwnerTeamRouteImport
       parentRoute: typeof OwnerRoute
     }
-    '/email/unsubscribe': {
-      id: '/email/unsubscribe'
-      path: '/email/unsubscribe'
-      fullPath: '/email/unsubscribe'
-      preLoaderRoute: typeof EmailUnsubscribeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/email/verify': {
-      id: '/email/verify'
-      path: '/email/verify'
-      fullPath: '/email/verify'
-      preLoaderRoute: typeof EmailVerifyRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/_owner/playground/graph': {
       id: '/_owner/playground/graph'
       path: '/playground/graph'
@@ -331,8 +291,6 @@ const rootRouteChildren: RootRouteChildren = {
   OwnerRoute: OwnerRouteWithChildren,
   SignInRoute: SignInRoute,
   UninstallRoute: UninstallRoute,
-  EmailUnsubscribeRoute: EmailUnsubscribeRoute,
-  EmailVerifyRoute: EmailVerifyRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
