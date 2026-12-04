@@ -7,7 +7,6 @@ import { Icon } from '~/components/ui/icon';
 import { authClient, authenticated } from '~/lib/auth-client';
 import { useMember } from '~/lib/member';
 import { signInPath } from '~/lib/session';
-import { clearTheme } from '~/lib/theme';
 import { roleNames } from '~/lib/team';
 
 export function AccountMenu(): ReactNode {
@@ -18,7 +17,6 @@ export function AccountMenu(): ReactNode {
 
     async function leave(): Promise<void> {
         await authenticated(authClient.signOut());
-        clearTheme();
         await navigate({ to: signInPath });
         queryClient.clear();
     }

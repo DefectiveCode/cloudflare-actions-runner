@@ -6,7 +6,7 @@ import type { DisplayState } from '~/lib/graph';
 export type FlowEdge = Edge<{ state: DisplayState; still: boolean; edge: EdgeStyle }, 'flow'>;
 
 const strokes: Partial<Record<DisplayState, string>> = {
-    succeeded: 'color-mix(in srgb, var(--success) 55%, transparent)',
+    succeeded: 'color-mix(in srgb, var(--success) 70%, transparent)',
     failed: 'var(--destructive)',
 };
 
@@ -76,7 +76,7 @@ export function GraphEdge({ id, data, ...ends }: EdgeProps<FlowEdge>): ReactNode
                 path={path}
                 data-state={state}
                 style={{
-                    stroke: strokes[state] ?? 'color-mix(in srgb, var(--muted-foreground) 45%, transparent)',
+                    stroke: strokes[state] ?? 'color-mix(in srgb, var(--muted-foreground) 70%, transparent)',
                     strokeWidth: 1.5,
                     strokeDasharray: dashed.includes(state) ? '5 5' : undefined,
                 }}

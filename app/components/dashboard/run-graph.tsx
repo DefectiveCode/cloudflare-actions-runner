@@ -36,14 +36,14 @@ const tones: Record<DisplayState, string> = {
     running: '[--strong:var(--success)] [--tone:var(--success)]',
     starting: '[--strong:var(--chart-warning)] [--tone:var(--chart-warning)]',
     failed: '[--strong:var(--destructive)] [--tone:var(--destructive)] bg-danger-surface',
-    queued: '[--strong:var(--muted-foreground)] [--tone:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)]',
-    waiting: '[--strong:var(--muted-foreground)] [--tone:color-mix(in_srgb,var(--muted-foreground)_60%,transparent)] border-dashed outline-dashed',
-    succeeded: '[--strong:var(--success)] [--tone:color-mix(in_srgb,var(--success)_40%,transparent)]',
+    queued: '[--strong:var(--muted-foreground)] [--tone:color-mix(in_srgb,var(--muted-foreground)_70%,transparent)]',
+    waiting: '[--strong:var(--muted-foreground)] [--tone:color-mix(in_srgb,var(--muted-foreground)_70%,transparent)] border-dashed outline-dashed',
+    succeeded: '[--strong:var(--success)] [--tone:color-mix(in_srgb,var(--success)_70%,transparent)]',
     canceled: '[--strong:var(--muted-foreground)] [--tone:var(--muted-foreground)]',
     skipped:
-        '[--strong:var(--muted-foreground)] [--tone:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)] border-dashed outline-dashed opacity-60',
+        '[--strong:var(--muted-foreground)] [--tone:color-mix(in_srgb,var(--muted-foreground)_70%,transparent)] border-dashed outline-dashed opacity-60',
     not_run:
-        '[--strong:var(--muted-foreground)] [--tone:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)] border-dashed outline-dashed opacity-60',
+        '[--strong:var(--muted-foreground)] [--tone:color-mix(in_srgb,var(--muted-foreground)_70%,transparent)] border-dashed outline-dashed opacity-60',
 };
 
 const emphasized = 'border-transparent opacity-100 outline-3 -outline-offset-1';
