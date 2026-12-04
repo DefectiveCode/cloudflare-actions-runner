@@ -1,4 +1,24 @@
+import { groupBy, sortBy } from 'es-toolkit';
 import type { Job } from './proof';
+
+type Execution = { key: string; attempt: number; id: number; conclusion: string | null };
+
+export const rerunConclusions = ['failure', 'timed_out', 'startup_failure', 'cancelled'];
+
+export function supersededJobs<T extends object>(jobs: readonly T[], identify: (job: T) => Execution): Set<T> {
+    const superseded = new Set<T>();
+    const rerunLikelihood = (job: T) => Number(rerunConclusions.includes(identify(job).conclusion ?? ''));
+    for (const sharing of Object.values(groupBy(jobs, (job) => identify(job).key))) {
+        const oldestFirst = sortBy(sharing, [(job) => identify(job).id]);
+        let current: T[] = [];
+        for (const attempt of Object.values(groupBy(oldestFirst, (job) => identify(job).attempt))) {
+            const keptFirst = sortBy(current, [rerunLikelihood, (job) => identify(job).id]);
+            for (const replaced of keptFirst.splice(Math.max(0, keptFirst.length - attempt.length))) superseded.add(replaced);
+            current = [...keptFirst, ...attempt];
+        }
+    }
+    return superseded;
+}
 
 export const elapsedMs = (start: string, end: string) => Date.parse(end) - Date.parse(start);
 export const secondsBetween = (start: string, end: string) => Math.round(elapsedMs(start, end) / 1000);

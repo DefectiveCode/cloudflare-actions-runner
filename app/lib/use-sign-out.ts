@@ -1,14 +1,10 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
 import { authClient, authenticated } from './auth-client';
-import { signInPath } from './session';
+import { useLeaveSession } from './leave-session';
 
 export function useSignOut() {
-    const navigate = useNavigate();
-    const queryClient = useQueryClient();
+    const leave = useLeaveSession();
     return async (): Promise<void> => {
         await authenticated(authClient.signOut());
-        await navigate({ to: signInPath });
-        queryClient.clear();
+        await leave();
     };
 }

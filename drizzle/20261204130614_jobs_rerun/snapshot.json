@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "c8e0b39a-5ec6-4128-8a9a-fa479eafd741",
+  "id": "74940a69-980b-4350-b4fd-5be015cb16bc",
   "prevIds": [
     "9b74761e-b4ee-4790-8100-d511e30225a3"
   ],
@@ -662,26 +662,6 @@
       "table": "launches",
       "name": "exit_pending",
       "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "launches",
-      "name": "log",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "launches",
-      "name": "exit_detail",
-      "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
@@ -1363,6 +1343,24 @@
       ],
       "isUnique": false,
       "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "jobs",
+      "name": "jobs_rerun",
+      "columns": [
+        {
+          "value": "repo_id",
+          "isExpression": false
+        },
+        {
+          "value": "run_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "attempt > 1",
       "origin": "manual",
       "entityType": "indexes"
     },

@@ -18,6 +18,7 @@ import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
 import { productUpdate, type ProductRelease } from '../lib/product';
 import { runnerSupport, type RunnerRelease } from '../lib/runner-version';
+import { supersededJobs } from '../lib/jobs';
 import type { Job } from '../lib/proof';
 import { minimumSamples, sampleWindow, type Estimate } from '../lib/estimate';
 import { searchLimits, searchTerms, type SearchHit, type SearchResults } from '../lib/search';
@@ -59,10 +60,21 @@ const notSkipped = "jobs.conclusion IS NOT 'skipped'";
 
 const newestFirst = 'jobs.queued_at DESC, jobs.job_id DESC, jobs.attempt DESC';
 
-const latestForName = `NOT EXISTS (
-    SELECT 1 FROM jobs AS later
-    WHERE later.repo_id = jobs.repo_id AND later.run_id = jobs.run_id AND later.name IS jobs.name AND later.attempt > jobs.attempt
-)`;
+const notSuperseded = '(jobs.job_id, jobs.attempt) NOT IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))';
+
+export const rerunJobsSql = (where: string) => `SELECT repo_id AS repoId, run_id AS runId, job_id AS id, name, attempt, conclusion FROM jobs
+    WHERE (repo_id, run_id) IN (SELECT repo_id, run_id FROM jobs WHERE attempt > 1 AND ${where})`;
+
+function supersededIds(sql: SqlStorage, where = '1', ...values: SqlStorageValue[]) {
+    const rows = sql
+        .exec<{ repoId: number; runId: number; id: number; name: string | null; attempt: number; conclusion: string | null }>(
+            rerunJobsSql(where),
+            ...values
+        )
+        .toArray();
+    const superseded = supersededJobs(rows, ({ repoId, runId, name, ...job }) => ({ key: `${repoId}/${runId}/${name}`, ...job }));
+    return JSON.stringify([...superseded].map(({ id, attempt }) => [id, attempt]));
+}
 
 const periodLaunches =
     'SELECT rowid FROM launches WHERE launched_at >= ? UNION ALL SELECT rowid FROM launches WHERE stopped_at IS NULL OR stopped_at >= ?';
@@ -152,7 +164,8 @@ export const readRunCommit = (sql: SqlStorage, repoId: number, runId: number) =>
         .toArray()[0]?.headSha;
 
 export function readRunCheck(sql: SqlStorage, repoId: number, runId: number, retries: number) {
-    const { jobs } = records(sql, `jobs.repo_id = ? AND jobs.run_id = ? AND ${latestForName}`, repoId, runId);
+    const superseded = supersededIds(sql, 'repo_id = ? AND run_id = ?', repoId, runId);
+    const { jobs } = records(sql, `jobs.repo_id = ? AND jobs.run_id = ? AND ${notSuperseded}`, repoId, runId, superseded);
     if (!jobs.length) return null;
     const label = `cloudflare=${runId}/`;
     const attempt = Math.max(...jobs.map((job) => job.attempt));
@@ -207,10 +220,11 @@ function changeJobs(sql: SqlStorage, where: string, ...values: SqlStorageValue[]
                 COALESCE(jobs.workflow_name, '') AS workflow, COALESCE(jobs.completed_at, jobs.started_at, jobs.queued_at) AS activeAt,
                 CASE WHEN launches.name IS NULL THEN 0 ELSE COALESCE(jobs.completed_at - jobs.started_at, 0) END AS ranMs, ${outcome} AS outcome
             FROM ${jobSource}
-            WHERE (${where}) AND ${latestForName} AND ${notSkipped}
+            WHERE (${where}) AND ${notSuperseded} AND ${notSkipped}
             ORDER BY ${newestFirst}`,
             ...outcomeValues,
-            ...values
+            ...values,
+            supersededIds(sql)
         )
         .toArray() as unknown as ChangeJob[];
 }
@@ -542,16 +556,14 @@ function ranked(kind: SearchKind) {
     )`;
 }
 
-const searchStatement = (folds: number[][]) => `WITH attempts AS (
-        SELECT *, MAX(attempt) OVER (PARTITION BY repo_id, run_id, name) AS latest FROM jobs
-    ), eligible AS (
+const searchStatement = (folds: number[][]) => `WITH eligible AS (
         SELECT jobs.repo_id AS repoId, jobs.run_id AS runId, jobs.job_id AS jobId, jobs.queued_at AS queuedAt,
             repositories.full_name AS repository, COALESCE(${branch}, '') AS branch, COALESCE(${commit}, '') AS sha,
             COALESCE(jobs.workflow_name, '') AS workflow, COALESCE(jobs.name, '') AS name, COALESCE(runs.title, '') AS title,
             runs.pr_number AS prNumber
-        FROM attempts AS jobs
+        FROM jobs
         ${jobJoins}
-        WHERE jobs.attempt = jobs.latest AND ${notSkipped}
+        WHERE (jobs.job_id, jobs.attempt) NOT IN (SELECT value ->> 0, value ->> 1 FROM json_each(?2)) AND ${notSkipped}
     ), source AS MATERIALIZED (
         SELECT *, ${textColumns.map((column) => `${folded(column, folds)} AS ${column}Key`).join(', ')}
         FROM eligible
@@ -560,7 +572,7 @@ const searchStatement = (folds: number[][]) => `WITH attempts AS (
 
 export function searchRecords(sql: SqlStorage, query: string): SearchResults {
     const terms = searchTerms(query);
-    const rows = sql.exec(searchStatement(caseFolds(terms)), JSON.stringify(terms)).toArray() as unknown as SearchRow[];
+    const rows = sql.exec(searchStatement(caseFolds(terms)), JSON.stringify(terms), supersededIds(sql)).toArray() as unknown as SearchRow[];
     const states = changeJobs(
         sql,
         '(jobs.repo_id, jobs.run_id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))',
