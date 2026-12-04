@@ -1,10 +1,13 @@
-import { expect, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from '@tanstack/react-router';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { History } from '../app/components/dashboard/history';
 import { branchUrl } from '../app/lib/jobs';
 import { TooltipProvider } from '../app/components/ui/tooltip';
 import type { Change, Records } from '../app/lib/activity';
+
+mock.module('~/lib/member', () => ({ useMember: () => undefined, useIsAdmin: () => false }));
+
+const { History } = await import('../app/components/dashboard/history');
 
 const job = {
     id: 1,
@@ -28,7 +31,6 @@ const job = {
 };
 
 const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
-await router.load();
 
 const change = {
     key: '5#17',
