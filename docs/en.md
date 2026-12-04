@@ -209,7 +209,7 @@ If you are locked out, delete both secrets.
 
 # Runner version
 
-Each runner image is pinned to one [actions/runner release](https://github.com/actions/runner/releases). GitHub’s just-in-time runners do not update themselves, and GitHub [stops giving jobs](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#runner-software-updates-on-self-hosted-runners) to a runner 63 days after a newer release. From 14 days before then, each new container downloads the latest release from GitHub, checks its SHA-256 and runs that instead. The download is about 220 MB and adds startup time, most on the smallest machine types. **Health** shows the version new runners use. [Updating](#updating) the installation builds the newer runner into the image and ends the download.
+Each runner image is pinned to one [actions/runner release](https://github.com/actions/runner/releases). GitHub’s just-in-time runners do not update themselves, and GitHub [stops giving jobs](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#runner-software-updates-on-self-hosted-runners) to a runner 63 days after a newer release. From 14 days before then, each new container downloads the latest release from GitHub, checks its SHA-256 and runs that instead. The download and unpacking get 30% of the unclaimed timeout, 90 seconds by default; if they fail or run out, the built-in runner starts and **Health** says so. The download is about 220 MB and adds startup time, most on the smallest machine types. **Health** shows the version new runners use. [Updating](#updating) the installation builds the newer runner into the image and ends the download.
 
 # Updating
 
