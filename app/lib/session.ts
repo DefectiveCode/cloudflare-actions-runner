@@ -8,7 +8,7 @@ export const signInPath = '/sign-in';
 const self = 'https://self.invalid';
 
 export function returnPath(requested: string) {
-    if (!requested.startsWith('/')) return;
+    if (!requested.startsWith('/') || !URL.canParse(requested, self)) return;
     const { origin, pathname, search } = new URL(requested, self);
     if (origin === self && !pathname.startsWith('//')) return `${pathname}${search}`;
 }

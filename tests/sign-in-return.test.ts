@@ -36,6 +36,8 @@ test('only a path on this site is ever returned to', () => {
         '/\t/evil.example',
         '/.//evil.example',
         'javascript:alert(1)',
+        '//[',
+        '/\\\\[',
         'team',
         '',
     ]) {
