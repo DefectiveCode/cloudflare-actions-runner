@@ -110,11 +110,11 @@ export function billingMonth(now: number) {
     return { startsAt: start.getTime(), endsAt: addMonths(start, 1).getTime() };
 }
 
-export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped' | 'blocked';
+export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped' | 'blocked' | 'capped';
 
 const labelKey = (repository: string, label: string) => `${repository} ${label}`;
 
-export function queuedRows({ jobs, launches, liveRunners, stalled, blocked }: Snapshot) {
+export function queuedRows({ jobs, launches, liveRunners, stalled, blocked, spending }: Snapshot) {
     const repositories = new Map(launches.map((launch) => [launch.id, launch.repository]));
     const live = new Set(liveRunners.map(({ launchId }) => launchId));
     const held = new Set(launches.filter(({ id }) => live.has(id)).map(({ jobId }) => jobId));
@@ -127,7 +127,7 @@ export function queuedRows({ jobs, launches, liveRunners, stalled, blocked }: Sn
         if (stalled.some((entry) => entry.jobId === job.id)) return 'dropped';
         if (stalled.some((entry) => entry.jobId === null && entry.repository === job.repository && entry.label === job.label)) return 'paused';
         const own = labelKey(job.repository, job.label);
-        if (!unassigned[own]) return 'waiting';
+        if (!unassigned[own]) return spending && spending.spent >= spending.cap ? 'capped' : 'waiting';
         unassigned[own]--;
         return 'starting';
     };

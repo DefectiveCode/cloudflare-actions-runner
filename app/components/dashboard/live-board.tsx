@@ -40,6 +40,7 @@ const queueCopy: Record<QueueState, { label: string; help: string | null }> = {
         help: 'Runners for this job kept going unclaimed past the retry limit, so it no longer launches new ones.',
     },
     blocked: { label: 'Blocked: forked pull request', help: forks.help },
+    capped: { label: 'Spending cap reached', help: null },
 };
 
 const dots: Record<QueueState | 'running', string> = {
@@ -49,6 +50,7 @@ const dots: Record<QueueState | 'running', string> = {
     paused: 'bg-muted-foreground/40',
     dropped: 'bg-muted-foreground/40',
     blocked: 'bg-muted-foreground/40',
+    capped: 'bg-muted-foreground/40',
 };
 
 const rowLimit = 4;
@@ -88,10 +90,14 @@ function JobRow({ job, launch, state, estimate, now, lifetime, onLimits, name = 
                             <span
                                 className={cn(
                                     'text-muted-foreground truncate text-right text-xs font-normal tabular-nums',
-                                    state === 'running' ? 'flex max-w-[72%] justify-end whitespace-pre' : 'max-w-[55%]'
+                                    state === 'running'
+                                        ? 'flex max-w-[72%] justify-end whitespace-pre'
+                                        : state === 'blocked'
+                                          ? 'max-w-[72%]'
+                                          : 'max-w-[55%]'
                                 )}
                             >
-                                {queue && `${queue.label} · ${duration(secondsBetween(job.createdAt, now))}`}
+                                {queue && (state === 'blocked' ? queue.label : `${queue.label} · ${duration(secondsBetween(job.createdAt, now))}`)}
                                 {state === 'running' && (
                                     <>
                                         <span className="sr-only">Running · </span>
@@ -114,7 +120,7 @@ function JobRow({ job, launch, state, estimate, now, lifetime, onLimits, name = 
                 {queue?.help && <Help field={queue.label}>{queue.help}</Help>}
             </div>
             {state === 'blocked' && onLimits && (
-                <Button variant="link" className="h-auto min-h-6 px-2 py-0 text-xs" onClick={onLimits}>
+                <Button variant="link" className="h-auto min-h-6 px-2 py-0 text-xs underline" onClick={onLimits}>
                     Change in runner limits
                 </Button>
             )}

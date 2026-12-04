@@ -823,6 +823,12 @@ test('the snapshot reports month-to-date spend only while a cap is set', async (
     expect(spending!.cap).toBe(1);
     expect(spending!.spent).toBeCloseTo(0.40104, 4);
     expect(new Date(spending!.resetsAt).getUTCDate()).toBe(1);
+
+    await query('INSERT INTO repositories (repo_id, full_name) VALUES (?, ?)', repository.id, repository.full_name);
+    await stub.saveSettings({ ...releaseLimits, spendingCap: 0.1 });
+    await stub.recordRun('own', repository, forkRun(42, repository.id));
+    await stub.recordJob('held', repository, workflowJob as never);
+    expect(queuedRows(await stub.snapshot(1)).map(({ state }) => state)).toEqual(['capped']);
 });
 
 test('the cap is optional and must be greater than zero', () => {
