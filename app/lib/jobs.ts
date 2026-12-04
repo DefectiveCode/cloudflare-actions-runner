@@ -1,4 +1,20 @@
+import { groupBy, sortBy } from 'es-toolkit';
 import type { Job } from './proof';
+
+type Execution = { key: string; attempt: number; id: number };
+
+export function supersededJobs<T extends object>(jobs: readonly T[], identify: (job: T) => Execution): Set<T> {
+    const superseded = new Set<T>();
+    for (const sharing of Object.values(groupBy(jobs, (job) => identify(job).key))) {
+        const oldestFirst = sortBy(sharing, [(job) => identify(job).id]);
+        const current: T[] = [];
+        for (const attempt of Object.values(groupBy(oldestFirst, (job) => identify(job).attempt))) {
+            for (const replaced of current.splice(Math.max(0, current.length - attempt.length))) superseded.add(replaced);
+            current.push(...attempt);
+        }
+    }
+    return superseded;
+}
 
 export const elapsedMs = (start: string, end: string) => Date.parse(end) - Date.parse(start);
 export const secondsBetween = (start: string, end: string) => Math.round(elapsedMs(start, end) / 1000);
