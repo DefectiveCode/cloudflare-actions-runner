@@ -133,6 +133,12 @@ export function displayState({ status, conclusion }: { status: string; conclusio
     return status === 'starting' || status === 'waiting' || status === 'not_run' ? status : 'queued';
 }
 
+export const preferredJob = (jobs: readonly GraphJob[]) =>
+    jobs.find((job) => displayState(job) === 'failed') ?? jobs.find(({ status }) => status === 'in_progress') ?? jobs[0];
+
+export const childName = (node: Pick<GraphNode, 'name'>, { name }: Pick<GraphJob, 'name'>) =>
+    (name.startsWith(`${node.name} `) && name.slice(node.name.length).replace(/^\s*(\/\s*)?/, '')) || name;
+
 export const nodeState = (node: GraphNode): DisplayState => (node.jobs.some((job) => displayState(job) === 'failed') ? 'failed' : displayState(node));
 
 export const edgeState = (node: GraphNode): DisplayState =>

@@ -9,7 +9,7 @@ export function DetailDialog({ trigger, children }: DetailControl & { children: 
         <Dialog>
             <DialogTrigger asChild>{trigger}</DialogTrigger>
             <DialogContent
-                className="max-h-[90dvh] grid-cols-1 overflow-x-hidden overflow-y-auto overscroll-contain sm:max-w-xl"
+                className="max-h-[90dvh] grid-cols-1 overflow-x-hidden overflow-y-auto overscroll-contain sm:max-w-xl md:max-w-3xl"
                 onOpenAutoFocus={(event) => {
                     event.preventDefault();
                     (event.currentTarget as HTMLElement).focus();

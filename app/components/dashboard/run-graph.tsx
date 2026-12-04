@@ -12,15 +12,25 @@ import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
 import { runEdgeStyle, type EdgeStyle } from '~/lib/edge-style';
-import { displayState, displayStates, edgeState, nodeState, stateLabels, type DisplayState, type GraphNode } from '~/lib/graph';
+import {
+    childName,
+    displayState,
+    displayStates,
+    edgeState,
+    nodeState,
+    stateLabels,
+    type DisplayState,
+    type GraphJob,
+    type GraphNode,
+} from '~/lib/graph';
 import { combinedProgress } from '~/lib/estimate';
-import { duration, secondsBetween } from '~/lib/jobs';
+import { duration, quantity, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
 
 const size = { width: 240, height: 76 };
 
-type JobNode = Node<{ node: GraphNode; now: string; selected: boolean; onLogs: (id: string) => void }, 'job'>;
+type JobNode = Node<{ node: GraphNode; now: string; selected: boolean; child: GraphJob | undefined; onLogs: (id: string) => void }, 'job'>;
 
 const tones: Record<DisplayState, string> = {
     running: '[--strong:var(--success)] [--tone:var(--success)]',
@@ -66,8 +76,9 @@ function nodeProgress({ jobs }: GraphNode, now: string) {
     return measured.length ? combinedProgress(measured) : undefined;
 }
 
-function JobCard({ data: { node, now, selected, onLogs } }: NodeProps<JobNode>): ReactNode {
+function JobCard({ data: { node, now, selected, child, onLogs } }: NodeProps<JobNode>): ReactNode {
     const progress = nodeProgress(node, now);
+    const grouped = node.kind !== 'job' && node.jobs.length > 0;
     return (
         <>
             <Handle type="target" position={Position.Left} isConnectable={false} className="opacity-0" />
@@ -90,10 +101,22 @@ function JobCard({ data: { node, now, selected, onLogs } }: NodeProps<JobNode>):
                         <span className="truncate text-sm font-medium" title={node.name}>
                             {node.name}
                         </span>
+                        {grouped && <span className="text-muted-foreground shrink-0 text-xs">· {quantity(node.jobs.length, 'job')}</span>}
                     </span>
-                    <span className={cn('text-muted-foreground w-full text-xs leading-4 tabular-nums', progress ? 'line-clamp-1' : 'line-clamp-2')}>
-                        {summary(node, now)}
-                    </span>
+                    {grouped && selected && child ? (
+                        <span className="bg-primary text-primary-foreground flex max-w-full items-center gap-1.5 self-start rounded px-1.5 py-0.5 text-xs">
+                            <span className="truncate" title={child.name}>
+                                {childName(node, child)}
+                            </span>
+                            <span className="shrink-0 opacity-75">· {stateLabel(child)}</span>
+                        </span>
+                    ) : (
+                        <span
+                            className={cn('text-muted-foreground w-full text-xs leading-4 tabular-nums', progress ? 'line-clamp-1' : 'line-clamp-2')}
+                        >
+                            {summary(node, now)}
+                        </span>
+                    )}
                 </button>
                 {progress && (
                     <div className="nopan pointer-events-none absolute inset-x-3 bottom-1.5" onClick={(event) => event.stopPropagation()}>
@@ -145,12 +168,13 @@ function arrange(structure: string) {
 type CanvasProps = {
     nodes: readonly GraphNode[];
     selected: string | undefined;
+    selectedJob?: GraphJob;
     onSelect: (id: string) => void;
     onLogs: (id: string) => void;
     edge?: EdgeStyle;
 };
 
-export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs, edge = runEdgeStyle }: CanvasProps): ReactNode {
+export default function RunGraphCanvas({ nodes, selected, selectedJob, onSelect, onLogs, edge = runEdgeStyle }: CanvasProps): ReactNode {
     const [opened] = useState(() => new Date().toISOString());
     const now = useNow(opened);
     const reduced = useReducedMotion();
@@ -159,7 +183,7 @@ export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs, edge
     const positions = useMemo(() => arrange(structure), [structure]);
     return (
         <MotionConfig reducedMotion="user">
-            <div className={cn('bg-background', graphBox)}>
+            <div className={cn('bg-card overflow-hidden', graphBox)}>
                 <ReactFlow
                     key={structure}
                     forceColorMode="light"
@@ -169,7 +193,7 @@ export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs, edge
                         position: positions.get(node.id)!,
                         ...size,
                         measured: size,
-                        data: { node, now, selected: node.id === selected, onLogs },
+                        data: { node, now, selected: node.id === selected, child: node.id === selected ? selectedJob : undefined, onLogs },
                     }))}
                     edges={nodes.flatMap((node) =>
                         node.needs.map((need): FlowEdge => ({
@@ -196,11 +220,12 @@ export default function RunGraphCanvas({ nodes, selected, onSelect, onLogs, edge
                     zoomOnScroll={false}
                     zoomOnDoubleClick={false}
                     preventScrolling={false}
+                    proOptions={{ hideAttribution: true }}
                 >
                     <Background variant={BackgroundVariant.Dots} color="var(--border)" gap={20} size={1.5} />
                 </ReactFlow>
             </div>
-            <ul aria-label="Legend" className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            <ul aria-label="Legend" className="text-muted-foreground flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs">
                 {displayStates.map((state) => (
                     <li key={state} className="flex items-center gap-1.5">
                         <StateGlyph state={state} still />

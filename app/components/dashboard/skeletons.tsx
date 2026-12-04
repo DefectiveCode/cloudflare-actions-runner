@@ -18,7 +18,7 @@ function Loading({ label, children, className = 'space-y-6 sm:space-y-10' }: { l
 export function GraphSkeleton(): ReactNode {
     return (
         <div className="space-y-4 sm:space-y-5">
-            <div className={`bg-background flex items-center justify-center gap-14 overflow-hidden p-6 ${graphBox}`}>
+            <div className={`bg-card flex items-center justify-center gap-14 overflow-hidden p-6 ${graphBox}`}>
                 {times(3, (column) => (
                     <div key={column} className="flex flex-col gap-6">
                         {times(column === 1 ? 3 : 1, (row) => (
@@ -27,7 +27,7 @@ export function GraphSkeleton(): ReactNode {
                     </div>
                 ))}
             </div>
-            <Skeleton className="h-4 w-full max-w-xl" />
+            <Skeleton className="mx-auto h-4 w-full max-w-xl" />
         </div>
     );
 }
@@ -57,16 +57,18 @@ function PanelSkeleton(): ReactNode {
     );
 }
 
+export function RunHeaderSkeleton(): ReactNode {
+    return (
+        <div className="space-y-2 p-4 sm:p-5">
+            <Skeleton className="h-[1.9rem] w-96 max-w-full" />
+            <Skeleton className="h-5 w-[36rem] max-w-full" />
+        </div>
+    );
+}
+
 export function RunSkeleton({ selected }: { selected: boolean }): ReactNode {
     return (
         <Loading label="Loading the run" className="space-y-4 sm:space-y-5">
-            <div className="space-y-1.5">
-                <Skeleton className="h-4 w-28" />
-                <Skeleton className="h-[2.4rem] w-64" />
-                <Skeleton className="h-5 w-80 max-w-full" />
-                <Skeleton className="h-4 w-72 max-w-full" />
-                <Skeleton className="h-8 w-96 max-w-full" />
-            </div>
             <GraphSkeleton />
             {selected && <PanelSkeleton />}
         </Loading>

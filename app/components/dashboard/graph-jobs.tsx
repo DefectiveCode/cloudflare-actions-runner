@@ -9,13 +9,13 @@ type GraphJobsProps = { jobs: readonly GraphJob[]; selected: number | undefined;
 
 export function GraphJobs({ jobs, selected, onSelect }: GraphJobsProps): ReactNode {
     return (
-        <ul className="divide-y">
+        <ul className="space-y-0.5">
             {jobs.map((job) => (
                 <li key={job.id} className="flex items-center gap-2 py-1">
                     <Button
                         variant="ghost"
                         aria-pressed={job.id === selected}
-                        className="aria-pressed:bg-accent h-auto min-h-11 min-w-0 flex-1 flex-wrap justify-start gap-x-3 px-2 text-left whitespace-normal"
+                        className="aria-pressed:bg-card aria-pressed:border-primary h-auto min-h-11 min-w-0 flex-1 justify-start gap-x-3 border border-transparent px-2 text-left whitespace-normal aria-pressed:shadow-xs"
                         onClick={() => onSelect(job.id)}
                     >
                         <GraphStatus status={job.status} conclusion={job.conclusion} />

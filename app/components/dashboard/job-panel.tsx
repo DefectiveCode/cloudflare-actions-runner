@@ -1,17 +1,17 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { EstimateBar } from '~/components/dashboard/estimate-bar';
+import { GraphJobs } from '~/components/dashboard/graph-jobs';
 import { GraphStatus, stateLabel } from '~/components/dashboard/graph-status';
 import { JobDialog } from '~/components/dashboard/job-dialog';
 import { LogSkeleton } from '~/components/dashboard/skeletons';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { claimedLaunches, conclusions, type PullRequest, type Snapshot } from '~/lib/activity';
 import { profileText } from '~/lib/cloudflare';
 import { progressOf, progressText } from '~/lib/estimate';
 import type { GraphJob, GraphNode } from '~/lib/graph';
-import { duration, secondsBetween } from '~/lib/jobs';
+import { duration, quantity, secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 
 const JobLog = lazy(() => import('~/components/dashboard/job-log'));
@@ -19,8 +19,6 @@ const JobLog = lazy(() => import('~/components/dashboard/job-log'));
 type Context = { repoId: number; snapshot: Snapshot | undefined; pullRequest: PullRequest | undefined };
 
 const failed = ({ conclusion }: GraphJob) => conclusion !== null && conclusions[conclusion] === 'Job failed';
-
-const preferred = (jobs: readonly GraphJob[]) => jobs.find(failed) ?? jobs.find(({ status }) => status === 'in_progress') ?? jobs[0];
 
 function elapsed({ startedAt, completedAt }: { startedAt: string | null; completedAt: string | null }, now: string) {
     return startedAt ? ` · ${duration(Math.max(0, secondsBetween(startedAt, completedAt ?? now)))}` : '';
@@ -110,10 +108,7 @@ type JobPanelProps = Context & {
 
 export function JobPanel({ node, job, jobId, onSelect, onClose, ...context }: JobPanelProps): ReactNode {
     const earlier = context.snapshot?.jobs.find(({ id }) => id === jobId);
-    const jobs = node?.jobs ?? [];
-    const [initial] = useState(() => preferred(jobs)?.id);
-    const shown = job ?? jobs.find(({ id }) => id === initial) ?? preferred(jobs);
-    const grouped = node && node.kind !== 'job' && jobs.length > 0;
+    const grouped = node && node.kind !== 'job' && node.jobs.length > 0;
     return (
         <Card
             ref={(card) => card?.scrollIntoView({ block: 'nearest' })}
@@ -123,27 +118,26 @@ export function JobPanel({ node, job, jobId, onSelect, onClose, ...context }: Jo
         >
             <CardContent className="space-y-3 px-4">
                 <div className="flex items-start justify-between gap-3">
-                    <h2 className="font-semibold wrap-anywhere">{node?.name ?? 'Job'}</h2>
+                    <div className="min-w-0">
+                        {grouped && <p className="eyebrow">{node.kind === 'matrix' ? 'Matrix' : 'Reusable workflow'}</p>}
+                        <h2 className="font-semibold wrap-anywhere">
+                            {node?.name ?? 'Job'}
+                            {grouped && <span className="text-muted-foreground font-normal"> · {quantity(node.jobs.length, 'job')}</span>}
+                        </h2>
+                    </div>
                     <Button variant="ghost" size="icon-sm" aria-label="Close job panel" onClick={onClose}>
                         <Icon name="xmark" size={14} />
                     </Button>
                 </div>
                 {grouped ? (
-                    <Tabs value={`${shown!.id}`} onValueChange={(value) => onSelect(Number(value))}>
-                        <TabsList className="flex-wrap">
-                            {jobs.map((child) => (
-                                <TabsTrigger key={child.id} value={`${child.id}`}>
-                                    <GraphStatus status={child.status} conclusion={child.conclusion} />
-                                    {child.name}
-                                </TabsTrigger>
-                            ))}
-                        </TabsList>
-                        <TabsContent value={`${shown!.id}`}>
-                            <JobPane key={shown!.id} job={shown!} {...context} />
-                        </TabsContent>
-                    </Tabs>
-                ) : shown ? (
-                    <JobPane key={shown.id} job={shown} {...context} />
+                    <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
+                        <nav aria-label={`Jobs in ${node.name}`} className="bg-muted self-start rounded-lg p-1.5">
+                            <GraphJobs jobs={node.jobs} selected={job?.id} onSelect={onSelect} />
+                        </nav>
+                        <div className="min-w-0">{job && <JobPane key={job.id} job={job} {...context} />}</div>
+                    </div>
+                ) : job ? (
+                    <JobPane key={job.id} job={job} {...context} />
                 ) : (
                     <div className="text-muted-foreground flex flex-wrap items-center gap-3 text-sm">
                         <p>
