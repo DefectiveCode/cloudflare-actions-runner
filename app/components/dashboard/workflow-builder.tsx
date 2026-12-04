@@ -15,7 +15,7 @@ function SizeCard({ value, name, className, children }: { value: Size; name: str
         <RadioGroupItem
             value={value}
             className={cn(
-                'group bg-card text-foreground hover:bg-muted data-[state=checked]:ring-primary flex aspect-auto h-auto w-full flex-col items-start justify-start gap-1 rounded-lg p-3 text-left shadow-none focus-visible:ring-[3px] data-[state=checked]:ring-1',
+                'group bg-card text-foreground border-border hover:bg-muted data-[state=checked]:ring-primary flex aspect-auto h-auto w-full flex-col items-start justify-start gap-1 rounded-lg p-3 text-left shadow-none focus-visible:ring-[3px] data-[state=checked]:ring-1',
                 className
             )}
         >
