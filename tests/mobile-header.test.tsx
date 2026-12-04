@@ -21,3 +21,9 @@ test('the menu button is only for narrow screens', () => {
     expect(markup).toContain('aria-label="Menu"');
     expect(markup).toContain('aria-haspopup="dialog"');
 });
+
+test('the menu drawer is built from the dialog wrappers, with no second set', async () => {
+    const source = await Bun.file('app/components/app/mobile-menu.tsx').text();
+    expect(source).toContain("from '~/components/ui/dialog'");
+    expect(await Bun.file('app/components/ui/sheet.tsx').exists()).toBe(false);
+});
