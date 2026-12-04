@@ -12,7 +12,7 @@ import {
     type Snapshot,
     type Workflow,
 } from '../lib/activity';
-import { groupBy, maxBy, sortBy, uniqBy } from 'es-toolkit';
+import { groupBy, maxBy, sortBy, uniq, uniqBy } from 'es-toolkit';
 import { claimedProblemReasons, runnerVersion } from '../lib/cloudflare';
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
@@ -408,6 +408,23 @@ type Fields = { pullNumbers?: string[]; ids?: string[]; sha?: boolean; text: str
 
 const word = "term.value ->> 'text'";
 
+const textColumns = ['repository', 'branch', 'workflow', 'name', 'title'];
+
+const foldLimit = 64;
+
+function caseFolds(terms: readonly { text: string }[]) {
+    return uniq(terms.flatMap(({ text }) => [...text]))
+        .filter((letter) => letter.codePointAt(0)! > 127)
+        .flatMap((letter) => {
+            const upper = [...letter.toUpperCase()];
+            return upper.length === 1 && upper[0] !== letter ? [[upper[0].codePointAt(0)!, letter.codePointAt(0)!]] : [];
+        })
+        .slice(0, foldLimit);
+}
+
+const folded = (column: string, folds: number[][]) =>
+    folds.reduce((expression, [upper, lower]) => `replace(${expression}, char(${upper}), char(${lower}))`, `lower(${column})`);
+
 function matchRank({ pullNumbers = [], ids = [], sha, text }: Fields) {
     const numbers = [...pullNumbers.map((column) => [column, "term.value ->> 'pull'"]), ...ids.map((column) => [column, "term.value ->> 'id'"])];
     const hex = `length(${word}) >= 4`;
@@ -416,13 +433,13 @@ function matchRank({ pullNumbers = [], ids = [], sha, text }: Fields) {
     const exact = [...numbers.map(([column, value]) => `CAST(${column} AS TEXT) = ${value}`), ...(sha ? [`${hex} AND sha = ${word}`] : [])];
     return `CASE
         ${exact.length ? `WHEN ${exact.join(' OR ')} THEN 0` : ''}
-        WHEN ${text.map((column) => `lower(${column}) = ${word}`).join(' OR ')} THEN 1
+        WHEN ${text.map((column) => `${column}Key = ${word}`).join(' OR ')} THEN 1
         WHEN ${tests(
             (column, value) => `instr(${column}, ${value}) = 1`,
-            (column) => `instr(lower(${column}), ${word}) = 1`,
+            (column) => `instr(${column}Key, ${word}) = 1`,
             [`${hex} AND instr(sha, ${word}) = 1`]
         )} THEN 2
-        WHEN ${text.map((column) => `instr(lower(${column}), ${word}) > 0`).join(' OR ')} THEN 3
+        WHEN ${text.map((column) => `instr(${column}Key, ${word}) > 0`).join(' OR ')} THEN 3
     END`;
 }
 
@@ -467,9 +484,9 @@ function ranked(kind: SearchKind) {
     )`;
 }
 
-const searchStatement = `WITH attempts AS (
+const searchStatement = (folds: number[][]) => `WITH attempts AS (
         SELECT *, MAX(attempt) OVER (PARTITION BY repo_id, run_id, name) AS latest FROM jobs
-    ), source AS MATERIALIZED (
+    ), eligible AS (
         SELECT jobs.repo_id AS repoId, jobs.run_id AS runId, jobs.job_id AS jobId, jobs.queued_at AS queuedAt,
             repositories.full_name AS repository, COALESCE(${branch}, '') AS branch, COALESCE(${commit}, '') AS sha,
             COALESCE(jobs.workflow_name, '') AS workflow, COALESCE(jobs.name, '') AS name, COALESCE(runs.title, '') AS title,
@@ -477,11 +494,15 @@ const searchStatement = `WITH attempts AS (
         FROM attempts AS jobs
         ${jobJoins}
         WHERE jobs.attempt = jobs.latest AND ${notSkipped}
+    ), source AS MATERIALIZED (
+        SELECT *, ${textColumns.map((column) => `${folded(column, folds)} AS ${column}Key`).join(', ')}
+        FROM eligible
     )
     ${(Object.keys(searchKinds) as SearchKind[]).map(ranked).join(' UNION ALL ')}`;
 
 export function searchRecords(sql: SqlStorage, query: string): SearchResults {
-    const rows = sql.exec(searchStatement, JSON.stringify(searchTerms(query))).toArray() as unknown as SearchRow[];
+    const terms = searchTerms(query);
+    const rows = sql.exec(searchStatement(caseFolds(terms)), JSON.stringify(terms)).toArray() as unknown as SearchRow[];
     const states = changeJobs(
         sql,
         '(jobs.repo_id, jobs.run_id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))',

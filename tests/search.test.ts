@@ -261,3 +261,20 @@ test('a job that a partial rerun did not repeat stays findable, and a repeated o
     expect((await search('3020')).runs).toMatchObject([{ runId: 3020, result: 'Succeeded' }]);
     await unseed();
 });
+
+test('case is ignored for accented and other non-ASCII letters', async () => {
+    await seed(3030, { name: 'Éclair ÅNGSTRÖM', branch: 'ΔΟΚΙΜΗ', title: 'Über schnell' });
+    for (const term of ['éclair', 'ÉCLAIR', 'ångström', 'Ångström']) expect([term, jobIds((await search(term)).jobs)]).toEqual([term, [3030]]);
+    expect(branches((await search('δοκιμη')).branches)).toEqual(['ΔΟΚΙΜΗ']);
+    expect(runIds((await search('über')).runs)).toEqual([3030]);
+    await unseed();
+});
+
+test('a query of many different non-ASCII letters matches a whole alphabet and never overflows the statement', async () => {
+    const alphabet = 'абвгдежзийклмнопрстуфхцчшщъыьэюя αβγδεζηθικλμνξοπρστυφχψω';
+    await seed(3040, { name: alphabet.toUpperCase() });
+    expect(jobIds((await search(alphabet)).jobs)).toEqual([3040]);
+    const beyond = Array.from({ length: 100 }, (_, index) => String.fromCodePoint(0x101 + index * 2)).join('');
+    expect(jobIds((await search(beyond)).jobs)).toEqual([]);
+    await unseed();
+});
