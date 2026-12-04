@@ -226,13 +226,13 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
                 rows={[
                     ['Failed job attempts', current.failedAttempts, previous.failedAttempts],
                     ['Re-run attempts', current.reruns, previous.reruns],
-                    ['Failed, then passed on a re-run of the same commit', current.recovered, previous.recovered],
+                    ['Failed, then passed again on the same commit', current.recovered, previous.recovered],
                 ]}
             />
             {recovered.length > 0 && (
                 <>
                     <Heading as="h2" style={heading}>
-                        Passed on a re-run
+                        Passed after failing
                     </Heading>
                     <DataTable columns={['Job']} rows={recovered.map((job) => [where(job)])} />
                 </>

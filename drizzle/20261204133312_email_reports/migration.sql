@@ -22,3 +22,5 @@ CREATE TABLE `email_sends` (
 	CONSTRAINT `email_sends_pk` PRIMARY KEY(`type`, `period`, `user_id`),
 	CONSTRAINT `fk_email_sends_user_id_user_id_fk` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
 );
+--> statement-breakpoint
+CREATE INDEX `jobs_commit` ON `jobs` (`repo_id`,`head_sha`);

@@ -127,9 +127,9 @@ export function readPeriod(sql: SqlStorage, from: number, to: number) {
     };
 }
 
-export function readRunHistory(sql: SqlStorage, runs: readonly { repoId: number; runId: number }[]) {
-    const where = '(jobs.repo_id, jobs.run_id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))';
-    const keys = JSON.stringify(runs.map(({ repoId, runId }) => [repoId, runId]));
+export function readCommitHistory(sql: SqlStorage, commits: readonly { repoId: number; headSha: string }[]) {
+    const where = '(jobs.repo_id, jobs.head_sha) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))';
+    const keys = JSON.stringify(commits.map(({ repoId, headSha }) => [repoId, headSha]));
     return { jobs: records(sql, where, keys).jobs, launches: launchRecords(sql, where, keys) };
 }
 

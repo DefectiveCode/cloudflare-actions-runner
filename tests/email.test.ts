@@ -180,6 +180,44 @@ test('the report counts each logical job by its latest attempt, and cost and re-
     ]);
 });
 
+test('a failure followed by a pass in another run of the same commit is a recovery in the period the pass fell', async () => {
+    const { owner } = await mailbox('flaky');
+    const at = (offset: number) => new Date(monday - 7 * day + offset * 60_000).toISOString();
+    let next = 0;
+    const job = async (sha: string, workflow: string, name: string, conclusion: string, start: number) => {
+        const id = ++next;
+        await owner.recordRun(`run-${id}`, repository, { ...workflowRun, id, head_sha: sha } as never);
+        await owner.recordJob(`job-${id}`, repository, {
+            ...workflowJob,
+            id,
+            run_id: id,
+            head_sha: sha,
+            workflow_name: workflow,
+            name,
+            labels: [runnerLabel(id, 'standard-2')],
+            status: 'completed',
+            conclusion,
+            created_at: at(start),
+            started_at: at(start),
+            completed_at: at(start + 5),
+            runner_id: id,
+        } as never);
+        return id;
+    };
+    await job('aaa', 'CI', 'e2e', 'failure', -3000);
+    const recovery = await job('aaa', 'CI', 'e2e', 'success', 100);
+    await job('bbb', 'CI', 'e2e', 'failure', 200);
+    await job('ccc', 'CI', 'e2e', 'success', 300);
+    await job('ddd', 'CI', 'e2e', 'failure', 400);
+    await job('ddd', 'Nightly', 'e2e', 'success', 500);
+    await job('eee', 'CI', 'e2e', 'success', 600);
+    await job('eee', 'CI', 'e2e', 'failure', 700);
+
+    const report = await owner.report({ previous: monday - 14 * day, from: monday - 7 * day, to: monday });
+    expect([report.current.recovered, report.previous.recovered]).toEqual([1, 0]);
+    expect(report.recovered.map(({ runId }) => runId)).toEqual([recovery]);
+});
+
 test('email stays off until a test send succeeds, and only the emailed link confirms an address', async () => {
     const { owner } = await mailbox('verify');
     await owner.addMember('vic', 'viewer');

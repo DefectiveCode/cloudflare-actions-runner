@@ -3,7 +3,7 @@ import { claimedLaunches, isProblem, problemReasons, result, summarize, type Rec
 import { secondsBetween, started } from '../lib/jobs';
 import type { Job } from '../lib/proof';
 import type { ReportWindow } from '../lib/schedule';
-import { readPeriod, readRunHistory } from './queries';
+import { readCommitHistory, readPeriod } from './queries';
 
 const listed = 5;
 
@@ -43,23 +43,28 @@ const jobRef = ({ repoId, runId, repository, workflowName, name, displayTitle, b
 
 const jobKey = ({ repoId, workflowName, name }: Job) => JSON.stringify([repoId, workflowName, name]);
 
+const execution = ({ runId, attempt }: Job) => `${runId}:${attempt}`;
+
 function recoveredJobs(sql: SqlStorage, jobs: readonly Job[]) {
-    const reruns = jobs.filter((job) => job.attempt > 1);
-    const history = readRunHistory(
+    const history = readCommitHistory(
         sql,
-        uniqBy(reruns, ({ repoId, runId }) => `${repoId}:${runId}`)
+        uniqBy(jobs, ({ repoId, headSha }) => `${repoId}:${headSha}`)
     );
     const claimed = claimedLaunches(history.launches);
-    const inPeriod = new Set(reruns.map(({ id, attempt }) => `${id}:${attempt}`));
-    const sameJob = groupBy(history.jobs, ({ repoId, runId, name }) => JSON.stringify([repoId, runId, name]));
-    return Object.values(sameJob).flatMap((attempts) => {
-        const ordered = sortBy(attempts, ['attempt']);
-        const failedAt = ordered.findIndex((job) => result(job, claimed.get(job.id)) === 'Job failed');
-        if (failedAt === -1) return [];
-        const passed = ordered
-            .slice(failedAt + 1)
-            .find((job) => job.attempt > ordered[failedAt].attempt && result(job, claimed.get(job.id)) === 'Succeeded');
-        return passed && inPeriod.has(`${passed.id}:${passed.attempt}`) ? [passed] : [];
+    const outcome = (job: Job) => result(job, claimed.get(job.id));
+    const inPeriod = new Set(jobs.map(({ id, attempt }) => `${id}:${attempt}`));
+    const sameJob = groupBy(history.jobs, ({ repoId, headSha, workflowName, name }) => JSON.stringify([repoId, headSha, workflowName, name]));
+    return Object.values(sameJob).flatMap((executions) => {
+        const decided = sortBy(
+            executions.filter((job) => ['Succeeded', 'Job failed'].includes(outcome(job))),
+            ['completedAt', 'attempt']
+        );
+        const passed = decided.find((job, index) => {
+            const before = decided[index - 1];
+            if (!before || !inPeriod.has(`${job.id}:${job.attempt}`)) return false;
+            return outcome(before) === 'Job failed' && outcome(job) === 'Succeeded' && execution(before) !== execution(job);
+        });
+        return passed ? [passed] : [];
     });
 }
 

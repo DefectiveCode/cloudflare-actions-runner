@@ -80,6 +80,7 @@ export const jobs = sqliteTable(
         index('jobs_status_queued_at').on(table.status, table.queuedAt),
         index('jobs_runner').on(table.repoId, table.runnerId),
         index('jobs_run').on(table.repoId, table.runId),
+        index('jobs_commit').on(table.repoId, table.headSha),
         index('jobs_rerun')
             .on(table.repoId, table.runId)
             .where(sql`attempt > 1`),

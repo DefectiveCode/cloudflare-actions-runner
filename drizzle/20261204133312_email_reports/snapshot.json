@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "7c3c6f98-6391-4c1c-9cd0-00d4eac93933",
+  "id": "d26b923d-6e96-4643-be5a-e2bb34cebde2",
   "prevIds": [
     "74940a69-980b-4350-b4fd-5be015cb16bc"
   ],
@@ -1496,6 +1496,24 @@
         },
         {
           "value": "run_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "jobs",
+      "name": "jobs_commit",
+      "columns": [
+        {
+          "value": "repo_id",
+          "isExpression": false
+        },
+        {
+          "value": "head_sha",
           "isExpression": false
         }
       ],
