@@ -185,38 +185,44 @@ test('a failure followed by a pass in another run of the same commit is a recove
     const { owner } = await mailbox('flaky');
     const at = (offset: number) => new Date(monday - 7 * day + offset * 60_000).toISOString();
     let next = 0;
-    const job = async (sha: string, workflow: string, name: string, conclusion: string, start: number) => {
+    const job = async (sha: string, file: string, name: string, conclusion: string, start: number, minutes = 5) => {
         const id = ++next;
-        await owner.recordRun(`run-${id}`, repository, { ...workflowRun, id, head_sha: sha } as never);
+        const path = `.github/workflows/${file}.yml@refs/heads/main`;
+        await owner.recordRun(`run-${id}`, repository, { ...workflowRun, id, head_sha: sha, path } as never);
         await owner.recordJob(`job-${id}`, repository, {
             ...workflowJob,
             id,
             run_id: id,
             head_sha: sha,
-            workflow_name: workflow,
+            workflow_name: 'CI',
             name,
             labels: [runnerLabel(id, 'standard-2')],
             status: 'completed',
             conclusion,
             created_at: at(start),
             started_at: at(start),
-            completed_at: at(start + 5),
+            completed_at: at(start + minutes),
             runner_id: id,
         } as never);
         return id;
     };
-    await job('aaa', 'CI', 'e2e', 'failure', -3000);
-    const recovery = await job('aaa', 'CI', 'e2e', 'success', 100);
-    await job('bbb', 'CI', 'e2e', 'failure', 200);
-    await job('ccc', 'CI', 'e2e', 'success', 300);
-    await job('ddd', 'CI', 'e2e', 'failure', 400);
-    await job('ddd', 'Nightly', 'e2e', 'success', 500);
-    await job('eee', 'CI', 'e2e', 'success', 600);
-    await job('eee', 'CI', 'e2e', 'failure', 700);
+    const week = 7 * 24 * 60;
+    await job('aaa', 'ci', 'e2e', 'failure', -3000);
+    const recovery = await job('aaa', 'ci', 'e2e', 'success', 100);
+    await job('bbb', 'ci', 'e2e', 'failure', 200);
+    await job('ccc', 'ci', 'e2e', 'success', 300);
+    await job('ddd', 'ci', 'e2e', 'failure', 400);
+    await job('ddd', 'nightly', 'e2e', 'success', 500);
+    await job('eee', 'ci', 'e2e', 'success', 600);
+    await job('eee', 'ci', 'e2e', 'failure', 700);
+    await job('fff', 'ci', 'e2e', 'failure', -2000);
+    const straddling = await job('fff', 'ci', 'e2e', 'success', -5, 10);
+    await job('ggg', 'ci', 'e2e', 'failure', 800);
+    await job('ggg', 'ci', 'e2e', 'success', week - 5);
 
     const report = await owner.report({ previous: monday - 14 * day, from: monday - 7 * day, to: monday });
-    expect([report.current.recovered, report.previous.recovered]).toEqual([1, 0]);
-    expect(report.recovered.map(({ runId }) => runId)).toEqual([recovery]);
+    expect([report.current.recovered, report.previous.recovered]).toEqual([2, 0]);
+    expect(report.recovered.map(({ runId }) => runId).sort((a, b) => a - b)).toEqual([recovery, straddling]);
 });
 
 test('the report period is selected through the launch-time and queue-time indexes', async () => {

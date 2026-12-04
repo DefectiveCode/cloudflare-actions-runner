@@ -1,9 +1,9 @@
 import { countBy, groupBy, median, sortBy, uniqBy } from 'es-toolkit';
-import { claimedLaunches, isProblem, problemReasons, result, summarize, type Records } from '../lib/activity';
+import { claimedLaunches, conclusions, isProblem, problemReasons, result, summarize, type Records } from '../lib/activity';
 import { secondsBetween, started } from '../lib/jobs';
 import type { Job } from '../lib/proof';
 import type { ReportWindow } from '../lib/schedule';
-import { readCommitHistory, readPeriod } from './queries';
+import { readCommitHistory, readCompleted, readPeriod } from './queries';
 
 const listed = 5;
 
@@ -45,7 +45,8 @@ const jobKey = ({ repoId, workflowName, name }: Job) => JSON.stringify([repoId, 
 
 const execution = ({ runId, attempt }: Job) => `${runId}:${attempt}`;
 
-function recoveredJobs(sql: SqlStorage, jobs: readonly Job[]) {
+function recoveredJobs(sql: SqlStorage, from: number, to: number) {
+    const jobs = readCompleted(sql, from, to).filter((job) => conclusions[job.conclusion!] === 'Succeeded');
     const history = readCommitHistory(
         sql,
         uniqBy(jobs, ({ repoId, headSha }) => `${repoId}:${headSha}`)
@@ -53,7 +54,9 @@ function recoveredJobs(sql: SqlStorage, jobs: readonly Job[]) {
     const claimed = claimedLaunches(history.launches);
     const outcome = (job: Job) => result(job, claimed.get(job.id));
     const inPeriod = new Set(jobs.map(({ id, attempt }) => `${id}:${attempt}`));
-    const sameJob = groupBy(history.jobs, ({ repoId, headSha, workflowName, name }) => JSON.stringify([repoId, headSha, workflowName, name]));
+    const sameJob = groupBy(history.jobs, ({ repoId, headSha, workflowPath, workflowName, name }) =>
+        JSON.stringify([repoId, headSha, workflowPath.split('@')[0] || workflowName, name])
+    );
     return Object.values(sameJob).flatMap((executions) => {
         const decided = sortBy(
             executions.filter((job) => ['Succeeded', 'Job failed'].includes(outcome(job))),
@@ -90,10 +93,11 @@ const failedJobs = (jobs: readonly Job[], { launches }: Records) => {
     return jobs.filter((job) => result(job, claimed.get(job.id)) === 'Job failed');
 };
 
-function totals(sql: SqlStorage, records: ReturnType<typeof readPeriod>, now: string) {
+function totals(sql: SqlStorage, from: number, to: number, now: string) {
+    const records = readPeriod(sql, from, to);
     const { run, succeeded, failed, canceled, problems, cost } = summarize({ jobs: records.latest, launches: records.launches }, now);
     const failedAttempts = failedJobs(records.jobs, records).length;
-    const recovered = recoveredJobs(sql, records.jobs);
+    const recovered = recoveredJobs(sql, from, to);
     const reruns = uniqBy(
         records.jobs.filter((job) => job.attempt > 1),
         ({ repoId, runId, attempt }) => `${repoId}:${runId}:${attempt}`
@@ -101,18 +105,20 @@ function totals(sql: SqlStorage, records: ReturnType<typeof readPeriod>, now: st
     const decided = run - canceled;
     const successRate = decided ? succeeded / decided : null;
     const values: Totals = { run, succeeded, failed, failedAttempts, canceled, problems, cost, successRate, reruns, recovered: recovered.length };
-    return { values, recovered };
+    return { values, recovered, records };
 }
 
 export function readReport(sql: SqlStorage, { previous, from, to }: ReportWindow, now = new Date().toISOString()): Report {
-    const records = readPeriod(sql, from, to);
-    const before = readPeriod(sql, previous, from);
-    const current = totals(sql, records, now);
+    const current = totals(sql, from, to, now);
+    const before = totals(sql, previous, from, now);
+    const { records } = current;
     const failed = failedJobs(records.latest, records);
-    const earlier = new Map(workflowDurations(before.jobs).map((workflow) => [`${workflow.repository} ${workflow.workflow}`, workflow.seconds]));
+    const earlier = new Map(
+        workflowDurations(before.records.jobs).map((workflow) => [`${workflow.repository} ${workflow.workflow}`, workflow.seconds])
+    );
     return {
         current: current.values,
-        previous: totals(sql, before, now).values,
+        previous: before.values,
         empty: !records.jobs.length && !records.launches.length,
         failures: sortBy(Object.values(groupBy(failed, jobKey)), [(own) => -own.length])
             .slice(0, listed)

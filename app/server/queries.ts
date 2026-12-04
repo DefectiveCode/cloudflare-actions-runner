@@ -135,6 +135,13 @@ export function readPeriod(sql: SqlStorage, from: number, to: number) {
     };
 }
 
+const longestRunMs = 35 * 24 * 60 * 60 * 1000;
+
+export const completedWithin =
+    "jobs.status = 'completed' AND jobs.queued_at >= ? AND jobs.queued_at < ? AND jobs.completed_at >= ? AND jobs.completed_at < ?";
+
+export const readCompleted = (sql: SqlStorage, from: number, to: number) => records(sql, completedWithin, from - longestRunMs, to, from, to).jobs;
+
 export function readCommitHistory(sql: SqlStorage, commits: readonly { repoId: number; headSha: string }[]) {
     const where = '(jobs.repo_id, jobs.head_sha) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))';
     const keys = JSON.stringify(commits.map(({ repoId, headSha }) => [repoId, headSha]));
