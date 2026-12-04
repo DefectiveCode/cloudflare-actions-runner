@@ -10,7 +10,11 @@ export const updatingRetry = {
     retryDelay: updatingRetryMs,
 };
 
-type Retried = { invalidate: () => Promise<void>; state: { matches: readonly { status: string }[] } };
+type Retried = {
+    invalidate: () => Promise<void>;
+    subscribe: (event: 'onResolved', listener: () => void) => () => void;
+    state: { matches: readonly { status: string }[] };
+};
 
 const routeRetries = new WeakMap<Retried, number>();
 
@@ -19,5 +23,9 @@ export const routeMayRetry = (router: Retried) => (routeRetries.get(router) ?? 0
 export async function retryRoute(router: Retried) {
     routeRetries.set(router, (routeRetries.get(router) ?? 0) + 1);
     await router.invalidate();
-    if (router.state.matches.every(({ status }) => status === 'success')) routeRetries.delete(router);
 }
+
+export const watchRouteRetries = (router: Retried) =>
+    router.subscribe('onResolved', () => {
+        if (router.state.matches.every(({ status }) => status === 'success')) routeRetries.delete(router);
+    });

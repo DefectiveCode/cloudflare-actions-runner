@@ -3,7 +3,7 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from '@tanstack/react-router';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { RouteError } from '../app/components/app/route-error';
-import { isUpdating, retryRoute, routeMayRetry, updatingRetries, updatingRetry, updatingRetryMs } from '../app/lib/updating';
+import { isUpdating, retryRoute, routeMayRetry, updatingRetries, updatingRetry, updatingRetryMs, watchRouteRetries } from '../app/lib/updating';
 import { start } from './runtime';
 
 const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
@@ -75,6 +75,7 @@ async function failingApp() {
         }),
         history: createMemoryHistory(),
     });
+    watchRouteRetries(app);
     await app.load();
     return { app, deploy, status: () => app.state.matches[0].status };
 }
@@ -130,4 +131,13 @@ test('a query such as the runner output stays pending through retries and then s
     expect(seen.slice(1, -1).every((state) => state === 'pending updating')).toBe(true);
     expect(seen.at(-1)).toBe('success');
     expect(attempts).toBe(6);
+});
+
+test('any route that resolves afterwards, such as a navigation, restores the retries', async () => {
+    const { app, deploy } = await failingApp();
+    for (let attempt = 0; attempt < updatingRetries; attempt++) await retryRoute(app);
+    expect(routeMayRetry(app)).toBe(false);
+    deploy.done = true;
+    await app.invalidate();
+    expect(routeMayRetry(app)).toBe(true);
 });
