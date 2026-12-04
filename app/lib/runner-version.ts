@@ -1,12 +1,13 @@
 export type RunnerRelease = Readonly<{ version: string; publishedAt: string; sha256?: string }>;
 
-export type RunnerDownload = Readonly<{ version: string; sha256: string }>;
+export type RunnerDownload = Readonly<{ version: string; sha256: string; seconds: number }>;
 
 export type RunnerSupport = Readonly<{ state: 'current' | 'behind' | 'downloading' | 'unsupported'; latest: string; deadline: string | null }>;
 
 export const staleAfterDays = 7;
 export const supportDays = 63;
 export const downloadLeadDays = 14;
+const downloadShareOfUnclaimed = 0.3;
 
 export const runnerPolicyUrl =
     'https://docs.github.com/en/actions/reference/runners/self-hosted-runners#runner-software-updates-on-self-hosted-runners';
@@ -33,8 +34,14 @@ export function runnerSupport(installed: string, releases: readonly RunnerReleas
     };
 }
 
-export function runnerDownload(installed: string, releases: readonly RunnerRelease[], now: string): RunnerDownload | undefined {
+export function runnerDownload(
+    installed: string,
+    releases: readonly RunnerRelease[],
+    now: string,
+    unclaimedMinutes: number
+): RunnerDownload | undefined {
     const support = runnerSupport(installed, releases, now);
     if (support?.state !== 'downloading') return;
-    return { version: support.latest, sha256: releases.find(({ version }) => version === support.latest)!.sha256! };
+    const { sha256 } = releases.find(({ version }) => version === support.latest)!;
+    return { version: support.latest, sha256: sha256!, seconds: Math.round(unclaimedMinutes * 60 * downloadShareOfUnclaimed) };
 }

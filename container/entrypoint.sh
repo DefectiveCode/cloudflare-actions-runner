@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-log=/tmp/runner.log
-daemon_log=/tmp/dockerd.log
+log=${TMPDIR:-/tmp}/runner.log
+daemon_log=${TMPDIR:-/tmp}/dockerd.log
 exec 3>&1
 exec > >(tee -a "$log") 2>&1
 
 send() {
-    tail --bytes=16384 "$log" | curl --silent --max-time 5 --data-binary @- http://192.0.2.1/ > /dev/null
+    tail -c 16384 "$log" | curl --silent --max-time 5 --data-binary @- http://192.0.2.1/ > /dev/null
 }
 
 report() {
@@ -31,7 +31,7 @@ daemon=$!
 until docker info > /dev/null 2>&1; do
     if [ ! -d "/proc/$daemon" ]; then
         echo "The Docker daemon exited during startup:"
-        tail --lines=20 "$daemon_log"
+        tail -n 20 "$daemon_log"
         finish 1
     fi
     sleep 1
@@ -40,7 +40,7 @@ done
 if [ -n "$RUNNER_DOWNLOAD_VERSION" ]; then
     archive=/tmp/actions-runner.tar.gz
     url="https://github.com/actions/runner/releases/download/v$RUNNER_DOWNLOAD_VERSION/actions-runner-linux-x64-$RUNNER_DOWNLOAD_VERSION.tar.gz"
-    if curl --fail --silent --show-error --location --output "$archive" "$url" && echo "$RUNNER_DOWNLOAD_SHA256  $archive" | sha256sum --check --status; then
+    if curl --fail --silent --show-error --location --connect-timeout 10 --max-time "$RUNNER_DOWNLOAD_SECONDS" --output "$archive" "$url" && echo "$RUNNER_DOWNLOAD_SHA256  $archive" | sha256sum --check --status -; then
         rm -rf bin externals
         tar xzf "$archive"
         echo "Downloaded runner $RUNNER_DOWNLOAD_VERSION"

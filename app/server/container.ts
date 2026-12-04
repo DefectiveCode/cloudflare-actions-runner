@@ -41,7 +41,11 @@ export class Runner extends DurableObject<Env> {
                 ACTIONS_RUNNER_INPUT_JITCONFIG: jitConfig,
                 ACTIONS_RUNNER_RETURN_VERSION_DEPRECATED_EXIT_CODE: '1',
                 ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT: '0',
-                ...(download && { RUNNER_DOWNLOAD_VERSION: download.version, RUNNER_DOWNLOAD_SHA256: download.sha256 }),
+                ...(download && {
+                    RUNNER_DOWNLOAD_VERSION: download.version,
+                    RUNNER_DOWNLOAD_SHA256: download.sha256,
+                    RUNNER_DOWNLOAD_SECONDS: String(download.seconds),
+                }),
             },
             enableInternet: true,
         });

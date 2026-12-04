@@ -759,7 +759,11 @@ test('once the built-in runner nears the end of support, new containers are told
     await stub.seedReleases([{ version: '999.0.0', publishedAt: '2020-01-01T00:00:00Z', sha256: 'archive-digest' }]);
     await send(1);
     const [{ name }] = await launches();
-    expect((await starts(name))[0].env).toMatchObject({ RUNNER_DOWNLOAD_VERSION: '999.0.0', RUNNER_DOWNLOAD_SHA256: 'archive-digest' });
+    expect((await starts(name))[0].env).toMatchObject({
+        RUNNER_DOWNLOAD_VERSION: '999.0.0',
+        RUNNER_DOWNLOAD_SHA256: 'archive-digest',
+        RUNNER_DOWNLOAD_SECONDS: '90',
+    });
     expect((await stub.snapshot(1)).installation).toMatchObject({ runnerVersion: '999.0.0', runnerSupport: { state: 'downloading' } });
 });
 

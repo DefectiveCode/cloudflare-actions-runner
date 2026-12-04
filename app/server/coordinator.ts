@@ -1115,7 +1115,7 @@ export class Coordinator extends DurableObject<Env> {
             .exec<{ stop_by: number }>('UPDATE launches SET runner_id = ? WHERE name = ? RETURNING stop_by', runnerId, name)
             .one();
         const releases = this.ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [];
-        const download = runnerDownload(runnerVersion, releases, new Date().toISOString());
+        const download = runnerDownload(runnerVersion, releases, new Date().toISOString(), this.currentSettings().unclaimed);
         await this.within(this.env.RUNNERS.getByName(name).start(encodedJitConfig, instance, lifetimeMs, stop_by, download)).catch(async (error) => {
             if (!(await this.running(name))) this.recordExit(name);
             throw error;
