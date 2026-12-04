@@ -112,7 +112,7 @@ test('a claim session can do nothing but create the app and sign in with GitHub'
     const again = await (await server('startManifest', held, 'POST', { organization: 'DefectiveCode', name: 'second' })).text();
     expect(again).toContain('already exists');
     for (const path of ['/', '/team', '/setup', '/uninstall', '/github/installed?installation_id=99', `/artifacts/${repository.id}/11`]) {
-        expect([path, (await page(path, held))[1]]).toEqual([path, '/sign-in']);
+        expect([path, new URL((await page(path, held))[1]!, base).pathname]).toEqual([path, '/sign-in']);
     }
     const live = await runtime.dispatchFetch(`${base.origin}${livePath}`, { headers: { Upgrade: 'websocket', Origin: base.origin, Cookie: held } });
     expect(live.status).toBe(401);

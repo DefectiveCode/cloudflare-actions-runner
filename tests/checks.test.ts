@@ -131,6 +131,7 @@ test('every workflow run on a commit shares one check, which completes when the 
     expect(last.output.title).toStartWith('2 jobs on Cloudflare · 1m 46s · ');
     expect(last.output.summary).toContain(`### ${workflowJob.workflow_name}`);
     expect(last.output.summary).toContain('### Release');
+    expect(last.output.summary).toStartWith(`## Finished: 2 succeeded\n\n**[Open in Defective Runners →](${last.details_url})**`);
     expect(last.output.summary).toContain(`| [job 2](${commitUrl}/43?job=2) |`);
 });
 

@@ -1,4 +1,4 @@
-import { redirect } from '@tanstack/react-router';
+import { isRedirect, redirect } from '@tanstack/react-router';
 import { createMiddleware, createServerFn, createServerOnlyFn } from '@tanstack/react-start';
 import { deleteCookie, getRequestHeader, getRequestUrl, setCookie, setResponseStatus } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
@@ -55,6 +55,12 @@ export const requireAppCreator = createMiddleware({ type: 'function' }).server(a
 export const verifyMember = createServerFn({ method: 'GET' })
     .middleware([requireMember])
     .handler(({ context }) => ({ member: context.member, resetOwnerEnabled: bindings().RESET_OWNER === 'true' }));
+
+export const signedInMember = ({ location }: { location: { href: string } }) =>
+    verifyMember().catch((error) => {
+        if (!isRedirect(error) || error.options.to !== signInPath || location.href === '/') throw error;
+        throw redirect({ to: signInPath, search: { redirect: location.href } });
+    });
 
 export const getGate = createServerFn({ method: 'GET' }).handler(async () => {
     const claim = await coordinator().claimant(getRequestHeader('cookie') ?? '');

@@ -1,4 +1,4 @@
-import { groupBy, minBy } from 'es-toolkit';
+import { countBy, groupBy, minBy } from 'es-toolkit';
 import { claimedLaunches, isProblem, money, problemReasons, result, totalCost, type Launch } from './activity';
 import { companyDomain, productName } from './brand';
 import { claimedProblemReasons, profileText } from './cloudflare';
@@ -62,7 +62,19 @@ const explanations = {
     pending: 'This check follows our runners only. Whether the workflows pass is reported by GitHub’s own checks.',
 };
 
-export function checkOutput({ runs, now, url }: CheckSource, { conclusion }: CheckState) {
+const counted: Partial<Record<ReturnType<typeof outcomes>[number], string>> = {
+    'Job failed': 'failed',
+    'Runner problem': 'lost to a runner problem',
+};
+
+function headline(runs: readonly CheckRun[], { status }: CheckState) {
+    if (status === 'queued') return 'Waiting for a runner';
+    if (status === 'in_progress') return 'Running on Cloudflare';
+    const totals = Object.entries(countBy(runs.flatMap(outcomes), (outcome) => counted[outcome] ?? outcome.toLowerCase()));
+    return `Finished: ${totals.map(([outcome, total]) => `${total} ${outcome}`).join(', ')}`;
+}
+
+export function checkOutput({ runs, now, url }: CheckSource, { status, conclusion }: CheckState) {
     const jobs = runs.flatMap((run) => run.jobs);
     const launches = runs.flatMap((run) => run.launches);
     const claimed = claimedLaunches(launches);
@@ -80,7 +92,8 @@ export function checkOutput({ runs, now, url }: CheckSource, { conclusion }: Che
     const events = new Set(runs.map((run) => run.event).filter(Boolean));
     const heading = (run: CheckRun) => `${inline(workflowLabel(run))}${events.size > 1 && run.event ? ` (${inline(run.event)})` : ''}`;
     const groups = Object.values(groupBy(runs, heading));
-    let summary = explanations[conclusion ?? 'pending'];
+    const page = `${url}/${checkRunId(runs)}`;
+    let summary = `## ${headline(runs, { status, conclusion })}\n\n**[Open in ${productName} →](${page})**\n\n${explanations[conclusion ?? 'pending']}`;
     const append = <T>(items: readonly T[], line: (item: T) => string, rest: (left: number) => string) => {
         for (const [index, item] of items.entries()) {
             const next = line(item);
