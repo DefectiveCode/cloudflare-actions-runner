@@ -61,14 +61,17 @@ const newestFirst = 'jobs.queued_at DESC, jobs.job_id DESC, jobs.attempt DESC';
 
 const notSuperseded = '(jobs.job_id, jobs.attempt) NOT IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))';
 
-export const rerunJobsSql = (where: string) => `SELECT repo_id AS repoId, run_id AS runId, job_id AS id, name, attempt FROM jobs
+export const rerunJobsSql = (where: string) => `SELECT repo_id AS repoId, run_id AS runId, job_id AS id, name, attempt, conclusion FROM jobs
     WHERE (repo_id, run_id) IN (SELECT repo_id, run_id FROM jobs WHERE attempt > 1 AND ${where})`;
 
 function supersededIds(sql: SqlStorage, where = '1', ...values: SqlStorageValue[]) {
     const rows = sql
-        .exec<{ repoId: number; runId: number; id: number; name: string | null; attempt: number }>(rerunJobsSql(where), ...values)
+        .exec<{ repoId: number; runId: number; id: number; name: string | null; attempt: number; conclusion: string | null }>(
+            rerunJobsSql(where),
+            ...values
+        )
         .toArray();
-    const superseded = supersededJobs(rows, ({ repoId, runId, id, name, attempt }) => ({ key: `${repoId}/${runId}/${name}`, attempt, id }));
+    const superseded = supersededJobs(rows, ({ repoId, runId, name, ...job }) => ({ key: `${repoId}/${runId}/${name}`, ...job }));
     return JSON.stringify([...superseded].map(({ id, attempt }) => [id, attempt]));
 }
 

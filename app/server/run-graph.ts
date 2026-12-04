@@ -32,7 +32,12 @@ async function fetchRun(client: Octokit, owner: string, repo: string, runId: num
         client.request('GET /repos/{owner}/{repo}/actions/runs/{run_id}', target),
         composePaginateRest(client, 'GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs', { ...target, filter: 'all', per_page: 100 }),
     ]);
-    const superseded = supersededJobs(listed, ({ id, name, run_attempt }) => ({ key: name, attempt: run_attempt ?? 1, id: Number(id) }));
+    const superseded = supersededJobs(listed, ({ id, name, run_attempt, conclusion }) => ({
+        key: name,
+        attempt: run_attempt ?? 1,
+        id: Number(id),
+        conclusion,
+    }));
     return { run, listed: listed.filter((job) => !superseded.has(job)) };
 }
 

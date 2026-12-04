@@ -1,6 +1,7 @@
 import { maxBy } from 'es-toolkit';
 import { conclusions, type PullRequest } from './activity';
 import type { Estimate } from './estimate';
+import { rerunConclusions } from './jobs';
 
 export type NodeKind = 'job' | 'matrix' | 'reusable';
 
@@ -64,7 +65,7 @@ export type RunGraph = Readonly<{
     reason: string | null;
 }>;
 
-const conclusionPrecedence = ['failure', 'timed_out', 'startup_failure', 'cancelled', 'action_required', 'success'];
+const conclusionPrecedence = [...rerunConclusions, 'action_required', 'success'];
 
 function rank({ name, pattern, kind }: NodeDefinition, job: string) {
     const tier = (value: number, length: number) => value * 10_000 + length;
