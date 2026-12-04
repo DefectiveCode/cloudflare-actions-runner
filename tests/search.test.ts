@@ -110,6 +110,39 @@ beforeAll(async () => {
 
 afterAll(() => runtime.dispose());
 
+async function seed(
+    id: number,
+    values: { name?: string; attempt?: number; branch?: string; title?: string; pr?: number; run?: number; at?: number }
+) {
+    const { name = 'build', attempt = 1, branch = 'extra', title = 'Extra', pr, run = id, at = id } = values;
+    const sql = await storage(runtime, 'TestCoordinator', 'search');
+    await sql.exec(
+        'INSERT OR IGNORE INTO runs (repo_id, run_id, attempt, head_branch, head_sha, title, pr_number) VALUES (1, ?, ?, ?, ?, ?, ?)',
+        run,
+        attempt,
+        branch,
+        'f00d',
+        title,
+        pr ?? (null as never)
+    );
+    await sql.exec(
+        `INSERT INTO jobs (repo_id, job_id, attempt, run_id, name, status, conclusion, queued_at, workflow_name, head_branch, head_sha)
+        VALUES (1, ?, ?, ?, ?, 'completed', 'success', ?, 'CI', ?, 'f00d')`,
+        id,
+        attempt,
+        run,
+        name,
+        at,
+        branch
+    );
+}
+
+async function unseed() {
+    const sql = await storage(runtime, 'TestCoordinator', 'search');
+    await sql.exec('DELETE FROM jobs WHERE job_id >= 3000 AND job_id < 4000');
+    await sql.exec('DELETE FROM runs WHERE run_id >= 3000 AND run_id < 4000');
+}
+
 const search = async (term: string) => (await stub.search(term)) as unknown as SearchResults;
 const runIds = (hits: SearchHit[]) => hits.map(({ runId }) => runId);
 const jobIds = (hits: SearchHit[]) => hits.map(({ jobId }) => jobId);
@@ -139,7 +172,7 @@ test('a bare number also finds run and job IDs, and a hash keeps it to pull requ
 test('a commit is found by its full SHA or a prefix of four or more characters, never from the middle', async () => {
     for (const term of [hex('abcd1234'), 'ABCD1234', 'abcd']) {
         const found = await search(term);
-        expect([term, found.pullRequests[0].runId, runIds(found.runs)[0], jobIds(found.jobs)[0]]).toEqual([term, 501, 500, 9001]);
+        expect([term, found.pullRequests[0].runId, runIds(found.runs)[0], jobIds(found.jobs)[0]]).toEqual([term, 500, 500, 9001]);
     }
     expect(runIds((await search('abcd')).runs)).toEqual([500]);
     expect(runIds((await search('abc')).runs)).toEqual([]);
@@ -200,4 +233,21 @@ test('queued jobs are found, only the latest attempt shows, skipped jobs never d
         searchLimits.jobs,
         searchLimits.branches,
     ]);
+});
+
+test('a group opens the member that matched, preferring the better match over a newer one', async () => {
+    await seed(3001, { run: 3001, pr: 77, title: 'zebra', branch: 'topic' });
+    await seed(3002, { run: 3002, pr: 77, title: 'zebra crossing', branch: 'topic' });
+    await seed(3003, { run: 3003, pr: 77, title: 'unrelated', branch: 'topic' });
+    expect((await search('zebra')).pullRequests.map(({ runId }) => runId)).toEqual([3001]);
+    expect((await search('crossing')).pullRequests.map(({ runId }) => runId)).toEqual([3002]);
+    expect((await search('topic')).pullRequests.map(({ runId }) => runId)).toEqual([3003]);
+    await unseed();
+});
+
+test('an exact pull request number outranks a newer branch with that exact name', async () => {
+    await seed(3010, { pr: 88, branch: '12', at: 1_900_000_000_000 });
+    expect((await search('12')).pullRequests.map(({ prNumber }) => prNumber).slice(0, 2)).toEqual([12, 88]);
+    expect(runIds((await search('12')).runs).slice(0, 3)).toEqual([501, 500, 3010]);
+    await unseed();
 });

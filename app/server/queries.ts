@@ -407,18 +407,16 @@ function matchRank({ pullNumbers = [], ids = [], sha, text }: Fields) {
     const hex = `length(${word}) >= 4`;
     const tests = (number: (column: string, value: string) => string, string: (column: string) => string, commit: string[]) =>
         [...numbers.map(([column, value]) => number(column, value)), ...text.map(string), ...(sha ? commit : [])].join(' OR ');
+    const exact = [...numbers.map(([column, value]) => `CAST(${column} AS TEXT) = ${value}`), ...(sha ? [`${hex} AND sha = ${word}`] : [])];
     return `CASE
-        WHEN ${tests(
-            (column, value) => `CAST(${column} AS TEXT) = ${value}`,
-            (column) => `lower(${column}) = ${word}`,
-            [`${hex} AND sha = ${word}`]
-        )} THEN 0
+        ${exact.length ? `WHEN ${exact.join(' OR ')} THEN 0` : ''}
+        WHEN ${text.map((column) => `lower(${column}) = ${word}`).join(' OR ')} THEN 1
         WHEN ${tests(
             (column, value) => `instr(${column}, ${value}) = 1`,
             (column) => `instr(lower(${column}), ${word}) = 1`,
             [`${hex} AND instr(sha, ${word}) = 1`]
-        )} THEN 1
-        WHEN ${text.map((column) => `instr(lower(${column}), ${word}) > 0`).join(' OR ')} THEN 2
+        )} THEN 2
+        WHEN ${text.map((column) => `instr(lower(${column}), ${word}) > 0`).join(' OR ')} THEN 3
     END`;
 }
 
@@ -445,14 +443,14 @@ function ranked(sql: SqlStorage, group: string, where: string, fields: Fields, l
                 FROM source
                 WHERE ${where}
             ), grouped AS (
-                SELECT *, MIN(score) OVER same AS best, ROW_NUMBER() OVER (same ORDER BY runId DESC, jobId DESC) AS position
+                SELECT *, ROW_NUMBER() OVER (PARTITION BY repoId, ${group} ORDER BY score, queuedAt DESC, runId DESC, jobId DESC) AS position
                 FROM scored
-                WINDOW same AS (PARTITION BY repoId, ${group})
+                WHERE score IS NOT NULL
             )
             SELECT repoId, repository, runId, jobId, branch, sha, workflow, name, title, prNumber, queuedAt
             FROM grouped
-            WHERE position = 1 AND best IS NOT NULL
-            ORDER BY best, queuedAt DESC, runId DESC, jobId DESC
+            WHERE position = 1
+            ORDER BY score, queuedAt DESC, runId DESC, jobId DESC
             LIMIT ?`,
             terms,
             limit
