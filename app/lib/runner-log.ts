@@ -1,10 +1,11 @@
+import { stripVTControlCharacters } from 'node:util';
+
 export const runnerLogLimit = 16 * 1024;
 
 export type RunnerOutput = Readonly<{ log: string | null; exit: string | null }>;
 
 export const cleanRunnerLog = (log: string) =>
-    log
-        .replace(/\x1b\[[\d;?]*[a-zA-Z]/g, '')
+    stripVTControlCharacters(log)
         .replace(/\r\n?/g, '\n')
         .replace(/\uFFFD|[^\P{Cc}\n\t]/gu, '');
 

@@ -855,3 +855,16 @@ test('a release list cached without digests is read again at the next start rath
     await check(restarted);
     expect(await restarted.releaseCheckCount()).toBe(1);
 });
+
+test('a release that has become hidden keeps the last update on show', async () => {
+    const { stub } = await installation('releases-hidden');
+    const check = async () => {
+        await stub.makeTickDue();
+        await stub.tick();
+        await stub.releasesSettled();
+    };
+    await check();
+    await stub.hideProduct();
+    await check();
+    expect((await stub.snapshot(1)).installation.update).toMatchObject({ latest: '999.0.0' });
+});

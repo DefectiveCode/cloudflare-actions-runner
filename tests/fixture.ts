@@ -88,6 +88,7 @@ export class AdmissionCoordinator extends TestCoordinator {
     protected holding?: PromiseWithResolvers<void>;
     protected releaseChecks = 0;
     protected failingReleases = false;
+    protected productHidden = false;
     protected holdingReleases?: PromiseWithResolvers<void>;
     protected removals?: string[];
     protected checkRequests: CheckRequest[] = [];
@@ -118,7 +119,10 @@ export class AdmissionCoordinator extends TestCoordinator {
         },
         queuedJobs: async () => [],
         findUser: async () => null,
-        productRelease: async () => ({ version: '999.0.0', url: 'https://github.com/DefectiveCode/cloudflare-actions-runner/releases/tag/v999.0.0' }),
+        productRelease: async () =>
+            this.productHidden
+                ? null
+                : { version: '999.0.0', url: 'https://github.com/DefectiveCode/cloudflare-actions-runner/releases/tag/v999.0.0' },
         runnerReleases: async () => {
             this.releaseChecks++;
             if (this.holdingReleases) await this.holdingReleases.promise;
@@ -151,6 +155,11 @@ export class AdmissionCoordinator extends TestCoordinator {
 
     async seedReleases(releases: object[]) {
         this.ctx.storage.kv.put('runner_releases', releases);
+    }
+
+    async hideProduct() {
+        this.productHidden = true;
+        this.ctx.storage.kv.put('product_next_check', 0);
     }
 
     async failReleases() {

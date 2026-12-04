@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { version } from '../package.json';
 import { UpdateBanner } from '../app/components/dashboard/update-banner';
 import { githubSlug, productRepository, productUpdate } from '../app/lib/product';
-import { disconnected } from '../app/server/github';
+import { connectGitHub, disconnected } from '../app/server/github';
+import { privateKey } from './github-api';
 import type { TestCoordinator } from './fixture';
 import { bundle, coordinator, start } from './runtime';
 
@@ -49,4 +50,17 @@ test('the Coordinator offers an upgrade only for a release newer than this insta
     expect(await owner.upgradeFor(release(version))).toBeNull();
     expect(await owner.upgradeFor(release('10.0.0'))).toEqual(release('10.0.0'));
     await runtime.dispose();
+});
+
+test('a connected installation reads the product release without its credentials, and only a semantic version counts', async () => {
+    answer(200, { tag_name: 'v9.1.0', html_url: release('9.1.0').url });
+    const connected = connectGitHub({ appId: 1, privateKey: privateKey('pkcs8'), installationId: 2 });
+    expect(await connected.productRelease()).toEqual(release('9.1.0'));
+    expect(fetched!.mock.calls).toHaveLength(1);
+    expect(new Headers((fetched!.mock.calls[0][1] as RequestInit).headers).has('authorization')).toBe(false);
+    expect(productUpdate(release(`${version}-rc.1`), undefined)).toBeNull();
+    fetched!.mockRestore();
+
+    answer(200, { tag_name: 'nightly', html_url: release('nightly').url });
+    expect(await disconnected.productRelease()).toBeNull();
 });

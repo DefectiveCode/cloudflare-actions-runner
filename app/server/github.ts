@@ -3,6 +3,7 @@ import { Octokit } from '@octokit/core';
 import { RequestError } from '@octokit/request-error';
 import { limitAsync, memoize, shuffle } from 'es-toolkit';
 import { createPrivateKey } from 'node:crypto';
+import valid from 'semver/functions/valid';
 import { runnerVersion } from '../lib/cloudflare';
 import { compareAccess, type AppGrants, type InstalledAccess } from '../lib/github-app';
 import { productRepository, type ProductRelease } from '../lib/product';
@@ -123,10 +124,13 @@ async function runnerReleases(client: Octokit = new TimedOctokit()): Promise<Run
         });
 }
 
-async function productRelease(client: Octokit = new TimedOctokit()): Promise<ProductRelease | null> {
+async function productRelease(): Promise<ProductRelease | null> {
     const [owner, repo] = productRepository.split('/');
-    return client.request('GET /repos/{owner}/{repo}/releases/latest', { owner, repo }).then(
-        ({ data }) => ({ version: data.tag_name.replace(/^v/, ''), url: data.html_url }),
+    return new TimedOctokit().request('GET /repos/{owner}/{repo}/releases/latest', { owner, repo }).then(
+        ({ data }) => {
+            const version = valid(data.tag_name);
+            return version === null ? null : { version, url: data.html_url };
+        },
         (error) => {
             if (error instanceof RequestError && error.status === 404) return null;
             throw error;
@@ -233,7 +237,7 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
         },
         findUser: async (login: string) => findUser(login, await octokit()),
         runnerReleases: async () => runnerReleases(await octokit()),
-        productRelease: async () => productRelease(await octokit()),
+        productRelease: () => productRelease(),
         uninstall: () => deletion(app.octokit.request('DELETE /app/installations/{installation_id}', { installation_id: installationId })),
         queuedJobs,
         async publishCheck({ owner, repo, checkRunId, headSha, ...fields }: CheckRequest) {

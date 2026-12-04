@@ -722,7 +722,7 @@ export class Coordinator extends DurableObject<Env> {
         if (Date.now() < (kv.get<number>(due) ?? 0)) return;
         await this.within(read()).then(
             (found) => {
-                kv.put(key, found);
+                if (found !== null) kv.put(key, found);
                 kv.put(due, Date.now() + releaseCheckMs);
                 this.changed();
             },

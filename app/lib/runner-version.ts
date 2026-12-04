@@ -1,3 +1,5 @@
+import gt from 'semver/functions/gt';
+
 export type RunnerRelease = Readonly<{ version: string; publishedAt: string; sha256?: string | null }>;
 
 export type RunnerDownload = Readonly<{ version: string; sha256: string; seconds: number; expired: boolean }>;
@@ -21,13 +23,9 @@ export const runnerReleaseUrl = (version: string) => `https://github.com/actions
 
 const day = 86_400_000;
 
-export const compareVersions = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
+const newest = (releases: readonly RunnerRelease[]) => releases.reduce((best, release) => (gt(release.version, best.version) ? release : best));
 
-const newest = (releases: readonly RunnerRelease[]) =>
-    releases.reduce((best, release) => (compareVersions(release.version, best.version) > 0 ? release : best));
-
-const newerThan = (version: string, releases: readonly RunnerRelease[]) =>
-    releases.filter((release) => compareVersions(release.version, version) > 0);
+const newerThan = (version: string, releases: readonly RunnerRelease[]) => releases.filter((release) => gt(release.version, version));
 
 const supportEnds = (version: string, releases: readonly RunnerRelease[]) =>
     Math.min(...newerThan(version, releases).map(({ publishedAt }) => Date.parse(publishedAt))) + supportDays * day;
