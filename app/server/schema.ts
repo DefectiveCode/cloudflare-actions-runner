@@ -114,6 +114,8 @@ export const launches = sqliteTable(
         retryAt: integer('retry_at'),
         exitedAt: integer('exited_at'),
         exitPending: integer('exit_pending'),
+        log: text(),
+        exitDetail: text('exit_detail'),
     },
     (table) => [
         primaryKey({ columns: [table.name], name: 'launches_pk' }),

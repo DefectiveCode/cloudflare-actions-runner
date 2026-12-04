@@ -3,6 +3,8 @@ import { containerInstance, type Profile } from '../lib/cloudflare';
 import type { RunnerDownload } from '../lib/runner-version';
 import { installation } from './coordinator';
 import type { Env } from './env';
+import { exitText } from '../lib/runner-log';
+import { runnerLogAddress, type RunnerLogBinding } from './runner-log';
 
 type Launch = { lifetimeMs: number };
 
@@ -38,11 +40,14 @@ export class Runner extends DurableObject<Env> {
             env: {
                 ACTIONS_RUNNER_INPUT_JITCONFIG: jitConfig,
                 ACTIONS_RUNNER_RETURN_VERSION_DEPRECATED_EXIT_CODE: '1',
+                ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT: '0',
                 ...(download && { RUNNER_DOWNLOAD_VERSION: download.version, RUNNER_DOWNLOAD_SHA256: download.sha256 }),
             },
             enableInternet: true,
         });
         this.ctx.waitUntil(this.observeExit(container));
+        const { RunnerLog } = this.ctx.exports as unknown as { RunnerLog: RunnerLogBinding };
+        await container.interceptOutboundHttp(runnerLogAddress, RunnerLog({ props: { name: this.ctx.id.name! } }));
         await container.setInactivityTimeout(inactivityTimeout(lifetimeMs));
     }
 
@@ -69,7 +74,8 @@ export class Runner extends DurableObject<Env> {
     }
 
     protected async observeExit(container: Container) {
-        const exit = () => (container.running ? undefined : installation(this.env).exited(this.ctx.id.name!));
-        await container.monitor().then(exit, exit);
+        const exit = (error?: Error) =>
+            container.running ? undefined : installation(this.env).exited(this.ctx.id.name!, error && exitText(error));
+        await container.monitor().then(() => exit(), exit);
     }
 }

@@ -1,4 +1,5 @@
 import { Runner } from '../app/server/container';
+export { RunnerLog } from '../app/server/runner-log';
 import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
 import type { CheckRequest, GitHubClient, JitRequest } from '../app/server/github';
 import { route } from '../app/server/route';
@@ -274,6 +275,7 @@ function fakeContainer(ctx: DurableObjectState) {
     const starts: ContainerStartupOptions[] = [];
     const exit = Promise.withResolvers<void>();
     let jitConfig: unknown;
+    const intercepts = new Map<string, Fetcher>();
     const container = {
         running: false,
         images: { base: 'test-image' },
@@ -287,6 +289,9 @@ function fakeContainer(ctx: DurableObjectState) {
         setInactivityTimeout: async (durationMs: number) => {
             if (durationMs > 6 * 60 * 60 * 1000) throw new Error('Inactivity timeout above the platform maximum');
             if (jitConfig === 'test-late-rejection') throw new Error('Inactivity timeout fixture failure');
+        },
+        interceptOutboundHttp: async (address: string, binding: Fetcher) => {
+            intercepts.set(address, binding);
         },
         monitor: () => {
             if (jitConfig === 'test-early-exit') {
@@ -314,16 +319,23 @@ function fakeContainer(ctx: DurableObjectState) {
         },
     };
     Object.defineProperty(ctx, 'container', { value: container });
-    return starts;
+    return { starts, intercepts };
 }
 
 export class TestContainer extends Runner {
     protected started: ContainerStartupOptions[];
 
     constructor(ctx: DurableObjectState, env: Env) {
-        const started = fakeContainer(ctx);
+        const { starts, intercepts } = fakeContainer(ctx);
         super(ctx, env);
-        this.started = started;
+        this.started = starts;
+        this.intercepts = intercepts;
+    }
+
+    protected intercepts: Map<string, Fetcher>;
+
+    async report(log: string) {
+        await this.intercepts.get('192.0.2.1')!.fetch('http://192.0.2.1/', { method: 'POST', body: log });
     }
 
     async starts() {

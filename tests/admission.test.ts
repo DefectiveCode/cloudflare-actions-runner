@@ -76,7 +76,7 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
         labels: ['cloudflare=42/runner=standard-3'],
     });
     expect(await starts(first[0].name)).toEqual([
-        { image: 'test-image', instance: 'standard-3', env: { ACTIONS_RUNNER_INPUT_JITCONFIG: `jit-${first[0].name}`, ACTIONS_RUNNER_RETURN_VERSION_DEPRECATED_EXIT_CODE: '1' }, enableInternet: true },
+        { image: 'test-image', instance: 'standard-3', env: { ACTIONS_RUNNER_INPUT_JITCONFIG: `jit-${first[0].name}`, ACTIONS_RUNNER_RETURN_VERSION_DEPRECATED_EXIT_CODE: '1', ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT: '0' }, enableInternet: true },
     ]);
 
     await send(1, {}, repository, 'delivery-0');
@@ -752,4 +752,29 @@ test('once the built-in runner nears the end of support, new containers are told
     const [{ name }] = await launches();
     expect((await starts(name))[0].env).toMatchObject({ RUNNER_DOWNLOAD_VERSION: '999.0.0', RUNNER_DOWNLOAD_SHA256: 'archive-digest' });
     expect((await stub.snapshot(1)).installation).toMatchObject({ runnerVersion: '999.0.0', runnerSupport: { state: 'downloading' } });
+});
+
+test('a runner’s reported output stays with a problem launch and is dropped once the runner completes its job', async () => {
+    const host = await boot();
+    const { stub, send, launches, container, until } = await installation('installation', host);
+    await send(1);
+    await send(2);
+    const [good, bad] = await launches();
+    await container(good.name).report('good output');
+    await container(bad.name).report('first report');
+    await container(bad.name).report('\x1b[31mlast report\x1b[0m');
+    expect(await stub.runnerOutput(String(bad.name))).toEqual({ log: 'last report', exit: null });
+
+    await send(2, running(bad.runner_id));
+    await container(bad.name).exit();
+    await stub.exited(String(bad.name), 'The container exited with code 1.');
+    await send(1, running(good.runner_id));
+    await send(1, { ...done, runner_id: good.runner_id });
+    await until(async () => (await launches()).every((row) => row.stopped_at !== null));
+    await container(bad.name).report('too late');
+    await stub.makeTickDue();
+    await stub.tick();
+    expect(await stub.runnerOutput(String(good.name))).toEqual({ log: null, exit: null });
+    expect(await stub.runnerOutput(String(bad.name))).toEqual({ log: 'last report', exit: 'The container exited with code 1.' });
+    await host.dispose();
 });

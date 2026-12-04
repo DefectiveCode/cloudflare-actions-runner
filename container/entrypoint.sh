@@ -1,8 +1,39 @@
 #!/usr/bin/env bash
-sudo dockerd &
+log=/tmp/runner.log
+daemon_log=/tmp/dockerd.log
+exec 3>&1
+exec > >(tee -a "$log") 2>&1
+
+send() {
+    tail --bytes=16384 "$log" | curl --silent --max-time 5 --data-binary @- http://192.0.2.1/ > /dev/null
+}
+
+report() {
+    local sent=0 size
+    while sleep 30; do
+        size=$(stat --format=%s "$log")
+        [ "$size" != "$sent" ] && send && sent=$size
+    done
+}
+
+report &
+reporter=$!
+
+finish() {
+    sleep 1
+    kill "$reporter"
+    send
+    exit "$1"
+}
+
+sudo dockerd > >(tee "$daemon_log" >&3) 2>&1 &
 daemon=$!
 until docker info > /dev/null 2>&1; do
-    [ -d "/proc/$daemon" ] || exit 1
+    if [ ! -d "/proc/$daemon" ]; then
+        echo "The Docker daemon exited during startup:"
+        tail --lines=20 "$daemon_log"
+        finish 1
+    fi
     sleep 1
 done
 
@@ -19,4 +50,13 @@ if [ -n "$RUNNER_DOWNLOAD_VERSION" ]; then
     rm -f "$archive"
 fi
 
-exec ./run.sh
+./run.sh &
+runner=$!
+trap 'kill -TERM "$runner"' TERM INT
+wait "$runner"
+code=$?
+while kill -0 "$runner" 2> /dev/null; do
+    wait "$runner"
+    code=$?
+done
+finish "$code"

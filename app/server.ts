@@ -4,6 +4,7 @@ import type { Env } from './server/env';
 
 export { Runner } from './server/container';
 export { Coordinator as Controller } from './server/coordinator';
+export { RunnerLog } from './server/runner-log';
 
 async function serve(request: Request, env: Env) {
     if (request.method === 'GET' || request.method === 'HEAD') {

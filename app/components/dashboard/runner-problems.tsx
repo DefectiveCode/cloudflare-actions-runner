@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { RepositoryLink } from '~/components/app/github-link';
 import { DetailDialog, Section } from '~/components/dashboard/detail-dialog';
 import { Field, Help, Truncated } from '~/components/dashboard/job-field';
+import { RunnerOutputView } from '~/components/dashboard/runner-output';
+import { LogSkeleton } from '~/components/dashboard/skeletons';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
@@ -11,8 +14,20 @@ import { instanceSpec, profileText } from '~/lib/cloudflare';
 import { useDates } from '~/lib/dates';
 import { duration, secondsBetween } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
+import { runnerOutputQuery } from '~/lib/snapshot';
 
 const problemCostHelp = `Estimated compute of the launches in this period that ended as a runner problem: the container failed to start, no job claimed it in time, it hit the maximum lifetime before its job finished, or it was lost mid-job. Runners that finished their job are not counted, even when the job failed. ${costHelp}`;
+
+function RunnerOutputSection({ name }: { name: string }): ReactNode {
+    const { data, error } = useQuery(runnerOutputQuery(name));
+    if (data) return <RunnerOutputView {...data} />;
+    if (!error) return <LogSkeleton />;
+    return (
+        <p role="status" className="text-muted-foreground text-sm">
+            {error.message}
+        </p>
+    );
+}
 
 function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job: Job | undefined; snapshotAt: string }): ReactNode {
     const reason = problemReasons[launch.stopReason];
@@ -75,6 +90,9 @@ function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job
                         {money(cost(launch, snapshotAt))}
                     </Field>
                 </dl>
+            </Section>
+            <Section title="Runner output">
+                <RunnerOutputSection name={launch.runnerName} />
             </Section>
         </DetailDialog>
     );

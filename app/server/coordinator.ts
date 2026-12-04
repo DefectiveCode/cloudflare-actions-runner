@@ -14,6 +14,7 @@ import { historyRows, type HistoryQuery } from '../lib/search';
 import { authPath, changedMessage, claimCookie, profileMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
 import type { ProductRelease } from '../lib/product';
+import type { RunnerOutput } from '../lib/runner-log';
 import { runnerDownload, type RunnerRelease } from '../lib/runner-version';
 import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
@@ -480,8 +481,22 @@ export class Coordinator extends DurableObject<Env> {
         await this.reconcile();
     }
 
-    async exited(name: string) {
-        if (!this.ctx.storage.sql.exec('SELECT 1 FROM launches WHERE name = ?', name).toArray().length) return;
+    async saveRunnerLog(name: string, log: string) {
+        this.ctx.storage.sql.exec('UPDATE launches SET log = ? WHERE name = ? AND stopped_at IS NULL', log, name);
+    }
+
+    async runnerOutput(name: string): Promise<RunnerOutput> {
+        const [output] = this.ctx.storage.sql.exec<RunnerOutput>('SELECT log, exit_detail AS exit FROM launches WHERE name = ?', name).toArray();
+        return output ?? { log: null, exit: null };
+    }
+
+    async exited(name: string, detail?: string) {
+        const known = this.ctx.storage.sql.exec(
+            'UPDATE launches SET exit_detail = COALESCE(exit_detail, ?) WHERE name = ? RETURNING name',
+            detail ?? null,
+            name
+        );
+        if (!known.toArray().length) return;
         this.recordExit(name);
         await this.arm();
     }
@@ -668,6 +683,7 @@ export class Coordinator extends DurableObject<Env> {
         await this.arm();
         await this.maintain(decisions);
         pruneChecks(this.ctx.storage);
+        this.ctx.storage.sql.exec("UPDATE launches SET log = NULL WHERE stop_reason = 'completed' AND log IS NOT NULL");
         if (tickDue) this.checkReleases();
         if (tickDue)
             await this.backfillQueued(() => this.within(this.github.queuedJobs())).catch((error) => console.error('Backfill skipped', error));

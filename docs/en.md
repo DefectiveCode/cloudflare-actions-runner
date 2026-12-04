@@ -280,6 +280,8 @@ The dashboard lists runners that failed for reasons other than your workflow.
 | Hit time limit  | The runner reached its maximum lifetime while its job was still running.   | Raise the maximum lifetime, or use a larger instance type.                                                                              |
 | Runner lost     | The container stopped or stopped responding while its job was running.     | Memory and disk use. Try a larger instance type.                                                                                        |
 
+Choose a problem to see the runner’s own output. Each container sends the last 16 KB it wrote to your Worker every 30 seconds and again when it stops by itself, through an address [intercepted inside Cloudflare](https://developers.cloudflare.com/containers/configuration/outbound-traffic/). A container that never started, or that Cloudflare killed before its first report, leaves none. Anything running in the job can write to this output, so read it as the job’s own. It is kept with the launch and dropped for runners that finished their job.
+
 A runner that fails to start or is never claimed is retried with a growing delay. After more failures than your retry limit, that label is paused and probed with one runner every five minutes until one succeeds or you save the limits.
 
 ## A job stays queued
