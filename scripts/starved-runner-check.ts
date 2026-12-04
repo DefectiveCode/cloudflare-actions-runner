@@ -123,7 +123,7 @@ if (job.runner_name) launches.add(job.runner_name);
 if (!launches.size) fail('INCONCLUSIVE: no runner was ever registered for this run', 2);
 
 const step = job.steps.find(({ name }) => name === starvingStep);
-const { output: jobLog } = await attempt(stopBy, ['gh', 'api', `repos/${repo}/actions/jobs/${job.id}/logs`]);
+const { output: jobLog } = await attempt(stopBy, ['gh', 'api', '--allow-escape-sequences', `repos/${repo}/actions/jobs/${job.id}/logs`]);
 const stepLog = jobLog.split('##[group]Run ').find((section) => section.startsWith(starvingScript)) ?? '';
 if (step?.conclusion !== 'failure' || !exhaustion.test(stepLog)) {
     fail(`FAIL: memory exhaustion was not shown (job ${job.conclusion}, ${starvingStep}: ${step?.conclusion ?? 'not run'})`);
