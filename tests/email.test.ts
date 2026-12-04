@@ -74,7 +74,7 @@ test('reports are due at 08:00 local time and cover whole local days across dayl
 
 test('untrusted names are escaped in the HTML and cannot break the subject', async () => {
     const hostile = '<img src=x onerror=alert(1)>\r\nBcc: victim@example.com';
-    const totals = { run: 1, succeeded: 0, failed: 1, canceled: 0, problems: 0, cost: 0, successRate: 0, reruns: 0, recovered: 0 };
+    const totals = { run: 1, succeeded: 0, failed: 1, failedAttempts: 1, canceled: 0, problems: 0, cost: 0, successRate: 0, reruns: 0, recovered: 0 };
     const job = { repoId: 1, runId: 2, repository: 'acme/widgets', workflow: hostile, job: hostile, ref: hostile };
     const { html } = await renderReport({
         origin,
@@ -110,7 +110,7 @@ test('untrusted names are escaped in the HTML and cannot break the subject', asy
     expect(report.subject).toBe('acme Bcc: victim@example.com weekly runner report: 22 Feb to 28 Feb');
 });
 
-test('the report counts jobs, failures, runner problems, cost, re-runs and flaky jobs like the dashboard does', async () => {
+test('the report counts each logical job by its latest attempt, and cost and re-run signals by every attempt', async () => {
     const { owner, sql } = await mailbox('numbers');
     const at = (offset: number) => new Date(monday - 7 * day + offset * 60_000).toISOString();
     let next = 0;
@@ -158,12 +158,13 @@ test('the report counts jobs, failures, runner problems, cost, re-runs and flaky
     const report = await owner.report({ previous: monday - 14 * day, from: monday - 7 * day, to: monday });
 
     expect(report.current).toMatchObject({
-        run: 6,
+        run: 4,
         succeeded: 2,
-        failed: 3,
+        failed: 1,
+        failedAttempts: 3,
         canceled: 1,
         problems: 1,
-        successRate: 0.4,
+        successRate: 2 / 3,
         reruns: 2,
         recovered: 1,
     });
@@ -171,7 +172,7 @@ test('the report counts jobs, failures, runner problems, cost, re-runs and flaky
     const lite = (1 / 16) * 0.00002 + 0.25 * 0.0000025 + 2 * 0.00000007;
     expect(report.current.cost).toBeCloseTo(21 * 60 * perSecond + 5 * 60 * lite, 6);
     expect(report.previous).toMatchObject({ run: 1, succeeded: 1, failed: 0, successRate: 1, reruns: 0, recovered: 0 });
-    expect(report.failures.map(({ job, count }) => [job, count])).toEqual([['test', 3]]);
+    expect(report.failures.map(({ job, runId, count }) => [job, runId, count])).toEqual([['test', 2, 1]]);
     expect(report.recovered.map(({ job, runId }) => [job, runId])).toEqual([['test', 1]]);
     expect(report.problems).toEqual([{ label: 'Never claimed', count: 1 }]);
     expect(report.slowest.map(({ workflow, runs, seconds, previousSeconds }) => ({ workflow, runs, seconds, previousSeconds }))).toEqual([

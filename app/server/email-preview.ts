@@ -8,6 +8,7 @@ const totals = (values: Partial<Totals>): Totals => ({
     run: 0,
     succeeded: 0,
     failed: 0,
+    failedAttempts: 0,
     canceled: 0,
     problems: 0,
     cost: 0,
@@ -20,8 +21,30 @@ const totals = (values: Partial<Totals>): Totals => ({
 const job = { repoId: 1, runId: 9100, repository: 'acme/widgets', workflow: 'CI' };
 
 const report: Report = {
-    current: totals({ run: 248, succeeded: 231, failed: 14, canceled: 3, problems: 2, cost: 6.42, successRate: 0.943, reruns: 9, recovered: 5 }),
-    previous: totals({ run: 205, succeeded: 196, failed: 8, canceled: 1, problems: 0, cost: 5.1, successRate: 0.961, reruns: 4, recovered: 2 }),
+    current: totals({
+        run: 248,
+        succeeded: 231,
+        failed: 14,
+        failedAttempts: 21,
+        canceled: 3,
+        problems: 2,
+        cost: 6.42,
+        successRate: 0.943,
+        reruns: 9,
+        recovered: 5,
+    }),
+    previous: totals({
+        run: 205,
+        succeeded: 196,
+        failed: 8,
+        failedAttempts: 11,
+        canceled: 1,
+        problems: 0,
+        cost: 5.1,
+        successRate: 0.961,
+        reruns: 4,
+        recovered: 2,
+    }),
     empty: false,
     failures: [
         { ...job, job: 'test (node 22)', ref: 'Add retries to the upload client', count: 6 },

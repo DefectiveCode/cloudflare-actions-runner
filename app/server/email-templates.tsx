@@ -224,7 +224,7 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
             <DataTable
                 columns={['Signal', `This ${unit}`, `Previous ${unit}`]}
                 rows={[
-                    ['Failed jobs', current.failed, previous.failed],
+                    ['Failed job attempts', current.failedAttempts, previous.failedAttempts],
                     ['Re-run attempts', current.reruns, previous.reruns],
                     ['Failed, then passed on a re-run of the same commit', current.recovered, previous.recovered],
                 ]}

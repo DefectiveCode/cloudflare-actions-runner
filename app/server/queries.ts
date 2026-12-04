@@ -118,8 +118,11 @@ function launchRecords(sql: SqlStorage, where: string, ...values: SqlStorageValu
 }
 
 export function readPeriod(sql: SqlStorage, from: number, to: number) {
+    const where = 'COALESCE(launches.launched_at, jobs.queued_at) >= ? AND COALESCE(launches.launched_at, jobs.queued_at) < ?';
+    const superseded = supersededIds(sql, 'queued_at >= ?', from);
     return {
-        ...records(sql, 'COALESCE(launches.launched_at, jobs.queued_at) >= ? AND COALESCE(launches.launched_at, jobs.queued_at) < ?', from, to),
+        jobs: records(sql, where, from, to).jobs,
+        latest: records(sql, `${where} AND ${notSuperseded}`, from, to, superseded).jobs,
         launches: launchRecords(sql, 'launches.launched_at >= ? AND launches.launched_at < ?', from, to),
     };
 }

@@ -13,6 +13,7 @@ export type Totals = Readonly<{
     run: number;
     succeeded: number;
     failed: number;
+    failedAttempts: number;
     canceled: number;
     problems: number;
     cost: number;
@@ -79,8 +80,14 @@ function workflowDurations(jobs: readonly Job[]) {
     }));
 }
 
-function totals(sql: SqlStorage, records: Records, now: string) {
-    const { run, succeeded, failed, canceled, problems, cost } = summarize(records, now);
+const failedJobs = (jobs: readonly Job[], { launches }: Records) => {
+    const claimed = claimedLaunches(launches);
+    return jobs.filter((job) => result(job, claimed.get(job.id)) === 'Job failed');
+};
+
+function totals(sql: SqlStorage, records: ReturnType<typeof readPeriod>, now: string) {
+    const { run, succeeded, failed, canceled, problems, cost } = summarize({ jobs: records.latest, launches: records.launches }, now);
+    const failedAttempts = failedJobs(records.jobs, records).length;
     const recovered = recoveredJobs(sql, records.jobs);
     const reruns = uniqBy(
         records.jobs.filter((job) => job.attempt > 1),
@@ -88,7 +95,7 @@ function totals(sql: SqlStorage, records: Records, now: string) {
     ).length;
     const decided = run - canceled;
     const successRate = decided ? succeeded / decided : null;
-    const values: Totals = { run, succeeded, failed, canceled, problems, cost, successRate, reruns, recovered: recovered.length };
+    const values: Totals = { run, succeeded, failed, failedAttempts, canceled, problems, cost, successRate, reruns, recovered: recovered.length };
     return { values, recovered };
 }
 
@@ -96,8 +103,7 @@ export function readReport(sql: SqlStorage, { previous, from, to }: ReportWindow
     const records = readPeriod(sql, from, to);
     const before = readPeriod(sql, previous, from);
     const current = totals(sql, records, now);
-    const claimed = claimedLaunches(records.launches);
-    const failed = records.jobs.filter((job) => result(job, claimed.get(job.id)) === 'Job failed');
+    const failed = failedJobs(records.latest, records);
     const earlier = new Map(workflowDurations(before.jobs).map((workflow) => [`${workflow.repository} ${workflow.workflow}`, workflow.seconds]));
     return {
         current: current.values,
