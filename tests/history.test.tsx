@@ -122,3 +122,29 @@ test('the outcome filter is one dropdown with no separate label', () => {
     expect(markup).toContain('aria-label="Outcome"');
     expect(markup).not.toContain('aria-pressed');
 });
+
+test('a failed load shows the error with a retry instead of loading forever', () => {
+    const pending = (error: Error | null) =>
+        renderToStaticMarkup(
+            <RouterContextProvider router={router}>
+                <TooltipProvider>
+                    <History
+                        view="jobs"
+                        onViewChange={() => {}}
+                        rows={undefined}
+                        error={error}
+                        onRetry={() => {}}
+                        outcome="Canceled"
+                        onOutcome={() => {}}
+                    />
+                </TooltipProvider>
+            </RouterContextProvider>
+        );
+    const failed = pending(new Error('Network down'));
+    expect(failed).toContain('role="alert"');
+    expect(failed).toContain('History could not be loaded.');
+    expect(failed).toContain('Try again');
+    expect(failed).not.toContain('Loading history');
+    expect(pending(null)).toContain('aria-label="Loading history"');
+    expect(pending(null)).not.toContain('Try again');
+});

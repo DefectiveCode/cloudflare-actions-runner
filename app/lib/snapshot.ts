@@ -35,7 +35,6 @@ export const historyQuery = (query: HistoryQuery) =>
         queryKey: [...historyKey, query],
         queryFn: () => getHistory({ data: query }),
         refetchInterval: fallbackRefetchMs,
-        placeholderData: keepPreviousData,
     });
 
 const boardSchema = z.object({

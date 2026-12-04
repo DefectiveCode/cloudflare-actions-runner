@@ -8,6 +8,7 @@ import { Help } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
 import { Card } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
+import { Skeleton } from '~/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
 import { cost, costHelp, money, result, type Change } from '~/lib/activity';
@@ -57,6 +58,8 @@ type CardProps = {
     toggle: ReactNode;
     outcome: string | undefined;
     onOutcome: (outcome: string | undefined) => void;
+    error?: Error | null;
+    onRetry?: () => void;
 };
 
 type TableCardProps<T> = CardProps & {
@@ -71,7 +74,27 @@ const allOutcomes = 'all';
 
 const noRows: never[] = [];
 
-function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, onOutcome }: TableCardProps<T>): ReactNode {
+function Pending({ error, onRetry }: Pick<CardProps, 'error' | 'onRetry'>): ReactNode {
+    if (error) {
+        return (
+            <div role="alert" className="flex flex-wrap items-center gap-3 px-5 py-8 text-sm">
+                <p className="text-destructive">History could not be loaded.</p>
+                <Button variant="outline" size="sm" onClick={onRetry}>
+                    Try again
+                </Button>
+            </div>
+        );
+    }
+    return (
+        <div role="status" aria-label="Loading history" className="space-y-3 px-5 py-5">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+        </div>
+    );
+}
+
+function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, onOutcome, error, onRetry }: TableCardProps<T>): ReactNode {
     const table = useReactTable<T>({
         data: data ?? noRows,
         columns,
@@ -108,7 +131,9 @@ function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, o
                     </Select>
                 </div>
             </div>
-            {table.getRowModel().rows.length ? (
+            {!data ? (
+                <Pending error={error} onRetry={onRetry} />
+            ) : table.getRowModel().rows.length ? (
                 <Table containerProps={{ role: 'region', 'aria-label': title, tabIndex: 0, className: 'focus-visible:-outline-offset-2' }}>
                     <TableHeader className="bg-muted">
                         {table.getHeaderGroups().map((group) => (
@@ -144,7 +169,7 @@ function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, o
                     </TableBody>
                 </Table>
             ) : (
-                <p className="text-muted-foreground px-5 py-8 text-sm">{data ? 'Nothing matches this selection.' : 'Loading history…'}</p>
+                <p className="text-muted-foreground px-5 py-8 text-sm">Nothing matches this selection.</p>
             )}
             <nav aria-label="History pages" className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5">
                 <p role="status" className="text-muted-foreground text-xs tabular-nums">
@@ -282,15 +307,14 @@ export function History({ view, onViewChange, rows, ...card }: HistoryProps): Re
     const dates = useDates();
     const columns = useMemo(() => changeColumns(dates), [dates]);
     const toggle = <Segmented label="History view" value={view} options={historyViews} onChange={onViewChange} />;
-    const shown = rows?.view === view ? rows : undefined;
     return view === 'jobs' ? (
-        <JobTable key={view} rows={shown} toggle={toggle} {...card} />
+        <JobTable key={view} rows={rows} toggle={toggle} {...card} />
     ) : (
         <TableCard
             key={view}
             title="Recent pull requests"
             noun="row"
-            data={shown?.changes}
+            data={rows?.changes}
             columns={columns}
             outcomes={historyOutcomes.pulls}
             toggle={toggle}

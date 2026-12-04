@@ -18,11 +18,8 @@ export const Route = createFileRoute('/_owner/')({
     validateSearch: filterSchema,
     loaderDeps: ({ search }) => ({ board: boardSearch(search), history: historySearch(search, defaultPeriod) }),
     loader: async ({ context, deps }) => {
-        await Promise.all([
-            context.queryClient.ensureQueryData(historyQuery(deps.history)),
-            context.queryClient.ensureQueryData(snapshotQuery()),
-            context.queryClient.ensureQueryData(boardQuery(deps.board)),
-        ]);
+        void context.queryClient.prefetchQuery(historyQuery(deps.history));
+        await Promise.all([context.queryClient.ensureQueryData(snapshotQuery()), context.queryClient.ensureQueryData(boardQuery(deps.board))]);
     },
     component: Home,
     pendingComponent: () => (
@@ -58,7 +55,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
     const records = useMemo(() => periodRecords(data, days), [data, days]);
     const shownBoard = boardSearch(filter);
     const { data: board } = useQuery(boardQuery(shownBoard));
-    const { data: history } = useQuery(historyQuery(historySearch(filter, days)));
+    const history = useQuery(historyQuery(historySearch(filter, days)));
     return (
         <Shell>
             <div className="pb-1">
@@ -105,7 +102,9 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                 onViewChange={(view) => navigate({ search: ({ outcome, ...current }) => ({ ...current, view }), replace: true, resetScroll: false })}
                 outcome={filter.outcome}
                 onOutcome={(outcome) => navigate({ search: (current) => ({ ...current, outcome }), replace: true, resetScroll: false })}
-                rows={history}
+                rows={history.data}
+                error={history.error}
+                onRetry={() => void history.refetch()}
             />
         </Shell>
     );
