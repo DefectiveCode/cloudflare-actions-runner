@@ -85,7 +85,7 @@ export function DemoRunner(): ReactNode {
     const { data, error } = useQuery(demoRepositoriesQuery());
     return (
         <section className="space-y-2 rounded-lg border p-3">
-            <h3 className="text-sm font-semibold">Run the demo</h3>
+            <h3 className="text-sm font-semibold">Demo run</h3>
             <p className="text-muted-foreground text-sm">Two short jobs on a basic runner. Nothing to copy or commit.</p>
             {error ? (
                 <Problem>{error.message}</Problem>
