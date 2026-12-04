@@ -17,7 +17,7 @@ const commit = 'COALESCE(runs.head_sha, jobs.head_sha)';
 
 const stopReason = `CASE
     WHEN launches.stopped_at IS NULL THEN NULL
-    WHEN launches.stop_reason = 'abandoned' THEN 'lost'
+    WHEN launches.stop_reason = 'abandoned' THEN iif(jobs.conclusion = 'failure', 'lost', 'completed')
     WHEN launches.stop_reason IN (SELECT value FROM json_each(?)) AND jobs.completed_at <= launches.stopped_at THEN 'completed'
     ELSE launches.stop_reason
 END`;

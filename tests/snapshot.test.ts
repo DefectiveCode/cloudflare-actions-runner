@@ -225,6 +225,38 @@ test('stop reasons are classified at read time, stalled work is listed and cost 
     await stub.idle();
 });
 
+test("a completed webhook with unfinished steps is judged by GitHub's conclusion, and verifies onboarding only when it succeeded", async () => {
+    type Seeded = Awaited<ReturnType<typeof installation>>;
+    const abandon = async ({ job, launch }: Seeded, id: number, conclusion: string) => {
+        await job(id, { runner: id, queued: at(1), completed: at(1, 700), conclusion });
+        await launch(`runner-${id}`, { runner: id, launched: at(1), claimed: true, stopped: at(1, 600), reason: 'abandoned' });
+    };
+    const mixed = await installation('abandoned');
+    await abandon(mixed, 1, 'success');
+    await abandon(mixed, 2, 'failure');
+    await abandon(mixed, 3, 'cancelled');
+    const data = await mixed.snapshot(7);
+    const launches = Object.fromEntries(data.launches.map((entry) => [entry.id, entry]));
+    const outcome = (id: number) =>
+        result(
+            data.jobs.find((row) => row.id === id)!,
+            launches[`runner-${id}`]
+        );
+    expect([launches['runner-1'].stopReason, outcome(1)]).toEqual(['completed', 'Succeeded']);
+    expect([launches['runner-2'].stopReason, outcome(2)]).toEqual(['lost', 'Runner problem']);
+    expect([launches['runner-3'].stopReason, outcome(3)]).toEqual(['completed', 'Canceled']);
+
+    const passed = await installation('abandoned-success');
+    await abandon(passed, 1, 'success');
+    expect((await passed.snapshot(7)).onboarding.firstJob).toBe('succeeded');
+
+    const failed = await installation('abandoned-failure');
+    await abandon(failed, 1, 'failure');
+    expect((await failed.snapshot(7)).onboarding.firstJob).toBe('none');
+
+    await Promise.all([mixed, passed, failed].map(({ stub }) => stub.idle()));
+});
+
 test('the oldest queued jobs of a label read as starting, one per unassigned live runner', async () => {
     const { query, job, launch, snapshot } = await installation('queued');
     for (const id of [4, 1, 2, 3]) await job(id, { run: 1, queued: at(1, id) });
