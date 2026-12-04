@@ -176,7 +176,7 @@ The setup guide offers this as an optional last step, and the **Settings** page 
 
     On a sending domain with no DMARC record, Cloudflare adds one with `p=reject`. [Keep it](https://developers.cloudflare.com/email-service/configuration/domains/) if Email Service is the only sender for that domain. If other services send from it too, change it to `p=none` until their mail passes SPF or DKIM alignment.
 
-4. The domain's page then shows **Sending status** **Enabled** and **DNS records** **Configured**. This can be immediate; Cloudflare says usually 5 to 15 minutes and up to 24 hours. Under **Email Sending** > **Settings** each record shows **Locked** or **Unlocked**, and both mean it is configured.
+4. The domain's **Configuration summary** then shows **Sending status** **Enabled** and **DNS records** **Configured**. This can be immediate; Cloudflare says usually 5 to 15 minutes and up to 24 hours. Under **Email Sending** > **Settings** each record shows **Locked** or **Unlocked**, and both mean it is configured.
 5. Save **Email for reports** for yourself, then a from address on the subdomain and a time zone, and choose **Send test email**. Email turns on when Cloudflare accepts the test for sending. Changing the from address turns it off until another test succeeds.
 
 The Worker already has the [send binding](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/) in `wrangler.jsonc`. Sending to anyone but your account's verified addresses needs the [Workers Paid plan](https://developers.cloudflare.com/email-service/platform/pricing/).
