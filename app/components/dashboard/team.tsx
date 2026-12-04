@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { Field } from '~/components/app/field';
+import { useTapToggle } from '~/components/dashboard/job-field';
+import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
 import { Person } from '~/components/app/person';
 import { Segmented } from '~/components/app/segmented';
 import {
@@ -17,8 +19,9 @@ import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { inviteSchema, roleNames, roleOptions, roles, type Invite, type Role, type TeamMember } from '~/lib/team';
+import { inviteSchema, refusals, roleNames, roleOptions, roles, type Invite, type Role, type TeamMember } from '~/lib/team';
 import { cancelInvite, changeMemberRole, inviteMember, removeTeamMember, teamQuery } from '~/lib/team-actions';
+import type { Uninstalled } from '~/server/coordinator';
 
 function useTeamMutation<T>(mutationFn: (data: T) => Promise<unknown>) {
     const queryClient = useQueryClient();
@@ -33,7 +36,7 @@ function Failure({ error }: { error: Error | null }): ReactNode {
     ) : null;
 }
 
-export function InviteForm(): ReactNode {
+export function InviteForm({ app }: { app: Uninstalled['app'] }): ReactNode {
     const submit = useServerFn(inviteMember);
     const [role, setRole] = useState<Role>('viewer');
     const [error, setError] = useState<string>();
@@ -52,19 +55,68 @@ export function InviteForm(): ReactNode {
 
     return (
         <form noValidate onSubmit={send} className="space-y-3">
-            <div className="flex flex-wrap items-end gap-3">
-                <Field name="login" label="GitHub username" error={error} autoCapitalize="none" spellCheck={false} className="w-64 font-mono" />
-                <Segmented label="Role" value={role} options={roleOptions} onChange={setRole} />
-                <Button type="submit" disabled={invite.isPending} className="min-h-11">
+            <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,20rem)_auto_auto] sm:justify-start">
+                <Field
+                    name="login"
+                    label="GitHub username"
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={error && 'login-error'}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    className="bg-card font-mono"
+                />
+                <div className="space-y-1.5">
+                    <p aria-hidden="true" className="text-sm leading-none font-medium">
+                        Role
+                    </p>
+                    <Segmented label="Role" value={role} options={roleOptions} onChange={setRole} className="h-11 *:grow" />
+                </div>
+                <Button type="submit" disabled={invite.isPending} className="h-11 px-6">
                     Invite
                 </Button>
             </div>
+            {error && (
+                <p id="login-error" role="alert" className="text-destructive text-sm">
+                    {error}
+                </p>
+            )}
             <Failure error={invite.error} />
-            <p className="text-muted-foreground text-xs">
-                They sign in with GitHub. The GitHub App is private, so only members of the organization that owns it can sign in with it, and an app
-                on a personal account signs in only its owner. Viewers see everything and change nothing.
-            </p>
+            <div className="text-muted-foreground space-y-2 text-sm">
+                {app?.personal ? (
+                    <p>
+                        Your GitHub App belongs to the personal account <strong>{app.owner}</strong>, so only that account can sign in. People you
+                        invite cannot. To share this dashboard, the app must belong to an organization.
+                    </p>
+                ) : (
+                    <p>
+                        You can only invite members of the {app ? <strong>{app.owner}</strong> : 'owning'} organization on GitHub; nobody else can
+                        sign in. They join the first time they sign in with GitHub.
+                    </p>
+                )}
+                <ul className="space-y-1">
+                    <li>
+                        <strong className="text-foreground">Admin</strong> can change runner limits and setup, manage the team and uninstall.
+                    </li>
+                    <li>
+                        <strong className="text-foreground">Viewer</strong> can see runs, jobs, costs and health, but cannot change anything.
+                    </li>
+                </ul>
+            </div>
         </form>
+    );
+}
+
+function Locked({ reason, children }: { reason: string; children: ReactNode }): ReactNode {
+    const tap = useTapToggle();
+    return (
+        <Tooltip open={tap.open} onOpenChange={tap.setOpen}>
+            <TooltipTrigger asChild>
+                <span tabIndex={0} className="inline-flex cursor-not-allowed rounded-md *:pointer-events-none" {...tap.triggerProps}>
+                    {children}
+                </span>
+            </TooltipTrigger>
+            <TooltipContent>{reason}</TooltipContent>
+        </Tooltip>
     );
 }
 
@@ -99,7 +151,24 @@ function RemoveMember({ member }: { member: TeamMember }): ReactNode {
     );
 }
 
-function MemberRow({ member }: { member: TeamMember }): ReactNode {
+function RoleSelect({ member, disabled, onChange }: { member: TeamMember; disabled?: boolean; onChange?: (role: Role) => void }): ReactNode {
+    return (
+        <Select value={member.role} disabled={disabled} onValueChange={(role) => onChange?.(role as Role)}>
+            <SelectTrigger aria-label={`Role of ${member.name}`}>
+                <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+                {roles.map((role) => (
+                    <SelectItem key={role} value={role}>
+                        {roleNames[role]}
+                    </SelectItem>
+                ))}
+            </SelectContent>
+        </Select>
+    );
+}
+
+function MemberRow({ member, lastAdmin }: { member: TeamMember; lastAdmin: boolean }): ReactNode {
     const submit = useServerFn(changeMemberRole);
     const change = useTeamMutation((role: Role) => submit({ data: { id: member.id, role } }));
     return (
@@ -108,28 +177,32 @@ function MemberRow({ member }: { member: TeamMember }): ReactNode {
                 <Person name={member.name} image={member.image} />
             </TableCell>
             <TableCell>
-                <Select value={member.role} onValueChange={(role) => change.mutate(role as Role)}>
-                    <SelectTrigger aria-label={`Role of ${member.name}`}>
-                        <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                        {roles.map((role) => (
-                            <SelectItem key={role} value={role}>
-                                {roleNames[role]}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
+                {lastAdmin ? (
+                    <Locked reason={refusals.last_admin}>
+                        <RoleSelect member={member} disabled />
+                    </Locked>
+                ) : (
+                    <RoleSelect member={member} onChange={change.mutate} />
+                )}
                 <Failure error={change.error} />
             </TableCell>
             <TableCell className="text-right">
-                <RemoveMember member={member} />
+                {lastAdmin ? (
+                    <Locked reason={refusals.last_admin}>
+                        <Button variant="ghost" className="min-h-10" aria-label={`Remove ${member.name}`} disabled>
+                            Remove
+                        </Button>
+                    </Locked>
+                ) : (
+                    <RemoveMember member={member} />
+                )}
             </TableCell>
         </TableRow>
     );
 }
 
 export function Members({ members }: { members: readonly TeamMember[] }): ReactNode {
+    const admins = members.filter((member) => member.role === 'admin').length;
     return (
         <Table>
             <TableHeader>
@@ -143,7 +216,7 @@ export function Members({ members }: { members: readonly TeamMember[] }): ReactN
             </TableHeader>
             <TableBody>
                 {members.map((member) => (
-                    <MemberRow key={member.id} member={member} />
+                    <MemberRow key={member.id} member={member} lastAdmin={admins === 1 && member.role === 'admin'} />
                 ))}
             </TableBody>
         </Table>
