@@ -1,8 +1,5 @@
 import type { Job } from './proof';
 
-export const shortDate = (value: string) => new Date(value).toUTCString().slice(5, 11);
-export const clock = (value: string) => value.slice(11, 16);
-export const utc = (value: string) => `${new Date(value).toUTCString().slice(5, 25)} UTC`;
 export const elapsedMs = (start: string, end: string) => Date.parse(end) - Date.parse(start);
 export const secondsBetween = (start: string, end: string) => Math.round(elapsedMs(start, end) / 1000);
 export const started = (job: Job): job is Job & { startedAt: string; runnerId: number } => Boolean(job.runnerId) && job.startedAt !== null;

@@ -104,7 +104,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
             <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
                 <h2 className="section-title">Activity</h2>
                 <Segmented
-                    label="UTC date range"
+                    label="Date range"
                     value={period}
                     options={periods.map((option) => [`${option}`, periodLabel(option)] as const)}
                     onChange={onPeriodChange}
@@ -112,7 +112,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
             </div>
             <Summary records={records} snapshotAt={snapshotAt} />
             <div className="grid gap-4 sm:gap-5 lg:grid-cols-[1.6fr_1fr]">
-                <DailyChart records={records} snapshotAt={snapshotAt} days={days} />
+                <DailyChart series={data.series[days]!} days={days} />
                 <RunnerProblems records={records} jobs={jobs} snapshotAt={snapshotAt} />
             </div>
             <History

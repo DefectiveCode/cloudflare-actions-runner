@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Button } from '~/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { authClient, authenticated } from '~/lib/auth-client';
 
-function SignOutOthersForm(): ReactNode {
+export function SignOutOthers(): ReactNode {
     const revoke = useMutation({ mutationFn: () => authenticated(authClient.revokeOtherSessions()) });
     return (
         <div className="space-y-4">
@@ -22,20 +21,5 @@ function SignOutOthersForm(): ReactNode {
                 Sign out other sessions
             </Button>
         </div>
-    );
-}
-
-export function SignOutOthersDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }): ReactNode {
-    return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain">
-                <header className="space-y-1.5 pr-10">
-                    <p className="eyebrow">Account</p>
-                    <DialogTitle className="text-2xl leading-tight">Sign out other sessions</DialogTitle>
-                    <DialogDescription>Every other browser signed in as you has to sign in again.</DialogDescription>
-                </header>
-                <SignOutOthersForm />
-            </DialogContent>
-        </Dialog>
     );
 }

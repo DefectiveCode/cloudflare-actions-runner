@@ -14,6 +14,7 @@ export type Member = Readonly<{
     role: Role;
     name: string;
     image: string | null;
+    timezone: string | null;
 }>;
 
 export type TeamMember = Readonly<{

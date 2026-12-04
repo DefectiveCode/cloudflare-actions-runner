@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Help } from '~/components/dashboard/job-field';
-import { shortDate } from '~/lib/jobs';
+import { useDates, type Dates } from '~/lib/dates';
 import { staleAfterDays, supportDays, type RunnerSupport } from '~/lib/runner-version';
 
 export const supportStates = {
@@ -9,7 +9,7 @@ export const supportStates = {
     unsupported: { label: 'No longer supported', icon: 'xmark', tone: 'text-destructive' },
 };
 
-export function supportText({ state, latest, deadline }: RunnerSupport) {
+export function supportText({ state, latest, deadline }: RunnerSupport, { shortDate }: Dates) {
     if (!deadline) return 'This is the latest actions/runner release.';
     const date = shortDate(deadline);
     const rule = `GitHub stops assigning jobs to a self-hosted runner ${supportDays} days after a newer release`;
@@ -20,10 +20,11 @@ export function supportText({ state, latest, deadline }: RunnerSupport) {
 
 export function RunnerVersionStatus({ support }: { support: RunnerSupport }): ReactNode {
     const { label, icon, tone } = supportStates[support.state];
+    const dates = useDates();
     return (
         <Help field={`runner version: ${label}`} icon={icon} className={tone}>
             <strong className="block">{label}</strong>
-            {supportText(support)}
+            {supportText(support, dates)}
         </Help>
     );
 }

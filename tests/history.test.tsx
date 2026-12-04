@@ -28,6 +28,7 @@ const job = {
 };
 
 const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
+await router.load();
 
 const change = {
     key: '5#17',

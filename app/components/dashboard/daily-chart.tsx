@@ -4,8 +4,9 @@ import { Bar, BarChart, CartesianGrid, ReferenceArea, XAxis, YAxis, type MouseHa
 import { Segmented } from '~/components/app/segmented';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { ChartContainer, type ChartConfig } from '~/components/ui/chart';
-import { buckets, money, type Records } from '~/lib/activity';
-import { clock, quantity, shortDate } from '~/lib/jobs';
+import { money, type Bucket } from '~/lib/activity';
+import { useDates } from '~/lib/dates';
+import { quantity } from '~/lib/jobs';
 
 const config = {
     succeeded: { label: 'Succeeded', color: 'var(--chart-succeeded)' },
@@ -21,13 +22,11 @@ const measures = {
 
 type Measure = keyof typeof measures;
 
-export function DailyChart({ records, snapshotAt, days }: { records: Records; snapshotAt: string; days: number }): ReactNode {
+export function DailyChart({ series, days }: { series: readonly Bucket[]; days: number }): ReactNode {
+    const { shortDate, clock, timeZone } = useDates();
     const [selected, setSelected] = useState<string | null>(null);
     const [measure, setMeasure] = useState<Measure>('jobs');
-    const points = buckets(records, snapshotAt, days).map((bucket) => ({
-        ...bucket,
-        label: days === 1 ? `${clock(bucket.at).slice(0, 2)}:00` : shortDate(bucket.at),
-    }));
+    const points = series.map((bucket) => ({ ...bucket, label: days === 1 ? clock(bucket.at) : shortDate(bucket.at) }));
     const found = points.findIndex((point) => point.label === selected);
     const index = found === -1 ? points.length - 1 : found;
     const point = points[index];
@@ -43,7 +42,7 @@ export function DailyChart({ records, snapshotAt, days }: { records: Records; sn
         <Card role="region" aria-labelledby="chart-title" className="min-w-0 gap-3 py-4 sm:py-5">
             <CardHeader className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 sm:px-5">
                 <div>
-                    <p className="eyebrow">Activity · UTC</p>
+                    <p className="eyebrow">Activity · {timeZone}</p>
                     <CardTitle className="section-title mt-2">
                         <h2 id="chart-title">{title}</h2>
                     </CardTitle>
@@ -106,8 +105,7 @@ export function DailyChart({ records, snapshotAt, days }: { records: Records; sn
                 </div>
                 <div role="status" className="bg-muted mt-2 flex min-h-14 flex-col justify-center gap-1 rounded-lg px-3 py-2.5 text-xs">
                     <strong>
-                        {point.label}
-                        {days === 1 && ' UTC'} · {money(point.cost)}
+                        {point.label} · {money(point.cost)}
                     </strong>
                     <span className="text-muted-foreground">
                         {point.succeeded} succeeded · {quantity(point.failed, 'job failure')} · {quantity(point.problems, 'runner problem')} ·{' '}

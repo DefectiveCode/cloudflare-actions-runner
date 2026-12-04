@@ -33,7 +33,8 @@ import {
     type Records,
     type Snapshot,
 } from '~/lib/activity';
-import { clock, commitUrl, duration, pullRequestUrl, quantity, runtime, shortDate } from '~/lib/jobs';
+import { useDates, type Dates } from '~/lib/dates';
+import { commitUrl, duration, pullRequestUrl, quantity, runtime } from '~/lib/jobs';
 import { historyViews, type HistoryView } from '~/lib/search';
 import { cn } from '~/lib/utils';
 import type { Job } from '~/lib/proof';
@@ -205,6 +206,7 @@ function TableCard<T>({
 type JobTableProps = CardProps & { records: Records; runs: Snapshot['runs']; snapshotAt: string };
 
 function JobTable({ records, runs, snapshotAt, ...card }: JobTableProps): ReactNode {
+    const { shortDate, clock } = useDates();
     const data = useMemo(() => {
         const claimed = claimedLaunches(records.launches);
         return records.jobs
@@ -263,14 +265,14 @@ function JobTable({ records, runs, snapshotAt, ...card }: JobTableProps): ReactN
                 cell: ({ row }) => <GitHubButton href={row.original.job.htmlUrl} label={`View ${row.original.job.name} on GitHub`} />,
             }),
         ],
-        [runs, snapshotAt]
+        [runs, snapshotAt, shortDate, clock]
     );
     return <TableCard title="Recent jobs" noun="job" data={data} columns={columns} outcomes={results} {...card} />;
 }
 
 const change = createColumnHelper<Change>();
 
-const changeColumns = [
+const changeColumns = ({ shortDate, clock }: Dates) => [
     change.accessor('key', {
         header: 'Pull request or branch',
         cell: ({ row }) => {
@@ -323,6 +325,8 @@ const changeColumns = [
 type HistoryProps = JobTableProps & Omit<CardProps, 'toggle'> & { view: HistoryView; onViewChange: (view: HistoryView) => void; changes: Change[] };
 
 export function History({ view, onViewChange, changes, records, runs, snapshotAt, ...card }: Omit<HistoryProps, 'toggle'>): ReactNode {
+    const dates = useDates();
+    const columns = useMemo(() => changeColumns(dates), [dates]);
     const toggle = <Segmented label="History view" value={view} options={historyViews} onChange={onViewChange} />;
     return view === 'jobs' ? (
         <JobTable key={view} records={records} runs={runs} snapshotAt={snapshotAt} toggle={toggle} {...card} />
@@ -332,7 +336,7 @@ export function History({ view, onViewChange, changes, records, runs, snapshotAt
             title="Recent pull requests"
             noun="row"
             data={changes}
-            columns={changeColumns}
+            columns={columns}
             outcomes={changeOutcomes}
             toggle={toggle}
             {...card}

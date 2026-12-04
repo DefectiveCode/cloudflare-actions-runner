@@ -5,12 +5,14 @@ import { Button } from '~/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Icon } from '~/components/ui/icon';
 import { artifactPath, type Artifact } from '~/lib/graph';
-import { fileSize, shortDate } from '~/lib/jobs';
+import { useDates } from '~/lib/dates';
+import { fileSize } from '~/lib/jobs';
 import { runArtifactsQuery } from '~/lib/run-graph';
 
 type ArtifactsProps = { repoId: number; runId: number; attempt: number; completed: boolean };
 
 function Entry({ artifact }: { artifact: Artifact }): ReactNode {
+    const { shortDate } = useDates();
     return (
         <>
             <Icon name="download" size={12} />

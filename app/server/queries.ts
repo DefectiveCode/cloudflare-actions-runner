@@ -1,6 +1,9 @@
 import {
+    buckets,
     conclusions,
     finishedLingerMs,
+    periods,
+    periodRecords,
     periodStart,
     runKey,
     type Change,
@@ -278,10 +281,18 @@ export function readSnapshot(
         installed,
         limitsConfirmed,
         releases,
-    }: { limits: Limits; app?: { slug: string; owner: string }; installed: string[]; limitsConfirmed: boolean; releases: RunnerRelease[] }
+        timeZone,
+    }: {
+        limits: Limits;
+        app?: { slug: string; owner: string };
+        installed: string[];
+        limitsConfirmed: boolean;
+        releases: RunnerRelease[];
+        timeZone: string;
+    }
 ): Snapshot {
     const snapshotAt = new Date().toISOString();
-    const from = Date.parse(periodStart(snapshotAt, days));
+    const from = Date.parse(periodStart(snapshotAt, days, timeZone));
     const until = Date.parse(snapshotAt);
     const lingering = until - finishedLingerMs;
     const [seen] = sql.exec<{ full_name: string }>('SELECT full_name FROM repositories ORDER BY full_name LIMIT 1').toArray();
@@ -306,8 +317,9 @@ export function readSnapshot(
         firstJob,
     };
     const { lastEventAt } = sql.exec<{ lastEventAt: string | null }>(`SELECT ${iso('MAX(received_at)')} AS lastEventAt FROM deliveries`).one();
-    return {
+    const snapshot: Omit<Snapshot, 'series'> = {
         snapshotAt,
+        timeZone,
         installation: {
             organization: app?.owner ?? seen?.full_name.split('/')[0] ?? '',
             appSlug: app?.slug ?? null,
@@ -376,6 +388,14 @@ export function readSnapshot(
             until,
             from,
             lingering
+        ),
+    };
+    return {
+        ...snapshot,
+        series: Object.fromEntries(
+            periods
+                .filter((period) => period <= days)
+                .map((period) => [period, buckets(periodRecords(snapshot, period), snapshotAt, period, timeZone)])
         ),
     };
 }

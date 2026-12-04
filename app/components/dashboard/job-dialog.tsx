@@ -8,12 +8,14 @@ import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
 import { conclusions, cost, costHelp, money, result, type Launch, type PullRequest } from '~/lib/activity';
 import { instanceSpec, profileText } from '~/lib/cloudflare';
-import { duration, outcome, pullRequestUrl, runtime, secondsBetween, shortRefs, started, utc, wait } from '~/lib/jobs';
+import { duration, outcome, pullRequestUrl, runtime, secondsBetween, shortRefs, started, wait } from '~/lib/jobs';
+import { useDates } from '~/lib/dates';
 import type { Job } from '~/lib/proof';
 
 type JobDialogProps = DetailControl & { job: Job; pullRequest: PullRequest | undefined; launch: Launch | undefined; snapshotAt: string };
 
 export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: JobDialogProps): ReactNode {
+    const { dateTime } = useDates();
     const run = runtime(job, snapshotAt);
     const start = started(job) ? job.startedAt : null;
     const canceled = conclusions[job.conclusion!] === 'Canceled';
@@ -23,11 +25,11 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: 
           ? ['In queue before cancellation', 'Time from GitHub queuing the job until it was canceled. No runner started it.']
           : ['Time in queue', 'Time since GitHub queued the job. No runner started it.'];
     const timeline = [
-        ['Queued', utc(job.createdAt), 'When GitHub queued the job.'],
-        ['Started', start ? utc(start) : 'Not started', 'When a runner started the job.'],
+        ['Queued', dateTime(job.createdAt), 'When GitHub queued the job.'],
+        ['Started', start ? dateTime(start) : 'Not started', 'When a runner started the job.'],
         [
             canceled ? 'Canceled' : 'Finished',
-            job.completedAt ? utc(job.completedAt) : 'Not finished',
+            job.completedAt ? dateTime(job.completedAt) : 'Not finished',
             canceled ? 'When GitHub recorded the job as canceled.' : 'When GitHub recorded the job as complete.',
         ],
     ] as const;

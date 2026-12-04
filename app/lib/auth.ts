@@ -20,8 +20,8 @@ const logSetupCode = (code: string) => console.log(`Setup code: ${code}`);
 async function currentMember(): Promise<Member | null> {
     const found = await coordinator().member(getRequestHeader('cookie') ?? '', getRequestUrl().origin);
     if (!found) return null;
-    const { id, sessionId, role, name, image } = found;
-    return { id, sessionId, role, name, image };
+    const { id, sessionId, role, name, image, timezone } = found;
+    return { id, sessionId, role, name, image, timezone };
 }
 
 export const forbid: (message: string) => never = createServerOnlyFn((message: string): never => {

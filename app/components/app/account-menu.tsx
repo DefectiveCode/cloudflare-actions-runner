@@ -1,7 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { SignOutOthersDialog } from '~/components/app/sign-out-others-dialog';
 import { Button } from '~/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Icon } from '~/components/ui/icon';
@@ -15,7 +14,6 @@ export function AccountMenu(): ReactNode {
     const queryClient = useQueryClient();
     const member = useMember();
     const admin = member?.role === 'admin';
-    const [revoking, setRevoking] = useState(false);
 
     async function leave(): Promise<void> {
         await authenticated(authClient.signOut());
@@ -24,52 +22,49 @@ export function AccountMenu(): ReactNode {
     }
 
     return (
-        <>
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="icon-lg" aria-label="Account menu">
-                        <Icon name="circle-user" size={18} />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-52">
-                    {member && (
-                        <>
-                            <div className="px-2 py-1.5 text-sm font-medium">
-                                {member.name}
-                                <span className="text-muted-foreground block text-xs font-normal">{roleNames[member.role]}</span>
-                            </div>
-                            <DropdownMenuSeparator />
-                        </>
-                    )}
-                    <DropdownMenuItem asChild className="min-h-10">
-                        <Link to="/">Dashboard</Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem asChild className="min-h-10 md:hidden">
-                        <Link to="/builder">Workflow builder</Link>
-                    </DropdownMenuItem>
-                    {admin && (
-                        <>
-                            <DropdownMenuItem asChild className="min-h-10">
-                                <Link to="/setup">Setup guide</Link>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem asChild className="min-h-10">
-                                <Link to="/team">Team</Link>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem asChild className="min-h-10">
-                                <Link to="/uninstall">Uninstall</Link>
-                            </DropdownMenuItem>
-                        </>
-                    )}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem className="min-h-10" onSelect={() => setRevoking(true)}>
-                        Sign out other sessions
-                    </DropdownMenuItem>
-                    <DropdownMenuItem className="min-h-10" onSelect={() => void leave()}>
-                        Sign out
-                    </DropdownMenuItem>
-                </DropdownMenuContent>
-            </DropdownMenu>
-            <SignOutOthersDialog open={revoking} onOpenChange={setRevoking} />
-        </>
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon-lg" aria-label="Account menu">
+                    <Icon name="circle-user" size={18} />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-52">
+                {member && (
+                    <>
+                        <div className="px-2 py-1.5 text-sm font-medium">
+                            {member.name}
+                            <span className="text-muted-foreground block text-xs font-normal">{roleNames[member.role]}</span>
+                        </div>
+                        <DropdownMenuSeparator />
+                    </>
+                )}
+                <DropdownMenuItem asChild className="min-h-10">
+                    <Link to="/">Dashboard</Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild className="min-h-10 md:hidden">
+                    <Link to="/builder">Workflow builder</Link>
+                </DropdownMenuItem>
+                {admin && (
+                    <>
+                        <DropdownMenuItem asChild className="min-h-10">
+                            <Link to="/setup">Setup guide</Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild className="min-h-10">
+                            <Link to="/team">Team</Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild className="min-h-10">
+                            <Link to="/uninstall">Uninstall</Link>
+                        </DropdownMenuItem>
+                    </>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild className="min-h-10">
+                    <Link to="/settings">Settings</Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem className="min-h-10" onSelect={() => void leave()}>
+                    Sign out
+                </DropdownMenuItem>
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }

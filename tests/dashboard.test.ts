@@ -62,7 +62,7 @@ test('a requested setup code is logged and leaves earlier codes usable', async (
 });
 
 test('signed-out pages and server functions are sent to sign-in', async () => {
-    for (const path of ['/', '/setup', '/health', '/builder', '/team', '/uninstall']) {
+    for (const path of ['/', '/setup', '/health', '/builder', '/team', '/uninstall', '/settings']) {
         const response = await fetch(new URL(path, origin), { redirect: 'manual', headers: { Cookie: `${sessionCookie}=forged` } });
         expect([path, response.status, response.headers.get('Location')]).toEqual([path, 307, '/sign-in']);
     }
@@ -494,6 +494,30 @@ test('static assets are served by the Worker, behind the Access check', async ()
     const guarded = deploy({ bindings: { ACCESS_AUD: 'aud', ACCESS_TEAM_DOMAIN: 'https://runner-test.cloudflareaccess.com' } });
     expect((await fetch(new URL('/favicon.ico', await guarded.ready))).status).toBe(403);
     await guarded.dispose();
+});
+
+test('the detected time zone is stored once, a chosen one replaces it, and the dashboard follows it', async () => {
+    const fresh = deploy();
+    const base = await fresh.ready;
+    const { cookie: token, owner } = await claim(fresh);
+    const headers = { Cookie: token };
+    const stored = async () => (await owner.member(token, base.origin))!.timezone;
+    const save = async (timezone: string, detected: boolean, own: Record<string, string> = headers) =>
+        (await call('saveTimezone', 'POST', own, { timezone, detected }, base)).text();
+
+    expect(await stored()).toBeNull();
+    expect(await save('Asia/Tokyo', true, {})).toContain('/sign-in');
+    expect(await save('Mars/Olympus', false)).toContain('Unknown time zone.');
+    expect(await stored()).toBeNull();
+    await save('Asia/Tokyo', true);
+    expect(await stored()).toBe('Asia/Tokyo');
+    await save('Europe/Paris', true);
+    expect(await stored()).toBe('Asia/Tokyo');
+    await save('Europe/Paris', false);
+    expect(await stored()).toBe('Europe/Paris');
+    expect(await (await call('getSnapshot', 'GET', headers, { days: 7 }, base)).text()).toContain('Europe/Paris');
+    expect((await fetch(new URL('/settings', base), { headers })).status).toBe(200);
+    await fresh.dispose();
 });
 
 test('uninstalling needs the typed word on the server', async () => {

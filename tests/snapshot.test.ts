@@ -121,7 +121,7 @@ test('card totals equal the chart sums and history rows for each period', async 
     const data = await snapshot(7);
     expect(data.jobs.map(({ id }) => id).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 7, 10, 12]);
     expect(periodRecords(data, 7).jobs.map(({ id }) => id)).not.toContain(12);
-    const [first] = buckets(periodRecords(data, 7), data.snapshotAt, 7);
+    const [first] = buckets(periodRecords(data, 7), data.snapshotAt, 7, data.timeZone);
     expect(first).toMatchObject({ run: 1, succeeded: 1 });
     expect(data.jobs.find(({ id }) => id === 7)).toMatchObject({ status: 'completed', runnerId: null, runnerName: null });
     expect(data.installation).toEqual({
@@ -136,7 +136,7 @@ test('card totals equal the chart sums and history rows for each period', async 
     for (const days of [1, 7, 30]) {
         const records = periodRecords(days === 30 ? await snapshot(30) : data, days);
         const cards = summarize(records, data.snapshotAt);
-        const chart = buckets(records, data.snapshotAt, days);
+        const chart = buckets(records, data.snapshotAt, days, data.timeZone);
         const sum = (key: 'run' | 'succeeded' | 'failed' | 'canceled' | 'problems' | 'cost') =>
             chart.reduce((total, bucket) => total + bucket[key], 0);
         for (const key of ['run', 'succeeded', 'failed', 'canceled', 'problems'] as const)

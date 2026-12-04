@@ -5,7 +5,8 @@ import { SectionCard } from '~/components/app/section-card';
 import { statuses } from '~/components/dashboard/health-strip';
 import { RunnerVersionStatus, supportStates, supportText } from '~/components/dashboard/runner-version-status';
 import { Badge } from '~/components/ui/badge';
-import { ago, quantity, utc } from '~/lib/jobs';
+import { useDates } from '~/lib/dates';
+import { ago, quantity } from '~/lib/jobs';
 import { useIsAdmin } from '~/lib/member';
 import { useNow } from '~/lib/live';
 import { runnerPolicyUrl, runnerReleaseUrl } from '~/lib/runner-version';
@@ -18,6 +19,8 @@ export function HealthDetails({ health, installation, snapshotAt }: HealthDetail
     const status = statuses[health.status];
     const admin = useIsAdmin();
     const now = useNow(snapshotAt);
+    const dates = useDates();
+    const { dateTime } = dates;
     const { repositories, lastJobs, runnerVersion, runnerSupport: support } = installation;
     return (
         <>
@@ -34,7 +37,9 @@ export function HealthDetails({ health, installation, snapshotAt }: HealthDetail
                 )}
             </SectionCard>
             <SectionCard title="Last GitHub event">
-                <p className="font-medium">{health.lastEventAt ? `${ago(health.lastEventAt, now)} · ${utc(health.lastEventAt)}` : 'No jobs yet'}</p>
+                <p className="font-medium">
+                    {health.lastEventAt ? `${ago(health.lastEventAt, now)} · ${dateTime(health.lastEventAt)}` : 'No jobs yet'}
+                </p>
                 <p className="text-muted-foreground text-sm">When GitHub last delivered a webhook to this installation.</p>
             </SectionCard>
             <SectionCard title="GitHub App access">
@@ -47,7 +52,7 @@ export function HealthDetails({ health, installation, snapshotAt }: HealthDetail
                             <li key={repository} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2.5 text-sm">
                                 <RepositoryLink repository={repository} />
                                 <span className="text-muted-foreground text-xs">
-                                    {lastJobs[repository] ? `Last job ${utc(lastJobs[repository])}` : 'No jobs recorded'}
+                                    {lastJobs[repository] ? `Last job ${dateTime(lastJobs[repository])}` : 'No jobs recorded'}
                                 </span>
                             </li>
                         ))}
@@ -65,7 +70,7 @@ export function HealthDetails({ health, installation, snapshotAt }: HealthDetail
                     )}
                 </p>
                 <p className="text-muted-foreground text-sm">The GitHub Actions runner version built into new containers.</p>
-                <p className="text-sm">{support ? supportText(support) : 'The latest runner release has not been checked yet.'}</p>
+                <p className="text-sm">{support ? supportText(support, dates) : 'The latest runner release has not been checked yet.'}</p>
                 <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                     {support && support.latest !== runnerVersion && (
                         <GitHubLink href={runnerReleaseUrl(support.latest)}>Release notes for {support.latest}</GitHubLink>

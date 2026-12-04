@@ -1,7 +1,7 @@
 import type { EmitterWebhookEvent } from '@octokit/webhooks';
 import { parseCookies } from 'better-auth/cookies';
 import { DurableObject } from 'cloudflare:workers';
-import { and, eq, gt, sql as query } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql as query } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
 import { throttle } from 'es-toolkit';
@@ -194,8 +194,16 @@ export class Coordinator extends DurableObject<Env> {
     async member(cookie: string, origin: string): Promise<Member | null> {
         const found = await this.authFor(origin).api.getSession({ headers: new Headers({ cookie }) });
         if (!found) return null;
-        const { id, name, image, role } = found.user;
-        return { id, name, image: image ?? null, role: role as Role, sessionId: found.session.id };
+        const { id, name, image, role, timezone } = found.user;
+        return { id, name, image: image ?? null, role: role as Role, timezone: timezone ?? null, sessionId: found.session.id };
+    }
+
+    async saveTimezone(userId: string, timezone: string, detected: boolean) {
+        this.db
+            .update(user)
+            .set({ timezone })
+            .where(and(eq(user.id, userId), detected ? isNull(user.timezone) : undefined))
+            .run();
     }
 
     async claimant(cookie: string) {
@@ -375,9 +383,10 @@ export class Coordinator extends DurableObject<Env> {
         return this.currentSettings();
     }
 
-    async snapshot(days: number) {
+    async snapshot(days: number, timeZone = 'UTC') {
         const app = this.app();
         return readSnapshot(this.ctx.storage.sql, days, {
+            timeZone,
             limits: this.currentSettings(),
             app: app && { slug: app.slug, owner: app.owner },
             installed: this.ctx.storage.kv.get<string[]>('installed_repositories') ?? [],

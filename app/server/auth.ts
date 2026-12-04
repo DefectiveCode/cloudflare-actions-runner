@@ -86,6 +86,7 @@ export function createAuth({ db, atomically, baseURL, secret, github }: Options)
             additionalFields: {
                 role: { type: 'string', input: false, defaultValue: 'viewer' },
                 contactEmail: { type: 'string', required: false, returned: false },
+                timezone: { type: 'string', required: false, input: false },
             },
         },
         databaseHooks: {

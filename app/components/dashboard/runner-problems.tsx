@@ -8,11 +8,13 @@ import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
 import { cost, costHelp, isProblem, money, problemReasons, totalCost, type ProblemLaunch, type ProblemReason, type Records } from '~/lib/activity';
 import { instanceSpec, profileText } from '~/lib/cloudflare';
-import { clock, duration, secondsBetween, shortDate, utc } from '~/lib/jobs';
+import { useDates } from '~/lib/dates';
+import { duration, secondsBetween } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 
 function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job: Job | undefined; snapshotAt: string }): ReactNode {
     const reason = problemReasons[launch.stopReason];
+    const { shortDate, clock, dateTime } = useDates();
     return (
         <DetailDialog
             trigger={
@@ -56,13 +58,13 @@ function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job
             <Section title="Timing and cost">
                 <dl className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
                     <Field label="Launched" help="When the container launch was requested.">
-                        {utc(launch.launchedAt)}
+                        {dateTime(launch.launchedAt)}
                     </Field>
                     <Field label="Claimed" help="When GitHub gave the runner a job.">
-                        {launch.claimedAt ? utc(launch.claimedAt) : 'Never claimed'}
+                        {launch.claimedAt ? dateTime(launch.claimedAt) : 'Never claimed'}
                     </Field>
                     <Field label="Stopped" help="When the container stopped.">
-                        {utc(launch.stoppedAt)}
+                        {dateTime(launch.stoppedAt)}
                     </Field>
                     <Field label="Container time" help="Time from launch to stop.">
                         {duration(secondsBetween(launch.launchedAt, launch.stoppedAt))}

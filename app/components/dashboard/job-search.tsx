@@ -7,7 +7,8 @@ import { Button } from '~/components/ui/button';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandLoading } from '~/components/ui/command';
 import { DialogClose } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
-import { clock, quantity, shortDate } from '~/lib/jobs';
+import { useDates } from '~/lib/dates';
+import { quantity } from '~/lib/jobs';
 import { searchSchema, type Filter, type JobMatch } from '~/lib/search';
 import { searchQuery } from '~/lib/snapshot';
 import { cn } from '~/lib/utils';
@@ -19,6 +20,7 @@ const detail = 'text-muted-foreground text-xs wrap-anywhere';
 
 export function JobSearch(): ReactNode {
     const navigate = useNavigate();
+    const { shortDate, clock } = useDates();
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [selected, setSelected] = useState('');

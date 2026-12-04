@@ -18,7 +18,7 @@ const coordinator = () => installation(env as unknown as Env);
 export const getSnapshot = createServerFn({ method: 'GET' })
     .middleware([requireMember])
     .validator(periodSchema)
-    .handler(async ({ data }): Promise<Snapshot> => await coordinator().snapshot(data.days));
+    .handler(async ({ data, context }): Promise<Snapshot> => await coordinator().snapshot(data.days, context.member.timezone ?? 'UTC'));
 
 export const search = createServerFn({ method: 'GET' })
     .middleware([requireMember])
