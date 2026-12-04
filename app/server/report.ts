@@ -52,8 +52,9 @@ function recoveredJobs(sql: SqlStorage, from: number, to: number) {
     const claimed = claimedLaunches(history.launches);
     const outcome = (job: Job) => result(job, claimed.get(job.id));
     const inPeriod = new Set(jobs.map(({ id, attempt }) => `${id}:${attempt}`));
-    const sameJob = groupBy(history.jobs, ({ repoId, headSha, workflowPath, workflowName, name }) =>
-        JSON.stringify([repoId, headSha, workflowPath.split('@')[0] || workflowName, name])
+    const sameJob = groupBy(
+        history.jobs.filter((job) => job.workflowPath),
+        ({ repoId, headSha, workflowPath, name }) => JSON.stringify([repoId, headSha, workflowPath.split('@')[0], name])
     );
     return Object.values(sameJob).flatMap((executions) => {
         const decided = sortBy(
@@ -117,7 +118,7 @@ export function readReport(sql: SqlStorage, { previous, from, to }: ReportWindow
     return {
         current: current.values,
         previous: before.values,
-        empty: !records.jobs.length && !records.launches.length,
+        empty: !records.jobs.length && !records.launches.length && !current.recovered.length,
         failures: sortBy(Object.values(groupBy(failed, jobKey)), [(own) => -own.length])
             .slice(0, listed)
             .map((own) => ({ ...jobRef(own.at(-1)!), count: own.length })),

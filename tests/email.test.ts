@@ -185,10 +185,10 @@ test('a failure followed by a pass in another run of the same commit is a recove
     const { owner } = await mailbox('flaky');
     const at = (offset: number) => new Date(monday - 7 * day + offset * 60_000).toISOString();
     let next = 0;
-    const job = async (sha: string, file: string, name: string, conclusion: string, start: number, minutes = 5) => {
+    const job = async (sha: string, file: string | null, name: string, conclusion: string, start: number, minutes = 5) => {
         const id = ++next;
         const path = `.github/workflows/${file}.yml@refs/heads/main`;
-        await owner.recordRun(`run-${id}`, repository, { ...workflowRun, id, head_sha: sha, path } as never);
+        if (file) await owner.recordRun(`run-${id}`, repository, { ...workflowRun, id, head_sha: sha, path } as never);
         await owner.recordJob(`job-${id}`, repository, {
             ...workflowJob,
             id,
@@ -219,6 +219,8 @@ test('a failure followed by a pass in another run of the same commit is a recove
     const straddling = await job('fff', 'ci', 'e2e', 'success', -5, 10);
     await job('ggg', 'ci', 'e2e', 'failure', 800);
     await job('ggg', 'ci', 'e2e', 'success', week - 5);
+    await job('hhh', null, 'e2e', 'failure', 900);
+    await job('hhh', null, 'e2e', 'success', 1000);
 
     const report = await owner.report({ previous: monday - 14 * day, from: monday - 7 * day, to: monday });
     expect([report.current.recovered, report.previous.recovered]).toEqual([2, 0]);
@@ -510,6 +512,33 @@ test('a report that cannot be prepared is not claimed, shows as a preparation er
         ['weekly', 'sent', 1],
     ]);
     expect(await owner.emailFailures()).toEqual([]);
+});
+
+test('a day whose only activity is a recovery by a job queued the day before is still reported', async () => {
+    const { owner, enable, recipients } = await mailbox('recovery-only');
+    await enable();
+    await owner.saveReportSubscriptions('ada', { weekly: false, daily: true, upgrade: true });
+    const job = async (id: number, conclusion: string, queued: number, completed: number) => {
+        await owner.recordRun(`run-${id}`, repository, { ...workflowRun, id } as never);
+        await owner.recordJob(`job-${id}`, repository, {
+            ...workflowJob,
+            id,
+            run_id: id,
+            labels: [runnerLabel(id, 'standard-2')],
+            status: 'completed',
+            conclusion,
+            created_at: new Date(monday + queued * 60_000).toISOString(),
+            started_at: new Date(monday + queued * 60_000).toISOString(),
+            completed_at: new Date(monday + completed * 60_000).toISOString(),
+            runner_id: id,
+        } as never);
+    };
+    await job(1, 'failure', -2000, -1990);
+    await job(2, 'success', -5, 5);
+
+    await owner.mailAt(mondayMorning + day);
+
+    expect(await recipients()).toEqual(['ada@example.com']);
 });
 
 test('the alarm tick delivers due reports after the runner pass', async () => {
