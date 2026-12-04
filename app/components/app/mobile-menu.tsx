@@ -6,7 +6,7 @@ import { Icon } from '~/components/ui/icon';
 import { Separator } from '~/components/ui/separator';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '~/components/ui/dialog';
 import type { Limits } from '~/lib/limits';
-import { useMember } from '~/lib/member';
+import { useIsAdmin, useMember } from '~/lib/member';
 import { roleNames } from '~/lib/team';
 import { useSignOut } from '~/lib/use-sign-out';
 
@@ -31,7 +31,7 @@ function Item({ to, children }: { to: '/builder' | '/setup' | '/team' | '/health
 
 export function MobileMenu({ limits }: { limits: Limits | undefined }): ReactNode {
     const member = useMember();
-    const admin = member?.role === 'admin';
+    const admin = useIsAdmin();
     const signOut = useSignOut();
     const [open, setOpen] = useState(false);
     const [editingLimits, setEditingLimits] = useState(false);
