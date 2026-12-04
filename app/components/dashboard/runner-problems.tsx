@@ -14,13 +14,21 @@ import { instanceSpec, profileText } from '~/lib/cloudflare';
 import { useDates } from '~/lib/dates';
 import { duration, secondsBetween } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
+import { isUpdating } from '~/lib/updating';
 import { runnerOutputQuery } from '~/lib/snapshot';
 
 const problemCostHelp = `Estimated compute of the launches in this period that ended as a runner problem: the container failed to start, no job claimed it in time, it hit the maximum lifetime before its job finished, or it was lost mid-job. Runners that finished their job are not counted, even when the job failed. ${costHelp}`;
 
 function RunnerOutputSection({ name }: { name: string }): ReactNode {
-    const { data, error } = useQuery(runnerOutputQuery(name));
+    const { data, error, failureReason } = useQuery(runnerOutputQuery(name));
     if (data) return <RunnerOutputView {...data} />;
+    if (!error && isUpdating(failureReason)) {
+        return (
+            <p role="status" className="text-muted-foreground text-sm">
+                Updating…
+            </p>
+        );
+    }
     if (!error) return <LogSkeleton />;
     return (
         <p role="status" className="text-muted-foreground text-sm">

@@ -9,6 +9,8 @@ import { boardKey, historyKey, limitsKey, runRecordsKey, searchKey, snapshotKey 
 import { appManifest, appSchema, registrationUrl, type AppAccess } from './github-app';
 import { limitsSchema, type Limits } from './limits';
 import type { RunnerOutput } from './runner-log';
+import { updatingRetry } from './updating';
+import { updatingRetry } from './updating';
 import { historySchema, searchSchema, type HistoryQuery, type HistoryRows, type SearchResults } from './search';
 import { fallbackRefetchMs } from './session';
 import { installation } from '../server/coordinator';
@@ -35,6 +37,7 @@ export const historyQuery = (query: HistoryQuery) =>
     queryOptions({
         queryKey: [...historyKey, query],
         queryFn: () => getHistory({ data: query }),
+        ...updatingRetry,
         refetchInterval: fallbackRefetchMs,
     });
 
@@ -105,7 +108,7 @@ export const getRunnerOutput = createServerFn({ method: 'GET' })
     });
 
 export const runnerOutputQuery = (name: string) =>
-    queryOptions({ queryKey: ['runner-output', name], queryFn: () => getRunnerOutput({ data: { name } }) });
+    queryOptions({ queryKey: ['runner-output', name], queryFn: () => getRunnerOutput({ data: { name } }), ...updatingRetry });
 
 export const snapshotQuery = (days: Period = defaultPeriod) =>
     queryOptions({ queryKey: [...snapshotKey, days], queryFn: () => getSnapshot({ data: { days } }), refetchInterval: fallbackRefetchMs });
