@@ -1,4 +1,4 @@
-import { conclusions, periodStart, runKey, type Run, type Snapshot } from '../lib/activity';
+import { conclusions, finishedLingerMs, periodStart, runKey, type Run, type Snapshot } from '../lib/activity';
 import { claimedProblemReasons, runnerVersion } from '../lib/cloudflare';
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
@@ -40,7 +40,8 @@ const searchable = `(launches.name IS NOT NULL OR jobs.status = 'completed') AND
 
 const newestFirst = 'jobs.queued_at DESC, jobs.job_id DESC, jobs.attempt DESC';
 
-const periodLaunches = 'SELECT rowid FROM launches WHERE launched_at >= ? UNION ALL SELECT rowid FROM launches WHERE stopped_at IS NULL';
+const periodLaunches =
+    'SELECT rowid FROM launches WHERE launched_at >= ? UNION ALL SELECT rowid FROM launches WHERE stopped_at IS NULL OR stopped_at >= ?';
 
 function records(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
     const rows = sql
@@ -94,6 +95,7 @@ export function readSnapshot(
     const snapshotAt = new Date().toISOString();
     const from = Date.parse(periodStart(snapshotAt, days));
     const until = Date.parse(snapshotAt);
+    const lingering = until - finishedLingerMs;
     const [seen] = sql.exec<{ full_name: string }>('SELECT full_name FROM repositories ORDER BY full_name LIMIT 1').toArray();
     const { firstJob } = sql
         .exec<{ firstJob: Onboarding['firstJob'] }>(
@@ -138,7 +140,7 @@ export function readSnapshot(
                 FROM launches WHERE stopped_at IS NULL ORDER BY launched_at, name`
             )
             .toArray() as unknown as Snapshot['liveRunners'],
-        launches: launchRecords(sql, `launches.rowid IN (${periodLaunches})`, from),
+        launches: launchRecords(sql, `launches.rowid IN (${periodLaunches})`, from, lingering),
         stalled: sql
             .exec(
                 `SELECT repositories.full_name AS repository, labels.label, NULL AS jobId
@@ -163,11 +165,17 @@ export function readSnapshot(
                 SELECT jobs.rowid FROM jobs LEFT JOIN launches ON ${assigned}
                 WHERE jobs.status = 'completed' AND jobs.queued_at BETWEEN ? AND ? AND launches.name IS NULL
                 UNION ALL
+                SELECT rowid FROM jobs WHERE status = 'completed' AND queued_at >= ? AND completed_at BETWEEN ? AND ?
+                UNION ALL
                 SELECT jobs.rowid FROM launches JOIN jobs ON ${assigned} WHERE launches.rowid IN (${periodLaunches})
             )`,
             from,
             until,
-            from
+            until - 86_400_000,
+            lingering,
+            until,
+            from,
+            lingering
         ),
     };
 }

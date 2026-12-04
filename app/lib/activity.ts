@@ -1,4 +1,4 @@
-import { countBy } from 'es-toolkit';
+import { countBy, groupBy, sortBy } from 'es-toolkit';
 import { z } from 'zod';
 import { claimedProblemReasons, instanceTypes, type InstanceType, type StopReason } from './cloudflare';
 import { elapsedMs } from './jobs';
@@ -71,19 +71,20 @@ export type Snapshot = Readonly<{
 
 export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped';
 
+const labelKey = (repository: string, label: string) => `${repository} ${label}`;
+
 export function queuedRows({ jobs, launches, liveRunners, stalled }: Snapshot) {
-    const key = (repository: string, label: string) => `${repository} ${label}`;
     const repositories = new Map(launches.map((launch) => [launch.id, launch.repository]));
     const live = new Set(liveRunners.map(({ launchId }) => launchId));
     const held = new Set(launches.filter(({ id }) => live.has(id)).map(({ jobId }) => jobId));
     const unassigned = countBy(
         liveRunners.filter(({ state }) => state === 'starting' || state === 'waiting'),
-        ({ launchId, label }) => key(repositories.get(launchId)!, label)
+        ({ launchId, label }) => labelKey(repositories.get(launchId)!, label)
     );
     const state = (job: Job): QueueState => {
         if (stalled.some((entry) => entry.jobId === job.id)) return 'dropped';
         if (stalled.some((entry) => entry.jobId === null && entry.repository === job.repository && entry.label === job.label)) return 'paused';
-        const own = key(job.repository, job.label);
+        const own = labelKey(job.repository, job.label);
         if (!unassigned[own]) return 'waiting';
         unassigned[own]--;
         return 'starting';
@@ -92,6 +93,46 @@ export function queuedRows({ jobs, launches, liveRunners, stalled }: Snapshot) {
 }
 
 export const runKey = ({ repository, runId, attempt }: Pick<Job, 'repository' | 'runId' | 'attempt'>) => `${repository}/${runId}/${attempt}`;
+
+export const finishedLingerMs = 30_000;
+
+export type BoardState = QueueState | 'running' | 'finished';
+
+export type BoardRow = Readonly<{ job: Job; launch: Launch | undefined; state: BoardState }>;
+
+export function boardRuns(snapshot: Snapshot, now: string): BoardRow[][] {
+    const claimed = claimedLaunches(snapshot.launches);
+    const live = new Set(snapshot.liveRunners.map(({ launchId }) => launchId));
+    const queued = new Map(queuedRows(snapshot).map(({ job, state }) => [job.id, state]));
+    const state = (job: Job, launch: Launch | undefined): BoardState | undefined => {
+        if (job.status === 'completed') return elapsedMs(job.completedAt!, now) < finishedLingerMs ? 'finished' : undefined;
+        if (job.status === 'in_progress') return launch && live.has(launch.id) ? 'running' : undefined;
+        return queued.get(job.id);
+    };
+    const rows = snapshot.jobs.flatMap((job): BoardRow[] => {
+        const launch = claimed.get(job.id);
+        const own = state(job, launch);
+        return own ? [{ job, launch, state: own }] : [];
+    });
+    const newest = Object.values(groupBy(rows.reverse(), ({ job }) => runKey(job))).map((run) => run.reverse());
+    return sortBy(newest, [(run) => (run.some((row) => row.state === 'running') ? 0 : run.some((row) => row.state !== 'finished') ? 1 : 2)]);
+}
+
+export function idleRunners(snapshot: Snapshot, rows: readonly BoardRow[]) {
+    const repositories = new Map(snapshot.launches.map((launch) => [launch.id, launch.repository]));
+    const busy = new Set(rows.filter((row) => row.state === 'running').map((row) => row.launch!.id));
+    const matched = countBy(
+        rows.filter((row) => row.state === 'starting'),
+        ({ job }) => labelKey(job.repository, job.label)
+    );
+    return snapshot.liveRunners.filter(({ launchId, label, state }) => {
+        if (state === 'running' || busy.has(launchId)) return false;
+        const own = labelKey(repositories.get(launchId)!, label);
+        if (state === 'stopping' || !matched[own]) return true;
+        matched[own]--;
+        return false;
+    }).length;
+}
 
 export const listPrices = { since: '2026-11-13', vcpuSecond: 0.00002, memoryGibSecond: 0.0000025, diskGbSecond: 0.00000007 };
 
@@ -114,7 +155,7 @@ export const claimedLaunches = (launches: readonly Launch[]) =>
     new Map(launches.filter((launch) => launch.claimedAt).map((launch) => [launch.jobId, launch]));
 
 export const results = ['Succeeded', 'Job failed', 'Runner problem', 'Canceled'] as const;
-export type Result = (typeof results)[number] | 'Running';
+export type Result = (typeof results)[number] | 'Running' | 'Queued';
 
 export const conclusions: Record<string, Result> = {
     success: 'Succeeded',
@@ -131,7 +172,9 @@ export const result = (job: Job, launch: Launch | undefined): Result =>
         ? 'Runner problem'
         : job.conclusion
           ? conclusions[job.conclusion]
-          : 'Running';
+          : job.status === 'queued'
+            ? 'Queued'
+            : 'Running';
 
 export const periods = [1, 7, 30] as const;
 export type Period = (typeof periods)[number];
