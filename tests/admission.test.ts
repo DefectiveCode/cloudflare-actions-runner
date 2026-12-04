@@ -928,17 +928,12 @@ test('a tick redelivers each failed delivery of our events once and remembers ho
         delivery(6, 15),
         delivery(7, 14, { guid: 'guid-6', redelivery: true, status_code: 204 }),
     ]);
-    await stub.refuseRedelivery(5);
-    const refused = await pass();
-    expect(refused.redelivered).toEqual([2]);
-    expect(refused.cursor).toBeUndefined();
-
-    await stub.refuseRedelivery();
     const first = await pass();
     expect(first.redelivered).toEqual([2, 5]);
     expect(Date.now() - first.cursor!).toBeGreaterThanOrEqual(60_000);
     const second = await pass();
     expect(second.redelivered).toEqual([2, 5]);
+    expect(second.pending).toEqual([]);
     expect(second.listedSince.at(-1)).toBe(first.cursor!);
 });
 
@@ -1059,4 +1054,57 @@ test('fork metadata that arrives after a runner claimed the job stops that runne
     await stub.idle();
     expect(await container(name).isRunning()).toBe(false);
     expect((await launches())[0].stop_reason).toBe('mismatched');
+});
+
+test('a recovered completed delivery stops its runner, after failing once', async () => {
+    const { stub, send, launches, container, until } = await installation('redelivery-completed');
+    await send(1);
+    const [{ name, runner_id }] = await launches();
+    await send(1, running(runner_id));
+    await stub.carry('guid-1', { ...workflowJob, id: 1, ...running(runner_id), ...done, runner_id });
+    await stub.recordDeliveries([delivery(1, 20)]);
+    await stub.failDeliveries(['guid-1']);
+    const pass = async () => {
+        await stub.makeTickDue();
+        await stub.tick();
+    };
+
+    await pass();
+    expect((await launches())[0].stopped_at).toBeNull();
+    await stub.failDeliveries([]);
+    await pass();
+    await until(async () => (await launches())[0].stopped_at !== null);
+    await stub.idle();
+    expect(await container(name).isRunning()).toBe(false);
+    expect((await stub.redeliveries()).redelivered).toEqual([1, 1]);
+});
+
+test('a scan cut short resumes from its page before the check point moves', async () => {
+    const { stub } = await installation('redelivery-pages');
+    await stub.pageDeliveries(2);
+    await stub.recordDeliveries([delivery(1, 50), delivery(2, 40), delivery(3, 30, { status_code: 204 }), delivery(4, 20, { status_code: 204 })]);
+    const pass = async () => {
+        await stub.makeTickDue();
+        await stub.tick();
+        return stub.redeliveries();
+    };
+
+    const partial = await pass();
+    expect(partial.redelivered).toEqual([]);
+    expect(partial.cursor).toBe(0);
+    const resumed = await pass();
+    expect(resumed.redelivered).toEqual([1, 2]);
+    expect(resumed.cursor).toBeGreaterThan(Date.now() - 25 * 60_000);
+});
+
+test('a failed redelivery is tried again, and a refused one does not stop the rest', async () => {
+    const { stub } = await installation('redelivery-retry');
+    const pass = async () => {
+        await stub.makeTickDue();
+        await stub.tick();
+        return (await stub.redeliveries()).redelivered;
+    };
+    await stub.recordDeliveries([delivery(1, 40), delivery(2, 30), delivery(3, 29, { guid: 'guid-2', redelivery: true, status_code: 302 })]);
+    await stub.refuseRedelivery(1);
+    expect(await pass()).toEqual([2]);
 });

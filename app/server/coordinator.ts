@@ -85,6 +85,10 @@ type LiveLaunch = { name: string; runner_id: number | null };
 
 type StoredReason = StopReason | 'abandoned';
 
+type FailedDelivery = { id: number; at: number; tried: number };
+
+type DeliveryProgress = { since: number; resume?: { cursor: string; newest: number }; failed: Record<string, FailedDelivery> };
+
 type StoppingLaunch = {
     runner_id: number | null;
     claimed_at: number | null;
@@ -696,24 +700,29 @@ export class Coordinator extends DurableObject<Env> {
     protected async redeliverMissed() {
         const { kv } = this.ctx.storage;
         const now = Date.now();
-        const since = Math.max(kv.get<number>('deliveries_since') ?? 0, now - redeliveryHorizonMs);
-        const found = await this.within(this.github.webhookDeliveries(since));
-        const settled = new Set(
-            found.filter(({ redelivery, status_code }) => redelivery || (status_code >= 200 && status_code < 400)).map(({ guid }) => guid)
-        );
-        const missed = sortBy(
-            found.filter(
-                ({ guid, event, delivered_at }) => !settled.has(guid) && redeliveredEvents.includes(event) && Date.parse(delivered_at) >= since
-            ),
-            [({ delivered_at }) => Date.parse(delivered_at)]
-        );
-        const batch = missed.slice(0, redeliveriesPerPass);
-        for (const { id } of batch) await this.within(this.github.redeliver(id));
-        const reached =
-            batch.length < missed.length
-                ? Date.parse(batch.at(-1)!.delivered_at)
-                : Math.max(since, ...found.map(({ delivered_at }) => Date.parse(delivered_at)));
-        kv.put('deliveries_since', Math.min(reached, now - deliverySettleMs));
+        const horizon = now - redeliveryHorizonMs;
+        const { since, resume, failed } = kv.get<DeliveryProgress>('deliveries') ?? { since: 0, resume: undefined, failed: {} };
+        const from = Math.max(since, horizon);
+        const { deliveries, next } = await this.within(this.github.webhookDeliveries(from, resume?.cursor));
+        const succeeded = new Set(deliveries.filter(({ status_code }) => status_code >= 200 && status_code < 300).map(({ guid }) => guid));
+        for (const guid of succeeded) delete failed[guid];
+        for (const { id, guid, event, delivered_at } of deliveries.toReversed()) {
+            const at = Date.parse(delivered_at);
+            if (!succeeded.has(guid) && redeliveredEvents.includes(event) && at >= from) failed[guid] ??= { id, at, tried: 0 };
+        }
+        for (const [guid, { at }] of Object.entries(failed)) if (at < horizon) delete failed[guid];
+        const newest = resume?.newest ?? Math.max(from, ...deliveries.map(({ delivered_at }) => Date.parse(delivered_at)));
+        const progress: DeliveryProgress = next
+            ? { since, resume: { cursor: next, newest }, failed }
+            : { since: Math.min(newest, now - deliverySettleMs), failed };
+        const due = sortBy(Object.values(failed), ['tried', 'at']).slice(0, redeliveriesPerPass);
+        for (const delivery of due) {
+            delivery.tried = now;
+            await this.within(this.github.redeliver(delivery.id)).catch((error) =>
+                console.error(`Delivery ${delivery.id} was not redelivered`, error)
+            );
+        }
+        kv.put('deliveries', progress);
     }
 
     protected checkReleases() {

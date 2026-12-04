@@ -159,11 +159,22 @@ test('an existing check is only ever updated, with or without its status', async
 
 test('webhook deliveries are paged back to the last check with the app token, and one can be sent again', async () => {
     const { github, webhookDeliveries, redeliver } = client();
-    expect((await webhookDeliveries(Date.parse('2026-12-02T12:00:00Z'))).map(({ id }) => id)).toEqual([30, 29]);
+    const { deliveries, next } = await webhookDeliveries(Date.parse('2026-12-02T12:00:00Z'));
+    expect([deliveries.map(({ id }) => id), next]).toEqual([[30, 29], undefined]);
     await redeliver(29);
     expect(github.calls.map(({ call }) => call)).toEqual([
         'GET /app/hook/deliveries?per_page=100',
         'GET /app/hook/deliveries?per_page=100&cursor=1',
         'POST /app/hook/deliveries/29/attempts',
     ]);
+});
+
+test('a delivery scan stops at twenty pages and says where to resume', async () => {
+    const { github, webhookDeliveries } = client();
+    github.state.deliveryPages = 25;
+    const warned = spyOn(console, 'warn').mockImplementation(() => {});
+    expect((await webhookDeliveries(0)).next).toBe('20');
+    expect((await webhookDeliveries(0, '20')).next).toBeUndefined();
+    expect(github.calls.at(-1)!.call).toBe('GET /app/hook/deliveries?per_page=100&cursor=24');
+    warned.mockRestore();
 });

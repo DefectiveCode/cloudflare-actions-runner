@@ -30,8 +30,10 @@ export type GitHubUser = { githubId: string; login: string; image: string };
 
 export type Delivery = { id: number; guid: string; delivered_at: string; redelivery: boolean; status_code: number; event: string };
 
+export type DeliveryPage = { deliveries: Delivery[]; next?: string };
+
 export interface GitHubClient {
-    webhookDeliveries(since: number): Promise<Delivery[]>;
+    webhookDeliveries(since: number, cursor?: string): Promise<DeliveryPage>;
     redeliver(deliveryId: number): Promise<void>;
     findUser(login: string): Promise<GitHubUser | null>;
     publishCheck(request: CheckRequest): Promise<number | undefined>;
@@ -238,18 +240,17 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
         runnerReleases: async () => runnerReleases(await octokit()),
         uninstall: () => deletion(app.octokit.request('DELETE /app/installations/{installation_id}', { installation_id: installationId })),
         queuedJobs,
-        async webhookDeliveries(since: number): Promise<Delivery[]> {
-            const found: Delivery[] = [];
+        async webhookDeliveries(since: number, cursor?: string): Promise<DeliveryPage> {
+            const deliveries: Delivery[] = [];
             let pages = 0;
-            for await (const { data } of composePaginateRest.iterator(app.octokit, 'GET /app/hook/deliveries', { per_page })) {
-                found.push(...(data as Delivery[]));
+            const from = { per_page, ...(cursor && { cursor }) };
+            for await (const { data, headers } of composePaginateRest.iterator(app.octokit, 'GET /app/hook/deliveries', from)) {
+                deliveries.push(...(data as Delivery[]));
                 if (data.some(({ delivered_at }) => Date.parse(delivered_at) < since)) break;
-                if (++pages === deliveryPages) {
-                    console.warn('Older webhook deliveries were not checked');
-                    break;
-                }
+                const next = headers.link?.match(/<([^>]+)>;\s*rel="next"/)?.[1];
+                if (++pages === deliveryPages && next) return { deliveries, next: new URL(next).searchParams.get('cursor')! };
             }
-            return found;
+            return { deliveries };
         },
         async redeliver(deliveryId: number) {
             await app.octokit.request('POST /app/hook/deliveries/{delivery_id}/attempts', { delivery_id: deliveryId });

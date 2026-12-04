@@ -77,6 +77,20 @@ export class TestCoordinator extends Coordinator {
         Date.now = () => now;
     }
 
+    async markStarted(name: string) {
+        this.ctx.storage.sql.exec('UPDATE launches SET claimed_at = claimed_at WHERE name = ?', name);
+    }
+
+    async seedRegistrations(count: number, at: number) {
+        this.ctx.storage.sql.exec(
+            `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+            INSERT INTO launches (name, repo_id, label, profile, launched_at, pickup_by, stop_by, stopped_at) SELECT 'old-' || i, 1, 'old', 'lite', ?, 0, 0, ? FROM n`,
+            count,
+            at,
+            at
+        );
+    }
+
     async makeTickDue() {
         this.ctx.storage.kv.put('tick_at', 0);
     }
@@ -100,6 +114,9 @@ export class AdmissionCoordinator extends TestCoordinator {
     protected redelivered: number[] = [];
     protected listedSince: number[] = [];
     protected failingRedelivery?: number;
+    protected deliveryLimit = 2000;
+    protected undeliverable: string[] = [];
+    protected payloads = new Map<string, object>();
     protected throttled?: { status: number; headers: Record<string, string> };
     protected jitConfig?: string;
     protected deleted: number[] = [];
@@ -146,16 +163,27 @@ export class AdmissionCoordinator extends TestCoordinator {
             return 'deleted';
         },
         queuedJobs: async () => [],
-        webhookDeliveries: async (since) => {
+        webhookDeliveries: async (since, cursor) => {
             this.listedSince.push(since);
-            return [...this.deliveryLog].reverse();
+            const newest = [...this.deliveryLog].sort((a, b) => Date.parse(b.delivered_at) - Date.parse(a.delivered_at));
+            const from = Number(cursor ?? 0);
+            const to = from + this.deliveryLimit;
+            return { deliveries: newest.slice(from, to), next: to < newest.length ? String(to) : undefined };
         },
         redeliver: async (deliveryId) => {
             if (deliveryId === this.failingRedelivery) throw new Error('Redelivery refused');
             this.redelivered.push(deliveryId);
             const original = this.deliveryLog.find(({ id }) => id === deliveryId)!;
-            const id = this.deliveryLog.length + 1;
-            this.deliveryLog.push({ ...original, id, redelivery: true, delivered_at: new Date().toISOString() });
+            const failing = this.undeliverable.includes(original.guid);
+            this.deliveryLog.push({
+                ...original,
+                id: 1000 + this.deliveryLog.length,
+                redelivery: true,
+                status_code: failing ? 502 : 204,
+                delivered_at: new Date().toISOString(),
+            });
+            const job = this.payloads.get(original.guid);
+            if (job && !failing) await this.recordJob(original.guid, repository, job as never);
         },
         findUser: async () => null,
         runnerReleases: async () => {
@@ -265,8 +293,26 @@ export class AdmissionCoordinator extends TestCoordinator {
         this.failingRedelivery = deliveryId;
     }
 
+    async failDeliveries(guids: string[]) {
+        this.undeliverable = guids;
+    }
+
+    async carry(guid: string, job: object) {
+        this.payloads.set(guid, job);
+    }
+
+    async pageDeliveries(limit: number) {
+        this.deliveryLimit = limit;
+    }
+
     async redeliveries() {
-        return { redelivered: this.redelivered, listedSince: this.listedSince, cursor: this.ctx.storage.kv.get<number>('deliveries_since') };
+        const progress = this.ctx.storage.kv.get<{ since: number; failed: object }>('deliveries');
+        return {
+            redelivered: this.redelivered,
+            listedSince: this.listedSince,
+            cursor: progress?.since,
+            pending: Object.keys(progress?.failed ?? {}),
+        };
     }
 
     async throttleJit(status?: number, headers: Record<string, string> = {}) {

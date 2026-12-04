@@ -53,6 +53,7 @@ export function fakeGitHub() {
         emailStatus?: number;
         userAuthorization?: string | null;
         releases?: object[];
+        deliveryPages?: number;
     } = { deleted: false };
 
     async function handle(request: Request) {
@@ -119,7 +120,10 @@ export function fakeGitHub() {
             if (request.method === 'POST') return Response.json({}, { status: 202 });
             const page = Number(searchParams.get('cursor') ?? 0);
             const next = `<https://api.github.com/app/hook/deliveries?per_page=100&cursor=${page + 1}>; rel="next"`;
-            return Response.json([{ id: 30 - page, delivered_at: `2026-12-0${3 - page}T00:00:00Z` }], page < 2 ? { headers: { link: next } } : {});
+            return Response.json(
+                [{ id: 30 - page, delivered_at: `2026-12-0${3 - page}T00:00:00Z` }],
+                page < (state.deliveryPages ?? 3) - 1 ? { headers: { link: next } } : {}
+            );
         }
         if (pathname === '/app') return Response.json({ message: 'app', ...state.requested }, { status: state.deleted ? 404 : 200 });
         if (request.method === 'GET' && pathname === '/app/installations/99') {
