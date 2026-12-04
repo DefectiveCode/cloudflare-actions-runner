@@ -41,15 +41,31 @@ async function seeded(name: string, jobs: Seed[]) {
     return { stub, shown, change };
 }
 
-test('re-running one of two same-named jobs keeps the other from the first attempt', async () => {
+test('re-running one of two same-named jobs replaces the failed twin, even when it has the lower ID', async () => {
     const { stub, shown, change } = await seeded('twins', [
         [10, 1, 'Test', 'failure'],
         [11, 1, 'Test', 'success'],
         [20, 2, 'Test', 'success'],
     ]);
+    expect(await shown()).toEqual([11, 20]);
+    expect((await change()).outcome).toBe('Succeeded');
+    expect(await stub.workflows(repository.id, 1)).toMatchObject([{ state: 'succeeded' }]);
+});
+
+test('a canceled twin is replaced before a passing one, and a failed twin that was not re-run stays', async () => {
+    const canceled = await seeded('canceled-twin', [
+        [10, 1, 'Test', 'cancelled'],
+        [11, 1, 'Test', 'success'],
+        [20, 2, 'Test', 'success'],
+    ]);
+    expect(await canceled.shown()).toEqual([11, 20]);
+    const { shown, change } = await seeded('two-failed', [
+        [10, 1, 'Test', 'failure'],
+        [11, 1, 'Test', 'failure'],
+        [20, 2, 'Test', 'success'],
+    ]);
     expect(await shown()).toEqual([10, 20]);
     expect((await change()).outcome).toBe('Failed');
-    expect(await stub.workflows(repository.id, 1)).toMatchObject([{ state: 'failed' }]);
 });
 
 test('each attempt replaces only as many same-named jobs as it ran, newest first', async () => {
