@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { chmod, mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { script } from './shell';
 
 const entrypoint = resolve('container/entrypoint.sh');
 const directories: string[] = [];
@@ -17,11 +18,6 @@ beforeAll(() => {
 });
 afterAll(() => server.stop(true));
 afterEach(() => Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true }))));
-
-async function script(path: string, body: string) {
-    await Bun.write(path, `#!/usr/bin/env bash\n${body}\n`);
-    await chmod(path, 0o755);
-}
 
 async function install(root: string, version: string) {
     await mkdir(join(root, 'bin'), { recursive: true });

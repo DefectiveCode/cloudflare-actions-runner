@@ -1,5 +1,6 @@
-import { $, sleep } from 'bun';
+import { sleep } from 'bun';
 import { parseArgs } from 'node:util';
+import { runnerLabel } from '../app/lib/cloudflare';
 
 const { values } = parseArgs({
     options: {
@@ -16,6 +17,7 @@ if (!repo || !app) throw new Error('Usage: bun scripts/starved-runner-check.ts -
 
 const workflow = 'starved-runner.yml';
 const starvingStep = 'Exhaust memory';
+const exhaustion = /memory exhausted|exhaust-memory-exit=137\b|exit code 137\b/;
 const minute = 60_000;
 const pollMs = Number(values['poll-seconds']) * 1000;
 const stamp = () => new Date().toISOString().slice(11, 19);
@@ -26,73 +28,118 @@ function fail(message: string, code = 1): never {
     process.exit(code);
 }
 
-type Run = { status: string; conclusion: string | null };
+const left = (until: number) => Math.max(0, until - Date.now());
+const pause = (until: number) => sleep(Math.min(pollMs, left(until)));
 
-type Job = { conclusion: string | null; runner_name: string | null; steps: { name: string; conclusion: string | null }[] };
-
-const { default_branch: ref } = (await $`gh api repos/${repo}`.json()) as { default_branch: string };
-const { workflow_run_id: id } =
-    (await $`gh api -X POST repos/${repo}/actions/workflows/${workflow}/dispatches -f ref=${ref} -F return_run_details=true`.json()) as {
-        workflow_run_id: number;
-    };
-log(`Dispatched https://github.com/${repo}/actions/runs/${id}`);
-
-const runners = new Set<string>();
-const labelled = `.runners[] | select(any(.labels[].name; startswith("cloudflare=${id}/"))) | .name`;
-
-async function trackRunners() {
-    const registered = await $`gh api --paginate repos/${repo}/actions/runners --jq ${labelled}`.text();
-    for (const name of registered.split('\n').filter(Boolean)) runners.add(name);
+async function attempt(until: number, command: string[]) {
+    const child = Bun.spawn(command, { stdout: 'pipe', stderr: 'inherit' });
+    const finished = await Promise.race([Promise.all([child.exited, new Response(child.stdout).text()]), sleep(left(until))]);
+    if (!finished) {
+        child.kill(9);
+        fail(`FAIL: out of time waiting for ${command.slice(0, 3).join(' ')}`);
+    }
+    const [code, output] = finished;
+    return { code, output };
 }
 
-const readRun = async () => (await $`gh api repos/${repo}/actions/runs/${id}`.json()) as Run;
+async function read(until: number, command: string[]) {
+    const { code, output } = await attempt(until, command);
+    if (code !== 0) fail(`FAIL: ${command.join(' ')} exited with code ${code}`);
+    return output;
+}
+
+const api = async <T>(until: number, ...args: string[]) => JSON.parse(await read(until, ['gh', 'api', ...args])) as T;
+
+type Run = { status: string; conclusion: string | null };
+
+type Job = { id: number; conclusion: string | null; runner_name: string | null; steps: { name: string; conclusion: string | null }[] };
 
 const cancelAt = Date.now() + Number(values['cancel-after']) * minute;
-const giveUpAt = cancelAt + Number(values['finish-within']) * minute;
+const finishBy = cancelAt + Number(values['finish-within']) * minute;
+
+const { default_branch: ref } = await api<{ default_branch: string }>(finishBy, `repos/${repo}`);
+const { workflow_run_id: id } = await api<{ workflow_run_id: number }>(
+    finishBy,
+    '-X',
+    'POST',
+    `repos/${repo}/actions/workflows/${workflow}/dispatches`,
+    '-f',
+    `ref=${ref}`,
+    '-F',
+    'return_run_details=true'
+);
+log(`Dispatched https://github.com/${repo}/actions/runs/${id}`);
+
+const launches = new Set<string>();
+const labelled = `.runners[] | select(any(.labels[].name; . == "${runnerLabel(id, 'lite')}")) | .name`;
+
+async function registered(until: number) {
+    const names = await read(until, ['gh', 'api', '--paginate', `repos/${repo}/actions/runners`, '--jq', labelled]);
+    return names.split('\n').filter(Boolean);
+}
+
+async function record(until: number) {
+    for (const name of await registered(until)) launches.add(name);
+}
+
 let canceled = false;
-let run = await readRun();
+let run = await api<Run>(finishBy, `repos/${repo}/actions/runs/${id}`);
 while (run.status !== 'completed') {
-    if (Date.now() > giveUpAt) fail(`FAIL: GitHub did not finish the run, even after canceling it`);
-    await trackRunners();
-    log(`Run ${run.status}, ${runners.size} runner(s) registered for it`);
-    if (!canceled && Date.now() > cancelAt) {
-        await $`gh run cancel ${id} --repo ${repo}`.quiet();
+    if (Date.now() >= finishBy) fail('FAIL: GitHub did not finish the run, even after canceling it');
+    await record(finishBy);
+    log(`Run ${run.status}, ${launches.size} launch(es) registered for it`);
+    if (!canceled && Date.now() >= cancelAt) {
+        await read(finishBy, ['gh', 'run', 'cancel', String(id), '--repo', repo]);
         canceled = true;
         log('Canceled the run');
     }
-    await sleep(pollMs);
-    run = await readRun();
+    await pause(canceled ? finishBy : cancelAt);
+    if (Date.now() < finishBy) run = await api<Run>(finishBy, `repos/${repo}/actions/runs/${id}`);
 }
 log(`GitHub finished the run: ${run.conclusion}`);
 
-await trackRunners();
+const stopBy = Date.now() + Number(values['stop-within']) * minute;
+await record(stopBy);
 const {
     jobs: [job],
-} = (await $`gh api repos/${repo}/actions/runs/${id}/jobs`.json()) as { jobs: Job[] };
-if (job.runner_name) runners.add(job.runner_name);
-if (!runners.size) fail('INCONCLUSIVE: no runner was ever registered for this run', 2);
+} = await api<{ jobs: Job[] }>(stopBy, `repos/${repo}/actions/runs/${id}/jobs`);
+if (job.runner_name) launches.add(job.runner_name);
+if (!launches.size) fail('INCONCLUSIVE: no runner was ever registered for this run', 2);
 
 const step = job.steps.find(({ name }) => name === starvingStep);
-const starved = job.conclusion !== 'success' && (!job.runner_name || (step !== undefined && !['success', 'skipped'].includes(step.conclusion!)));
-if (!starved) fail(`FAIL: starvation was not observed (job ${job.conclusion}, ${starvingStep}: ${step?.conclusion ?? 'not run'})`);
+const { output: jobLog } = await attempt(stopBy, ['gh', 'api', `repos/${repo}/actions/jobs/${job.id}/logs`]);
+if (step?.conclusion !== 'failure' || !exhaustion.test(jobLog)) {
+    fail(`FAIL: memory exhaustion was not shown (job ${job.conclusion}, ${starvingStep}: ${step?.conclusion ?? 'not run'})`);
+}
 
 type Instance = { name: string; state: string };
 
 const stopped = ['inactive', 'stopped', 'failed'];
 
-async function stillLive() {
-    const found = await Promise.all(
-        [...runners].map(async (name) => (await $`bunx wrangler containers instances ${app} --json --search ${name}`.json()) as Instance[])
+async function cleanup() {
+    const names = [...launches];
+    const containers = await Promise.all(
+        names.map(async (name) => {
+            const found = await read(stopBy, ['bunx', 'wrangler', 'containers', 'instances', app!, '--json', '--search', name]);
+            return (JSON.parse(found) as Instance[]).filter((instance) => instance.name === name);
+        })
     );
-    return found.flat().filter(({ state }) => !stopped.includes(state));
+    const stillRegistered = await registered(stopBy);
+    return {
+        unseen: names.filter((_, index) => !containers[index].length),
+        live: containers.flat().flatMap(({ name, state }) => (stopped.includes(state) ? [] : [name])),
+        registered: names.filter((name) => stillRegistered.includes(name)),
+    };
 }
 
-const stopBy = Date.now() + Number(values['stop-within']) * minute;
-let live = await stillLive();
-while (live.length && Date.now() < stopBy) {
-    log(`Waiting for ${live.map(({ name }) => name).join(', ')}`);
-    await sleep(pollMs);
-    live = await stillLive();
+let remaining = await cleanup();
+while ((remaining.live.length || remaining.registered.length) && left(stopBy) > pollMs * 2) {
+    log(`Waiting for ${[...new Set([...remaining.live, ...remaining.registered])].join(', ')}`);
+    await pause(stopBy);
+    remaining = await cleanup();
 }
-if (live.length) fail(`FAIL: still live ${values['stop-within']} minutes after the run finished: ${live.map(({ name }) => name).join(', ')}`);
-log(`PASS: starvation was observed and every container for this run has stopped: ${[...runners].join(', ')}`);
+if (remaining.live.length) fail(`FAIL: containers still live: ${remaining.live.join(', ')}`);
+if (remaining.registered.length) fail(`FAIL: runners still registered on GitHub: ${remaining.registered.join(', ')}`);
+if (remaining.unseen.length) fail(`INCONCLUSIVE: no container was ever listed for ${remaining.unseen.join(', ')}`, 2);
+log(`PASS: memory ran out and every launch for this run has stopped and left GitHub: ${[...launches].join(', ')}`);
+process.exit(0);

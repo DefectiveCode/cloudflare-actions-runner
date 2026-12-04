@@ -10,4 +10,7 @@ jobs:
       - name: Exhaust memory
         run: |
           free -m
-          tail /dev/zero
+          status=0
+          tail /dev/zero || status=$?
+          echo "exhaust-memory-exit=$status"
+          exit "$status"
