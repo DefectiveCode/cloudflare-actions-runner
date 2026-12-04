@@ -5,9 +5,14 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Dia
 import { Icon } from '~/components/ui/icon';
 import { limitsIntro, type Limits } from '~/lib/limits';
 
-type LimitsDialogProps = { limits: Limits; open?: boolean; onOpenChange?: (open: boolean) => void };
+type LimitsDialogProps = {
+    limits: Limits;
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+    onCloseAutoFocus?: (event: Event) => void;
+};
 
-export function LimitsDialog({ limits, open, onOpenChange }: LimitsDialogProps): ReactNode {
+export function LimitsDialog({ limits, open, onOpenChange, onCloseAutoFocus }: LimitsDialogProps): ReactNode {
     const [own, setOwn] = useState(false);
     const setOpen = onOpenChange ?? setOwn;
     return (
@@ -20,7 +25,7 @@ export function LimitsDialog({ limits, open, onOpenChange }: LimitsDialogProps):
                     </Button>
                 </DialogTrigger>
             )}
-            <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain">
+            <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain" onCloseAutoFocus={onCloseAutoFocus}>
                 <header className="space-y-1.5 pr-10">
                     <DialogTitle className="text-2xl leading-tight">Runner limits</DialogTitle>
                     <DialogDescription>{limitsIntro}</DialogDescription>

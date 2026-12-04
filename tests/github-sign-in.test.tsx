@@ -1,10 +1,14 @@
-import { expect, mock, test } from 'bun:test';
+import { afterAll, expect, mock, test } from 'bun:test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+const actual = { ...(await import('../app/lib/auth-client')) };
 const signInWithGitHub = mock(async (_callbackURL?: string) => {});
-mock.module('~/lib/auth-client', () => ({ signInWithGitHub }));
+mock.module('~/lib/auth-client', () => ({ ...actual, signInWithGitHub }));
+afterAll(() => {
+    mock.module('~/lib/auth-client', () => actual);
+});
 
 const { GitHubSignIn } = await import('../app/components/app/github-sign-in');
 

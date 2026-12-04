@@ -21,3 +21,18 @@ test('the menu button is only for narrow screens', () => {
     expect(markup).toContain('aria-label="Menu"');
     expect(markup).toContain('aria-haspopup="dialog"');
 });
+
+test('the menu drawer is built from the dialog wrappers, with no second set', async () => {
+    const source = await Bun.file('app/components/app/mobile-menu.tsx').text();
+    expect(source).toContain("from '~/components/ui/dialog'");
+    expect(await Bun.file('app/components/ui/sheet.tsx').exists()).toBe(false);
+});
+
+test('the menu reads the role through the shared hook, and leaving a session is written once', async () => {
+    const read = (file: string) => Bun.file(file).text();
+    expect(await read('app/components/app/mobile-menu.tsx')).toContain('useIsAdmin()');
+    for (const file of ['app/lib/live.ts', 'app/lib/use-sign-out.ts']) {
+        expect(await read(file)).toContain('useLeaveSession()');
+        expect(await read(file)).not.toContain('queryClient.clear()');
+    }
+});

@@ -148,3 +148,28 @@ test('a failed load shows the error with a retry instead of loading forever', ()
     expect(pending(null)).toContain('aria-label="Loading history"');
     expect(pending(null)).not.toContain('Try again');
 });
+
+test('the narrow-screen row of a job carries its outcome, duration and estimated cost', () => {
+    const ran = { ...job(4, 'timed-job', 'success'), startedAt: '2026-12-01T10:00:00Z', completedAt: '2026-12-01T10:01:05Z', runnerId: 9 };
+    const launch = {
+        id: 'r',
+        jobId: 4,
+        profile: 'standard-1',
+        launchedAt: '2026-12-01T10:00:00Z',
+        claimedAt: '2026-12-01T10:00:05Z',
+        stoppedAt: '2026-12-01T10:30:00Z',
+        stopReason: 'completed',
+    };
+    const shown = historyRows({ ...snapshot, jobs: [ran], launches: [launch] } as unknown as Snapshot, { days: 7, view: 'jobs' });
+    const markup = renderToStaticMarkup(
+        <RouterContextProvider router={router}>
+            <TooltipProvider>
+                <History view="jobs" onViewChange={() => {}} rows={shown} outcome={undefined} onOutcome={() => {}} />
+            </TooltipProvider>
+        </RouterContextProvider>
+    );
+    const compact = markup.match(/<span class="[^"]*sm:hidden">(.*?)<\/td>/s)![1].replace(/<[^>]+>/g, ' ');
+    expect(compact).toContain('Succeeded');
+    expect(compact).toContain('1m 5s');
+    expect(compact).toMatch(/\$0\.0\d/);
+});
