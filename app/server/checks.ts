@@ -14,6 +14,8 @@ type CheckRecord = {
     id?: number;
     sent?: string;
     seen?: number;
+    version?: number;
+    applied?: number;
     refused?: string;
     retryAt?: number;
 };
@@ -28,10 +30,13 @@ type Publisher = {
 
 const key = (repoId: number, headSha: string) => `${prefix}${repoId}:${headSha}`;
 
-export function finishCheck({ sql, kv }: DurableObjectStorage, repoId: number, headSha: string, runId: number, attempt: number) {
-    if (!sql.exec('SELECT 1 FROM jobs WHERE repo_id = ? AND run_id = ? LIMIT 1', repoId, runId).toArray().length) return;
+export function noteCommit({ kv }: DurableObjectStorage, repoId: number, headSha: string, completed?: { runId: number; attempt: number }) {
     const record = kv.get<CheckRecord>(key(repoId, headSha));
-    kv.put(key(repoId, headSha), { ...record, at: Date.now(), finished: { ...record?.finished, [runId]: attempt } });
+    const finished = completed && {
+        ...record?.finished,
+        [completed.runId]: Math.max(completed.attempt, record?.finished?.[completed.runId] ?? 0),
+    };
+    kv.put(key(repoId, headSha), { ...record, at: Date.now(), version: (record?.version ?? 0) + 1, finished: finished ?? record?.finished });
 }
 
 export function pruneChecks({ kv }: DurableObjectStorage) {
@@ -49,7 +54,8 @@ export async function publishChecks(publisher: Publisher) {
         const [{ repoId, headSha, repository }] = launched;
         const record = kv.get<CheckRecord>(name);
         const completed = record?.sent?.startsWith('completed');
-        if (completed && Math.max(...launched.map(({ latest }) => latest)) <= record!.seen!) continue;
+        const applied = record?.version;
+        if (completed && record!.applied === applied && Math.max(...launched.map(({ latest }) => latest)) <= record!.seen!) continue;
         if (record?.retryAt && record.retryAt > Date.now()) continue;
         const seen = Date.now();
         const runs = readCommitRunIds(sql, repoId, headSha).flatMap((runId): CheckRun[] => {
@@ -63,7 +69,10 @@ export async function publishChecks(publisher: Publisher) {
         const computed = checkState(source);
         const state: CheckState = completed && computed.status === 'queued' ? { status: 'in_progress' } : computed;
         const sending = `${state.status}:${state.conclusion ?? ''}:${attempts}`;
-        if (record?.sent === sending) continue;
+        if (record?.sent === sending) {
+            kv.put(name, { ...record, seen, applied });
+            continue;
+        }
         const [owner, repo] = repository.split('/');
         const save = (patch: Partial<CheckRecord>) =>
             kv.put(name, { ...kv.get<CheckRecord>(name), retryAt: undefined, refused: undefined, at: Date.now(), ...patch });
@@ -85,7 +94,7 @@ export async function publishChecks(publisher: Publisher) {
                 (id) => {
                     if (id !== undefined) {
                         kv.delete('checks_refused');
-                        return save({ id, sent: sending, seen });
+                        return save({ id, sent: sending, seen, applied });
                     }
                     if (!kv.get('checks_refused')) console.warn('Check runs skipped: the installation has not granted Checks write access');
                     kv.put('checks_refused', true);

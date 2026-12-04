@@ -41,9 +41,11 @@ END`;
 
 const outcomeValues = [JSON.stringify(claimedProblemReasons), JSON.stringify(claimedProblemReasons), JSON.stringify(conclusions)];
 
+const jobRuns = 'LEFT JOIN runs ON runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.attempt = jobs.attempt';
+
 const jobSource = `jobs
     JOIN repositories ON repositories.repo_id = jobs.repo_id
-    LEFT JOIN runs ON runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.attempt = jobs.attempt
+    ${jobRuns}
     LEFT JOIN launches ON ${assigned}`;
 
 const notSkipped = "jobs.conclusion IS NOT 'skipped'";
@@ -107,8 +109,8 @@ export function readLaunchedRuns(sql: SqlStorage, since: number) {
     const commits = new Map(
         sql
             .exec<{ repoId: number; runId: number; headSha: string }>(
-                `SELECT repo_id AS repoId, run_id AS runId, MAX(head_sha) AS headSha FROM jobs
-                WHERE run_id IN (SELECT value FROM json_each(?)) AND head_sha IS NOT NULL GROUP BY repo_id, run_id`,
+                `SELECT jobs.repo_id AS repoId, jobs.run_id AS runId, MAX(${commit}) AS headSha FROM jobs ${jobRuns}
+                WHERE jobs.run_id IN (SELECT value FROM json_each(?)) AND ${commit} IS NOT NULL GROUP BY jobs.repo_id, jobs.run_id`,
                 JSON.stringify(launched.map(({ runId }) => runId))
             )
             .toArray()
@@ -122,9 +124,22 @@ export function readLaunchedRuns(sql: SqlStorage, since: number) {
 
 export const readCommitRunIds = (sql: SqlStorage, repoId: number, headSha: string) =>
     sql
-        .exec<{ runId: number }>('SELECT DISTINCT run_id AS runId FROM jobs WHERE repo_id = ? AND head_sha = ? ORDER BY run_id', repoId, headSha)
+        .exec<{ runId: number }>(
+            `SELECT DISTINCT jobs.run_id AS runId FROM jobs ${jobRuns} WHERE jobs.repo_id = ? AND ${commit} = ? ORDER BY jobs.run_id`,
+            repoId,
+            headSha
+        )
         .toArray()
         .map(({ runId }) => runId);
+
+export const readRunCommit = (sql: SqlStorage, repoId: number, runId: number) =>
+    sql
+        .exec<{ headSha: string | null }>(
+            `SELECT ${commit} AS headSha FROM jobs ${jobRuns} WHERE jobs.repo_id = ? AND jobs.run_id = ? ORDER BY jobs.attempt DESC LIMIT 1`,
+            repoId,
+            runId
+        )
+        .toArray()[0]?.headSha;
 
 export function readRunCheck(sql: SqlStorage, repoId: number, runId: number, retries: number) {
     const latest = 'jobs.attempt = (SELECT MAX(attempt) FROM jobs AS other WHERE other.repo_id = jobs.repo_id AND other.run_id = jobs.run_id)';

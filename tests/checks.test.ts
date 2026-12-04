@@ -256,3 +256,57 @@ test('job names cannot break the table and a huge commit stays within GitHub’s
     expect(summary.length).toBeLessThanOrEqual(65_535);
     expect(summary).toMatch(/…and \d+ more jobs on \[the run page\]/);
 });
+
+async function finishedCommit(name: string) {
+    const context = await installation(name);
+    const { stub, send, finishRun, runners } = context;
+    await send(1);
+    const [one] = await runners();
+    await send(1, done(one));
+    await finishRun();
+    await stub.tick();
+    return context;
+}
+
+const ofCommit = async (checks: () => Promise<CheckRequest[]>, headSha = workflowJob.head_sha) =>
+    (await checks()).filter((check) => check.headSha === headSha);
+
+test('a later run that is still waiting for capacity reopens the completed check, and its end completes it again', async () => {
+    const { stub, send, finishRun, checks } = await finishedCommit('waiting');
+    const elsewhere = { run_id: 90, labels: ['cloudflare=90/runner=standard-3'], head_sha: 'b'.repeat(40) };
+    await send(90, elsewhere);
+    await send(91, elsewhere);
+    await send(2, second);
+    await stub.tick();
+    expect((await ofCommit(checks)).at(-1)).toMatchObject({ status: 'in_progress' });
+    await send(2, { ...second, status: 'completed', conclusion: 'cancelled', completed_at: '2026-11-30T03:58:00Z' });
+    await finishRun({ id: 43 });
+    await stub.tick();
+    const last = (await ofCommit(checks)).at(-1)!;
+    expect(last).toMatchObject({ status: 'completed', conclusion: 'success' });
+    expect(last.output.title).toStartWith('2 jobs on Cloudflare');
+});
+
+test('a run completion that arrives before its job, or late from an older attempt, is not lost or undone', async () => {
+    const { stub, send, finishRun, sent, runners } = await installation('early');
+    await finishRun({ run_attempt: 2 });
+    await finishRun({ run_attempt: 1 });
+    const again = { run_attempt: 2 };
+    await send(1, again);
+    const [one] = await runners();
+    await send(1, { ...done(one), ...again });
+    await stub.tick();
+    expect((await sent()).at(-1)).toEqual([701, 'completed', 'success']);
+});
+
+test('the commit is the one the workflow run names, even when a job names another', async () => {
+    const { stub, send, finishRun, checks, runners } = await installation('identity');
+    const headSha = 'c'.repeat(40);
+    await finishRun({ head_sha: headSha });
+    await send(1);
+    const [one] = await runners();
+    await send(1, done(one));
+    await stub.tick();
+    expect((await checks()).at(-1)).toMatchObject({ headSha, status: 'completed' });
+    expect(await ofCommit(checks)).toEqual([]);
+});

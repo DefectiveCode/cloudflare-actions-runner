@@ -15,9 +15,9 @@ import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
 import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { invite, rateLimit, session, user, verification } from './auth-schema';
-import { finishCheck, pruneChecks, publishChecks } from './checks';
+import { noteCommit, pruneChecks, publishChecks } from './checks';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
-import { readEstimates, readSnapshot, readWorkflows, searchRecords } from './queries';
+import { readEstimates, readRunCommit, readSnapshot, readWorkflows, searchRecords } from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
 import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
 import type { Env } from './env';
@@ -352,6 +352,8 @@ export class Coordinator extends DurableObject<Env> {
         const recorded = this.once(delivery, () => {
             this.upsertRepository(repository);
             this.applyJob(repository.id, job);
+            const headSha = readRunCommit(this.ctx.storage.sql, repository.id, job.run_id);
+            if (headSha) noteCommit(this.ctx.storage, repository.id, headSha);
         });
         if (recorded) this.changed();
         await this.reconcile();
@@ -359,10 +361,11 @@ export class Coordinator extends DurableObject<Env> {
 
     async recordRun(delivery: string, repository: Repository, run: WorkflowRun, origin?: string) {
         if (origin) this.ctx.storage.kv.put('origin', origin);
-        if (run.status === 'completed') finishCheck(this.ctx.storage, repository.id, run.head_sha, run.id, run.run_attempt);
         const recorded = this.once(delivery, () => {
             this.upsertRepository(repository);
             this.upsertRun(repository.id, run);
+            const completed = run.status === 'completed' ? { runId: run.id, attempt: run.run_attempt } : undefined;
+            noteCommit(this.ctx.storage, repository.id, run.head_sha, completed);
         });
         if (recorded) this.changed();
         this.signalRun(repository.id, run.id);
