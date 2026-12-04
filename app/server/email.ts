@@ -34,6 +34,8 @@ type Due = DuePeriod | { type: 'upgrade'; period: string; release: UpgradeReleas
 
 type Outcome = { refused: boolean; message: string } | null;
 
+type Send = typeof emailSends.$inferInsert;
+
 type Options = {
     storage: DurableObjectStorage;
     db: Database;
@@ -209,14 +211,11 @@ export class Mailer {
             const prepared = await this.prepare(due, settings, userId, address, report).catch((error: Error) => error);
             if (prepared instanceof Error) {
                 console.error(`The ${due.type} email could not be prepared`, prepared.message);
-                this.unprepared(due, userId, now, prepared.message);
+                this.record(due, userId, now, { status: 'unprepared', error: prepared.message, retryAt: now + retryAfterMs });
                 continue;
             }
             if (!prepared) {
-                this.options.db
-                    .delete(emailSends)
-                    .where(and(this.entry(due, userId), this.retryable(now)))
-                    .run();
+                this.record(due, userId, now, { status: 'skipped', error: null, retryAt: null });
                 continue;
             }
             if (!this.deliverable(due, userId, address, settings.from) || !this.claim(due, userId, now)) continue;
@@ -301,8 +300,8 @@ export class Mailer {
         );
     }
 
-    protected unprepared({ type, period }: Due, userId: string, now: number, error: string) {
-        const values = { status: 'unprepared' as const, error, claimedAt: now, retryAt: now + retryAfterMs };
+    protected record({ type, period }: Due, userId: string, now: number, outcome: Pick<Send, 'status' | 'error' | 'retryAt'>) {
+        const values = { ...outcome, claimedAt: now };
         this.options.db
             .insert(emailSends)
             .values({ type, period, userId, attempts: 0, ...values })

@@ -449,7 +449,25 @@ test('the daily report skips a day without activity, and an upgrade notice reach
 
     await owner.mailAt(tuesday);
     expect(await recipients()).toEqual([]);
-    expect(await ledger()).toEqual([]);
+    const skipped = { type: 'daily', period: '2027-03-02', user_id: 'ada', status: 'skipped', attempts: 0 };
+    expect(await ledger()).toEqual([skipped]);
+
+    await owner.recordRun('late-run', repository, { ...workflowRun, id: 9 } as never);
+    await owner.recordJob('late-job', repository, {
+        ...workflowJob,
+        id: 9,
+        run_id: 9,
+        labels: [runnerLabel(9, 'standard-2')],
+        status: 'completed',
+        conclusion: 'success',
+        created_at: new Date(monday + 3_600_000).toISOString(),
+        started_at: new Date(monday + 3_600_000).toISOString(),
+        completed_at: new Date(monday + 3_700_000).toISOString(),
+        runner_id: 9,
+    } as never);
+    await owner.mailAt(tuesday + 5 * 60_000);
+    expect(await recipients()).toEqual([]);
+    expect(await ledger()).toEqual([skipped]);
 
     await owner.offer({ version: '2.0.0', url: 'https://github.com/DefectiveCode/cloudflare-actions-runner/releases' });
     await owner.mailAt(tuesday + 5 * 60_000);
@@ -478,7 +496,10 @@ test('a report that cannot be prepared is not claimed, shows as a preparation er
     await owner.mailAt(mondayMorning + 20 * 60_000);
 
     expect(await recipients()).toEqual(['ada@example.com']);
-    expect(await ledger()).toEqual([{ type: 'weekly', period: '2027-03-01', user_id: 'ada', status: 'sent', attempts: 1 }]);
+    expect((await ledger()).map(({ type, status, attempts }) => [type, status, attempts])).toEqual([
+        ['daily', 'skipped', 0],
+        ['weekly', 'sent', 1],
+    ]);
     expect(await owner.emailFailures()).toEqual([]);
 });
 

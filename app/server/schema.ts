@@ -193,7 +193,7 @@ export const emailSends = sqliteTable(
         type: text({ enum: reportTypes }).notNull(),
         period: text().notNull(),
         userId: recipient(),
-        status: text({ enum: ['sending', 'sent', 'failed', 'unprepared'] }).notNull(),
+        status: text({ enum: ['sending', 'sent', 'failed', 'unprepared', 'skipped'] }).notNull(),
         attempts: integer().default(1).notNull(),
         error: text(),
         claimedAt: integer('claimed_at').notNull(),
