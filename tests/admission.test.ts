@@ -766,7 +766,7 @@ test('once the built-in runner nears the end of support, new containers are told
         RUNNER_DOWNLOAD_SECONDS: '90',
         RUNNER_BUILT_IN_EXPIRED: '1',
     });
-    expect((await stub.snapshot(1)).installation).toMatchObject({ runnerVersion: '999.0.0', runnerSupport: { state: 'downloading' } });
+    expect((await stub.snapshot(1)).installation).toMatchObject({ runnerVersion, runnerSupport: { state: 'downloading', download: '999.0.0' } });
 });
 
 test('a runner’s reported output stays with a problem launch and is dropped once the runner completes its job', async () => {
@@ -882,5 +882,32 @@ test('one report marked final is kept even inside the window, and only one', asy
     await container(name).post('again', 'POST', final);
     await container(name).post('and again');
     expect(await kept()).toBe('last words');
+    await host.dispose();
+});
+
+test('health shows what the latest reporting launch ran, even after the release plan has moved on', async () => {
+    const host = await boot();
+    const { stub, send, query, launches, container } = await installation('installation', host);
+    await stub.saveSettings({ concurrent: 3, unclaimed: 5, lifetime: 60, retries: 3 });
+    const release = (version: string, daysAgo: number) => ({
+        version,
+        publishedAt: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
+        sha256: 'digest',
+    });
+    await stub.seedReleases([release('998.0.0', 55)]);
+    await send(1);
+    await stub.seedReleases([release('999.0.0', 1), release('998.0.0', 55)]);
+    await send(2);
+    await send(3);
+    await query('UPDATE launches SET launched_at = launched_at + rowid * 1000');
+    const [onA, onB, newest] = await launches();
+    const health = async () => (await stub.snapshot(1)).installation;
+
+    await container(onA.name).post('', 'POST', { 'X-Runner-Download': 'ok' });
+    expect(await health()).toMatchObject({ runnerVersion: '998.0.0', runnerSupport: { latest: '999.0.0', download: '999.0.0' } });
+    await container(newest.name).post('', 'POST', { 'X-Runner-Download': 'failed' });
+    expect(await health()).toMatchObject({ runnerVersion, runnerSupport: { state: 'download_failed', download: '999.0.0' } });
+    await container(onB.name).post('', 'POST', { 'X-Runner-Download': 'ok' });
+    expect(await health()).toMatchObject({ runnerVersion, runnerSupport: { state: 'download_failed' } });
     await host.dispose();
 });

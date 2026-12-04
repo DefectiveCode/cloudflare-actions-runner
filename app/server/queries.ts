@@ -19,7 +19,7 @@ import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
 import { productUpdate, type ProductRelease } from '../lib/product';
 import type { RunnerOutput } from '../lib/runner-log';
-import { runnerSupport, type RunnerRelease } from '../lib/runner-version';
+import { runnersInUse, type RunnerAttempt, type RunnerRelease } from '../lib/runner-version';
 import { supersededJobs } from '../lib/jobs';
 import type { Job } from '../lib/proof';
 import { minimumSamples, sampleWindow, type Estimate } from '../lib/estimate';
@@ -362,7 +362,7 @@ export function readSnapshot(
         limitsConfirmed,
         releases,
         productRelease,
-        downloadFailed,
+        attempt,
         timeZone,
     }: {
         limits: Limits;
@@ -371,7 +371,7 @@ export function readSnapshot(
         limitsConfirmed: boolean;
         releases: RunnerRelease[];
         productRelease: ProductRelease | null;
-        downloadFailed: boolean;
+        attempt: RunnerAttempt | undefined;
         timeZone: string;
     }
 ): Snapshot {
@@ -401,8 +401,6 @@ export function readSnapshot(
         firstJob,
     };
     const { lastEventAt } = sql.exec<{ lastEventAt: string | null }>(`SELECT ${iso('MAX(received_at)')} AS lastEventAt FROM deliveries`).one();
-    const planned = runnerSupport(runnerVersion, releases, snapshotAt);
-    const support = planned?.download && downloadFailed ? { ...planned, state: 'download_failed' as const } : planned;
     const snapshot: Omit<Snapshot, 'series'> = {
         snapshotAt,
         timeZone,
@@ -410,8 +408,7 @@ export function readSnapshot(
             organization: app?.owner ?? seen?.full_name.split('/')[0] ?? '',
             appSlug: app?.slug ?? null,
             repositories: installed,
-            runnerVersion: support?.state === 'downloading' ? support.download! : runnerVersion,
-            runnerSupport: support,
+            ...runnersInUse(runnerVersion, releases, snapshotAt, attempt),
             update: productUpdate(productRelease, typeof __SOURCE_REPOSITORY__ === 'string' ? __SOURCE_REPOSITORY__ : undefined),
             lastJobs: Object.fromEntries(
                 sql

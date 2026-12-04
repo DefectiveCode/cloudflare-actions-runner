@@ -36,6 +36,7 @@ export class Runner extends DurableObject<Env> {
         await storage.sync();
         if (storage.kv.get('stopped') || (stopBy && Date.now() >= stopBy)) return;
 
+        if (download) storage.kv.put('downloadVersion', download.version);
         const container = this.ctx.container!;
         container.start({
             image: container.images.base,
@@ -73,9 +74,9 @@ export class Runner extends DurableObject<Env> {
     }
 
     async reportDownload(downloaded: boolean) {
-        if (this.ctx.storage.kv.get('downloadReported')) return;
+        if (!this.ctx.storage.kv.get('downloadVersion') || this.ctx.storage.kv.get('downloadReported')) return;
         this.ctx.storage.kv.put('downloadReported', true);
-        await installation(this.env).recordDownload(downloaded);
+        await installation(this.env).recordDownload(this.ctx.id.name!, this.ctx.storage.kv.get<string>('downloadVersion')!, downloaded);
     }
 
     async isRunning() {

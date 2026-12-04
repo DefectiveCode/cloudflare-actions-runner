@@ -15,7 +15,7 @@ import { authPath, changedMessage, claimCookie, profileMessage, sessionEnded, si
 import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
 import { productUpdate, type ProductRelease } from '../lib/product';
 import type { RunnerOutput } from '../lib/runner-log';
-import { runnerDownload, type RunnerRelease } from '../lib/runner-version';
+import { runnerDownload, type RunnerAttempt, type RunnerRelease } from '../lib/runner-version';
 import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { invite, rateLimit, session, user, verification } from './auth-schema';
@@ -416,7 +416,7 @@ export class Coordinator extends DurableObject<Env> {
             limitsConfirmed: this.ctx.storage.kv.get('settings') !== undefined,
             releases: this.ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [],
             productRelease: this.ctx.storage.kv.get<ProductRelease | null>('product_release') ?? null,
-            downloadFailed: this.ctx.storage.kv.get<boolean>('runner_download_failed') ?? false,
+            attempt: this.ctx.storage.kv.get<RunnerAttempt>('runner_attempt'),
         });
     }
 
@@ -488,8 +488,11 @@ export class Coordinator extends DurableObject<Env> {
         this.ctx.storage.sql.exec('UPDATE launches SET log = ? WHERE name = ? AND stopped_at IS NULL', log, name);
     }
 
-    async recordDownload(downloaded: boolean) {
-        this.ctx.storage.kv.put('runner_download_failed', !downloaded);
+    async recordDownload(name: string, version: string, downloaded: boolean) {
+        const [launch] = this.ctx.storage.sql.exec<{ launched_at: number }>('SELECT launched_at FROM launches WHERE name = ?', name).toArray();
+        const latest = this.ctx.storage.kv.get<RunnerAttempt>('runner_attempt');
+        if (!launch || (latest && latest.launchedAt > launch.launched_at)) return;
+        this.ctx.storage.kv.put('runner_attempt', { version, downloaded, launchedAt: launch.launched_at } satisfies RunnerAttempt);
         this.changed();
     }
 

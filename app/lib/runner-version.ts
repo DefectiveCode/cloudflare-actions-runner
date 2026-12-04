@@ -4,6 +4,8 @@ export type RunnerRelease = Readonly<{ version: string; publishedAt: string; sha
 
 export type RunnerDownload = Readonly<{ version: string; sha256: string; seconds: number; expired: boolean }>;
 
+export type RunnerAttempt = Readonly<{ version: string; downloaded: boolean; launchedAt: number }>;
+
 export type RunnerSupport = Readonly<{
     state: 'current' | 'behind' | 'downloading' | 'download_failed' | 'unsupported';
     latest: string;
@@ -62,5 +64,15 @@ export function runnerDownload(
         sha256: releases.find(({ version }) => version === support.download)!.sha256!,
         seconds: Math.round(unclaimedMinutes * 60 * downloadShareOfUnclaimed),
         expired: Date.parse(now) > Date.parse(support.deadline!),
+    };
+}
+
+export function runnersInUse(installed: string, releases: readonly RunnerRelease[], now: string, attempt: RunnerAttempt | undefined) {
+    const planned = runnerSupport(installed, releases, now);
+    const actual = attempt && gt(attempt.version, installed) ? attempt : undefined;
+    return {
+        runnerVersion: actual?.downloaded ? actual.version : installed,
+        runnerSupport:
+            planned && actual && !actual.downloaded ? { ...planned, state: 'download_failed' as const, download: actual.version } : planned,
     };
 }
