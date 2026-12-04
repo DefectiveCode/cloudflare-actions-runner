@@ -1037,3 +1037,12 @@ test('only pull request events can be forks, and the latest attempt decides', as
     expect((await launches()).map((row) => row.label)).toEqual(['cloudflare=1/runner=lite']);
     expect((await stub.snapshot(1)).blocked).toEqual([2, 3, 4]);
 });
+
+test('a replayed or late event never relabels a runner that already stopped', async () => {
+    const { send, launches, query } = await installation('historical');
+    await send(1);
+    const [{ name, runner_id }] = await launches();
+    await query("UPDATE launches SET claimed_at = 1, stopped_at = 2, stop_reason = 'completed'");
+    await send(9, { ...running(runner_id), run_id: 777, runner_name: name });
+    expect((await launches())[0]).toMatchObject({ stop_reason: 'completed', stopped_at: 2 });
+});

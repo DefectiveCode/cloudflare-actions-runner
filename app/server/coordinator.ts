@@ -383,18 +383,20 @@ export class Coordinator extends DurableObject<Env> {
     async recordJob(delivery: string, repository: Repository, job: WorkflowJob, origin?: string) {
         if (origin) this.ctx.storage.kv.put('origin', origin);
         this.signalRun(repository.id, job.run_id);
-        const mismatched = (job.status === 'in_progress' || job.status === 'completed') && this.stopMismatched(repository.id, job);
-        if (!hasRunnerLabel(job)) {
-            if (mismatched) await this.reconcile();
-            return;
-        }
+        const ours = hasRunnerLabel(job);
+        const taken = job.status === 'in_progress' || job.status === 'completed';
+        if (!ours && !(taken && this.liveLabel(repository.id, job.runner_name))) return;
+        let mismatched: string[] = [];
         const recorded = this.once(delivery, () => {
+            if (taken) mismatched = this.stopMismatched(repository.id, job);
+            if (!ours) return;
             this.upsertRepository(repository);
             this.applyJob(repository.id, job);
             const headSha = readRunCommit(this.ctx.storage.sql, repository.id, job.run_id);
             if (headSha) noteCommit(this.ctx.storage, repository.id, headSha);
         });
         if (recorded) this.changed();
+        await this.closeAll(mismatched);
         await this.reconcile();
     }
 
@@ -1044,33 +1046,38 @@ export class Coordinator extends DurableObject<Env> {
         );
     }
 
-    protected stopMismatched(repoId: number, { runner_name, run_id }: WorkflowJob) {
-        const { sql } = this.ctx.storage;
-        const [launch] = sql
-            .exec<{ label: string }>(
-                "SELECT label FROM launches WHERE repo_id = ? AND name = ? AND stop_reason IS NOT 'mismatched'",
-                repoId,
-                runner_name
-            )
-            .toArray();
-        if (!launch) return false;
-        const blockedFork = () =>
-            !this.currentSettings().forks &&
-            sql.exec('SELECT 1 FROM runs WHERE repo_id = ? AND run_id = ? AND fork = 1', repoId, run_id).toArray().length > 0;
-        if (parseLabel(launch.label)!.runId === String(run_id) && !blockedFork()) return false;
-        const now = Date.now();
-        sql.exec(
-            `UPDATE launches SET stop_reason = 'mismatched', claimed_at = COALESCE(claimed_at, ?),
-                retry_at = iif(stop_requested_at IS NULL, NULL, retry_at), stop_requested_at = COALESCE(stop_requested_at, ?)
-            WHERE name = ?`,
-            now,
-            now,
-            runner_name
+    protected liveLabel(repoId: number, name: string | null) {
+        return this.ctx.storage.sql
+            .exec<{ label: string }>('SELECT label FROM launches WHERE repo_id = ? AND name = ? AND stopped_at IS NULL', repoId, name)
+            .toArray()[0]?.label;
+    }
+
+    protected blockedFork(repoId: number, runId: number) {
+        if (this.currentSettings().forks) return false;
+        return this.ctx.storage.sql.exec<{ fork: number | null }>(`SELECT ${latestFork('?1', '?2')} AS fork`, repoId, runId).one().fork === 1;
+    }
+
+    protected requestForcedStop(name: string) {
+        const forced = this.ctx.storage.sql.exec(
+            "UPDATE launches SET stop_reason = 'mismatched' WHERE name = ? AND stopped_at IS NULL AND stop_reason IS NOT 'mismatched' RETURNING name",
+            name
         );
-        const [state] = sql.exec<{ failures: number }>('SELECT failures FROM labels WHERE repo_id = ? AND label = ?', repoId, launch.label).toArray();
-        this.backOff(repoId, launch.label, state?.failures ?? 0);
-        this.changed();
-        return true;
+        return forced.toArray().length > 0 && this.requestStop(name, 'mismatched');
+    }
+
+    protected stopMismatched(repoId: number, { runner_name, run_id }: WorkflowJob) {
+        const label = this.liveLabel(repoId, runner_name);
+        if (!label || (parseLabel(label)!.runId === String(run_id) && !this.blockedFork(repoId, run_id))) return [];
+        const { sql } = this.ctx.storage;
+        if (!this.requestForcedStop(runner_name!)) return [];
+        sql.exec('UPDATE launches SET claimed_at = COALESCE(claimed_at, ?) WHERE name = ?', Date.now(), runner_name);
+        const [state] = sql.exec<{ failures: number }>('SELECT failures FROM labels WHERE repo_id = ? AND label = ?', repoId, label).toArray();
+        this.backOff(repoId, label, state?.failures ?? 0);
+        return [runner_name!];
+    }
+
+    protected async closeAll(names: string[]) {
+        await settle(names.map((name) => this.close(name)));
     }
 
     protected async cleanup() {

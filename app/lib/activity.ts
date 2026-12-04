@@ -30,7 +30,7 @@ export const problemReasons = {
     },
     mismatched: {
         label: 'Stopped: job didn’t match its runner',
-        help: 'GitHub gave the runner a job from another run, or from a blocked fork, so it was stopped and removed. That job did not finish, and it is not retried. Queued jobs under the runner’s own label get another runner after a short backoff.',
+        help: 'The runner was given a job from another run, or its run turned out to be a blocked fork, so it was stopped and removed. That job did not finish and is not retried. After a mismatch, queued jobs under the runner’s label wait through a short backoff.',
     },
 } as const satisfies Record<Exclude<StopReason, 'completed'>, { label: string; help: string }>;
 
