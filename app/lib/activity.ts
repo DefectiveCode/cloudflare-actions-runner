@@ -203,8 +203,8 @@ export const boardShows = [
 ] as const;
 
 export const boardGroups = [
-    ['pr', 'By PR'],
-    ['job', 'By job'],
+    ['pr', 'By PR', 'PR'],
+    ['job', 'By job', 'Job'],
 ] as const;
 
 export type BoardQuery = Readonly<{ show: (typeof boardShows)[number][0]; group: (typeof boardGroups)[number][0]; page: number }>;

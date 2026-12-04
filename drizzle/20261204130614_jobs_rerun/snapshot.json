@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "97c0de8e-85a2-4f64-a407-9bdb9cd9ff67",
+  "id": "74940a69-980b-4350-b4fd-5be015cb16bc",
   "prevIds": [
     "9b74761e-b4ee-4790-8100-d511e30225a3"
   ],
@@ -799,16 +799,6 @@
       "entityType": "columns"
     },
     {
-      "table": "runs",
-      "name": "fork",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
       "table": "setup_code",
       "name": "hash",
       "type": "blob",
@@ -1353,6 +1343,24 @@
       ],
       "isUnique": false,
       "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "jobs",
+      "name": "jobs_rerun",
+      "columns": [
+        {
+          "value": "repo_id",
+          "isExpression": false
+        },
+        {
+          "value": "run_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": "attempt > 1",
       "origin": "manual",
       "entityType": "indexes"
     },

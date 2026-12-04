@@ -55,6 +55,16 @@ const dots: Record<QueueState | 'running', string> = {
 
 const rowLimit = 4;
 
+const groupOptions = boardGroups.map(([value, label, short]) => {
+    const text = (
+        <>
+            <span className="sm:hidden">{short}</span>
+            <span className="max-sm:hidden">{label}</span>
+        </>
+    );
+    return [value, text] as const;
+});
+
 const presence = { layout: 'position', initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0 } } as const;
 
 type JobRowProps = BoardRow & { now: string; lifetime: number; onLimits?: () => void };
@@ -229,15 +239,15 @@ function useScroller(content: unknown) {
     return { element, edges, measure, scroll };
 }
 
-type ScrollArrowsProps = { edges: { start: boolean; end: boolean }; onScroll: (direction: 1 | -1) => void; className: string };
+type ScrollArrowsProps = { edges: { start: boolean; end: boolean }; onScroll: (direction: 1 | -1) => void };
 
-function ScrollArrows({ edges, onScroll, className }: ScrollArrowsProps): ReactNode {
+function ScrollArrows({ edges, onScroll }: ScrollArrowsProps): ReactNode {
     return (
-        <div className={cn('flex gap-1', className)}>
+        <div className="flex gap-1">
             <Button
                 variant="outline"
                 size="icon"
-                className="size-10.5"
+                className="size-10.5 max-sm:w-8"
                 aria-label="Scroll board left"
                 disabled={edges.start}
                 onClick={() => onScroll(-1)}
@@ -247,7 +257,7 @@ function ScrollArrows({ edges, onScroll, className }: ScrollArrowsProps): ReactN
             <Button
                 variant="outline"
                 size="icon"
-                className="size-10.5"
+                className="size-10.5 max-sm:w-8"
                 aria-label="Scroll board right"
                 disabled={edges.end}
                 onClick={() => onScroll(1)}
@@ -313,22 +323,22 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery, onLimits 
                         )}
                     </ul>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-between">
+                <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-between max-sm:gap-1">
                     <Segmented
                         label="Show jobs"
                         value={query.show}
                         options={boardShows}
-                        className="max-sm:*:px-2"
+                        className="max-sm:*:px-1.5"
                         onChange={(show) => onQuery({ ...query, show, page: 1 })}
                     />
                     <Segmented
-                        className="max-sm:*:px-2"
+                        className="max-sm:*:px-1.5"
                         label="Group cards"
                         value={query.group}
-                        options={boardGroups}
+                        options={groupOptions}
                         onChange={(group) => onQuery({ ...query, group, page: 1 })}
                     />
-                    <ScrollArrows edges={edges} onScroll={scroll} className="max-sm:hidden" />
+                    <ScrollArrows edges={edges} onScroll={scroll} />
                 </div>
             </CardHeader>
             <CardContent className="px-4 sm:px-5">
@@ -361,7 +371,6 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery, onLimits 
                         </AnimatePresence>
                     </ul>
                 </MotionConfig>
-                {!(edges.start && edges.end) && <ScrollArrows edges={edges} onScroll={scroll} className="mt-3 justify-center sm:hidden" />}
                 {pages > 1 && (
                     <nav aria-label="Live board pages" className="mt-3 flex flex-wrap items-center justify-between gap-3">
                         <p role="status" className="text-muted-foreground text-xs tabular-nums">

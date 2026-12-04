@@ -181,3 +181,11 @@ test('a running row shows its estimate bar outside the link, and warns near the 
     expect(withEstimate(300, 3)).toContain('81% of the 3 min runner lifetime used');
     expect(withEstimate(null)).not.toMatch(/<a\b(?:(?!<\/a>).)*<button/);
 });
+
+test('one pair of scroll arrows sits with the toggles at every width', () => {
+    const markup = render(completedAt);
+    const arrows = markup.match(/<div class="([^"]*)"><button[^>]*aria-label="Scroll board left"/)!;
+    expect(arrows[1]).not.toContain('hidden');
+    expect(markup.match(/aria-label="Scroll board (left|right)"/g)).toHaveLength(2);
+    expect(markup).toContain('<span class="sm:hidden">PR</span>');
+});
