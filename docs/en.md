@@ -73,6 +73,13 @@ Install the app on the repositories that may use these runners. You can change t
 
 The app sets no maximums. Your Cloudflare account’s [container limits](https://developers.cloudflare.com/containers/platform/limits/#account-limits) also bound how many runners can run, and GitHub applies its own [Actions limits](https://docs.github.com/en/actions/reference/limits).
 
+Two more settings sit in the same place:
+
+- **Allow runs from forked pull requests** is off by default. While it is off, a job from a forked pull request never gets a runner and the dashboard shows it as blocked. GitHub keeps it queued until it [fails it after 24 hours](https://docs.github.com/en/actions/reference/runners/self-hosted-runners). Forks run untrusted code on your Cloudflare account, and GitHub recommends [not using self-hosted runners for public repositories](https://docs.github.com/en/actions/reference/security/secure-use). On public repositories, also [require approval for outside contributors’ workflows](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#controlling-changes-from-forks-to-workflows-in-public-repositories), because a fork can name another run’s label.
+- **Monthly spending cap (USD)** is optional and empty by default. Once the month’s estimated cost reaches it, no new runners launch. Running jobs finish and queued jobs wait until the next month or a higher cap. Months start at 00:00 UTC on the 1st, and each runner’s running time counts toward the month it ran in. The dashboard warns at 80%. The estimate is not your Cloudflare invoice.
+
+The app registers at most 1,200 runners in any five minutes, below GitHub’s [limit of 1,500](https://docs.github.com/en/actions/reference/limits). If GitHub rate limits a registration, it waits as long as GitHub asks.
+
 ## Run a test
 
 Add a label from [Machine types](#machine-types) to a job and run it:
@@ -239,9 +246,20 @@ Set both values or neither. With only one of them set, the Worker answers `403` 
 
 If you are locked out, delete both secrets.
 
+# Runner version
+
+Each runner image is pinned to one [actions/runner release](https://github.com/actions/runner/releases). GitHub’s just-in-time runners do not update themselves, and GitHub [stops giving jobs](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#runner-software-updates-on-self-hosted-runners) to a runner 63 days after a newer release. From 14 days before then, each new container downloads the latest release from GitHub, checks its SHA-256 and runs that instead. The download and unpacking get 30% of the unclaimed timeout, 90 seconds by default; if they fail or run out, the built-in runner starts and **Health** says so. A downloaded runner lives in `/home/runner/latest`, with its `_work` and `_diag` directories linked to the usual ones in `/home/runner`. The download is about 220 MB and adds startup time, most on the smallest machine types. **Health** shows the version new runners use. [Updating](#updating) the installation builds the newer runner into the image and ends the download.
+
 # Updating
 
-Updates are manual for now. The Deploy button gave you your own copy of the repository, which does not follow the original. Bring the new changes from [the source repository](https://github.com/DefectiveCode/cloudflare-actions-runner) into your copy and push; Cloudflare [builds and deploys on push](https://developers.cloudflare.com/workers/ci-cd/builds/). Keep any names you changed in `wrangler.jsonc`.
+The installation checks once a day for a newer [release](https://github.com/DefectiveCode/cloudflare-actions-runner/releases) and shows admins **Update available** on the dashboard. Nothing updates itself.
+
+To update, bring the release into your copy of the repository:
+
+- If your copy is a fork, open it on GitHub and choose [**Sync fork**](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/syncing-a-fork).
+- The Deploy button makes a clone, not a fork, so pull [the source repository](https://github.com/DefectiveCode/cloudflare-actions-runner) into it and push.
+
+Cloudflare then [builds and deploys on push](https://developers.cloudflare.com/workers/ci-cd/builds/). Keep any names you changed in `wrangler.jsonc`. For a few seconds after a deploy the dashboard may show **Updating…** while Cloudflare moves to the new code.
 
 # Uninstalling
 
@@ -294,12 +312,15 @@ If you set up Cloudflare Access, delete its applications too.
 
 The dashboard lists runners that failed for reasons other than your workflow.
 
-| Problem         | What happened                                                              | What to check                                                                                                                           |
-| --------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Failed to start | Cloudflare did not bring the container up, so no runner took a job.        | Your account’s [container limits](https://developers.cloudflare.com/containers/platform/limits/#account-limits), and the instance type. |
-| Never claimed   | The runner started but GitHub gave it no job before the unclaimed timeout. | Whether the job was canceled or taken by another runner. Raise the unclaimed timeout if startup is slow.                                |
-| Hit time limit  | The runner reached its maximum lifetime while its job was still running.   | Raise the maximum lifetime, or use a larger instance type.                                                                              |
-| Runner lost     | The container stopped or stopped responding while its job was running.     | Memory and disk use. Try a larger instance type.                                                                                        |
+| Problem                              | What happened                                                                       | What to check                                                                                                                           |
+| ------------------------------------ | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Failed to start                      | Cloudflare did not bring the container up, so no runner took a job.                 | Your account’s [container limits](https://developers.cloudflare.com/containers/platform/limits/#account-limits), and the instance type. |
+| Never claimed                        | The runner started but GitHub gave it no job before the unclaimed timeout.          | Whether the job was canceled or taken by another runner. Raise the unclaimed timeout if startup is slow.                                |
+| Hit time limit                       | The runner reached its maximum lifetime while its job was still running.            | Raise the maximum lifetime, or use a larger instance type.                                                                              |
+| Runner lost                          | The container stopped or stopped responding while its job was running.              | Memory and disk use. Try a larger instance type.                                                                                        |
+| Stopped: job didn’t match its runner | GitHub gave the runner a job from another run or a blocked fork, so it was stopped. | Which workflow named another run’s label. On public repositories, require approval for outside contributors.                            |
+
+Choose a problem to see the runner’s own output. Each container sends the last 16 KB it wrote to your Worker every 30 seconds and once more when it stops by itself, through an address [intercepted inside Cloudflare](https://developers.cloudflare.com/containers/configuration/outbound-traffic/). A container that never started, or that Cloudflare killed before its first report, leaves none. Anything running in the job can write to this output, so read it as the job’s own. It is kept with the launch and dropped for runners that finished their job.
 
 A runner that fails to start or is never claimed is retried with a growing delay. After more failures than your retry limit, that label is paused and probed with one runner every five minutes until one succeeds or you save the limits.
 
@@ -308,6 +329,8 @@ A runner that fails to start or is never claimed is retried with a growing delay
 - The `runs-on` line must match [Machine types](#machine-types) exactly, as the only label.
 - The app must be installed on the repository.
 - All concurrent slots may be in use.
+- The job may come from a forked pull request, or the monthly spending cap may be reached. The dashboard says so.
+- Every five minutes the app asks GitHub to redeliver webhooks that failed, going back up to three days.
 - Check the Worker’s logs for errors from GitHub or Cloudflare.
 - In your app’s settings on GitHub, **Advanced** lists recent webhook deliveries. A `403` or a redirect there means Access is blocking GitHub: check the [bypass application](#cloudflare-access).
 

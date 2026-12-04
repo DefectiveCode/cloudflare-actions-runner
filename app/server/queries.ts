@@ -1,11 +1,14 @@
 import {
+    billingMonth,
     buckets,
     conclusions,
     finishedLingerMs,
+    isProblem,
     periods,
     periodRecords,
     periodStart,
     runKey,
+    totalCost,
     type Change,
     type ChangeOutcome,
     type Run,
@@ -16,7 +19,9 @@ import { groupBy, sortBy, uniq, uniqBy } from 'es-toolkit';
 import { parseLabel, claimedProblemReasons, runnerVersion } from '../lib/cloudflare';
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
-import { runnerSupport, type RunnerRelease } from '../lib/runner-version';
+import { productUpdate, type ProductRelease } from '../lib/product';
+import type { RunnerOutput } from '../lib/runner-log';
+import { runnersInUse, type RunnerAttempt, type RunnerRelease } from '../lib/runner-version';
 import { jobStatuses, supersededJobs } from '../lib/jobs';
 import type { Job } from '../lib/proof';
 import { minimumSamples, sampleWindow, type Estimate } from '../lib/estimate';
@@ -34,6 +39,7 @@ const commit = 'COALESCE(runs.head_sha, jobs.head_sha)';
 
 const stopReason = `CASE
     WHEN launches.stopped_at IS NULL THEN NULL
+    WHEN launches.stop_reason = 'mismatched' THEN launches.stop_reason
     WHEN launches.stop_reason = 'abandoned' THEN iif(jobs.conclusion = 'failure', 'lost', 'completed')
     WHEN launches.stop_reason IN (SELECT value FROM json_each(?)) AND jobs.completed_at <= launches.stopped_at THEN 'completed'
     ELSE launches.stop_reason
@@ -146,6 +152,28 @@ export function readCommitHistory(sql: SqlStorage, commits: readonly { repoId: n
     const where = '(jobs.repo_id, jobs.head_sha) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))';
     const keys = JSON.stringify(commits.map(({ repoId, headSha }) => [repoId, headSha]));
     return { jobs: records(sql, where, keys).jobs, launches: launchRecords(sql, where, keys) };
+}
+
+export function readRunnerOutput(sql: SqlStorage, name: string): RunnerOutput {
+    const [launch] = launchRecords(sql, 'launches.name = ?', name);
+    if (!launch || !isProblem(launch)) return { log: null, exit: null };
+    return sql.exec<RunnerOutput>('SELECT log, exit_detail AS exit FROM launches WHERE name = ?', name).one();
+}
+
+export const latestFork = (repo: string, run: string) =>
+    `(SELECT fork FROM runs WHERE runs.repo_id = ${repo} AND runs.run_id = ${run} ORDER BY attempt DESC LIMIT 1)`;
+
+export function readSpending(sql: SqlStorage, cap: number | null, now: number) {
+    if (cap === null) return null;
+    const { startsAt, endsAt } = billingMonth(now);
+    const launches = sql
+        .exec(
+            `SELECT profile, ${iso('max(started_at, ?1)')} AS launchedAt, ${iso('stopped_at')} AS stoppedAt FROM launches
+            WHERE started_at IS NOT NULL AND (stopped_at IS NULL OR stopped_at > ?1)`,
+            startsAt
+        )
+        .toArray() as unknown as Snapshot['launches'][number][];
+    return { cap, spent: totalCost(launches, new Date(now).toISOString()), resetsAt: new Date(endsAt).toISOString() };
 }
 
 export function readLaunchedRuns(sql: SqlStorage, since: number) {
@@ -383,6 +411,8 @@ export function readSnapshot(
         installed,
         limitsConfirmed,
         releases,
+        productRelease,
+        attempt,
         timeZone,
     }: {
         limits: Limits;
@@ -390,6 +420,8 @@ export function readSnapshot(
         installed: string[];
         limitsConfirmed: boolean;
         releases: RunnerRelease[];
+        productRelease: ProductRelease | null;
+        attempt: RunnerAttempt | undefined;
         timeZone: string;
     }
 ): Snapshot {
@@ -426,8 +458,8 @@ export function readSnapshot(
             organization: app?.owner ?? seen?.full_name.split('/')[0] ?? '',
             appSlug: app?.slug ?? null,
             repositories: installed,
-            runnerVersion,
-            runnerSupport: runnerSupport(runnerVersion, releases, snapshotAt),
+            ...runnersInUse(runnerVersion, releases, snapshotAt, attempt),
+            update: productUpdate(productRelease, typeof __SOURCE_REPOSITORY__ === 'string' ? __SOURCE_REPOSITORY__ : undefined),
             lastJobs: Object.fromEntries(
                 sql
                     .exec<{ repository: string; at: string }>(
@@ -455,6 +487,16 @@ export function readSnapshot(
         launches: launchRecords(sql, `launches.rowid IN (${periodLaunches})`, from, lingering),
         changes: readChanges(sql, from),
         estimates: readEstimates(sql, "jobs.status = 'in_progress'"),
+        spending: readSpending(sql, limits.spendingCap, until),
+        blocked: limits.forks
+            ? []
+            : sql
+                  .exec<{ id: number }>(
+                      `SELECT job_id AS id FROM jobs WHERE status = 'queued'
+                      AND ${latestFork('jobs.repo_id', 'jobs.run_id')} = 1`
+                  )
+                  .toArray()
+                  .map(({ id }) => id),
         stalled: sql
             .exec(
                 `SELECT repositories.full_name AS repository, labels.label, NULL AS jobId

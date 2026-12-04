@@ -7,7 +7,11 @@ let fetched: ReturnType<typeof spyOn> | undefined;
 
 afterEach(() => fetched?.mockRestore());
 
-const release = (tag: string, day: number) => ({ tag_name: tag, published_at: new Date(Date.UTC(2026, 0, day)).toISOString() });
+const release = (tag: string, day: number) => ({
+    tag_name: tag,
+    published_at: new Date(Date.UTC(2026, 0, day)).toISOString(),
+    assets: [{ name: `actions-runner-linux-x64-${tag.slice(1)}.tar.gz`, digest: `sha256:digest-of-${tag}` }],
+});
 
 test('releases are read page by page back to the installed version, so the first successor keeps setting the deadline', async () => {
     const newer = Array.from({ length: 100 }, (_, index) => release(`v900.${100 - index}.0`, 200 - index));
@@ -22,5 +26,6 @@ test('releases are read page by page back to the installed version, so the first
     const releases = await disconnected.runnerReleases();
 
     expect(requested).toEqual(['1', '2']);
+    expect(releases[0].sha256).toBe('digest-of-v900.100.0');
     expect(runnerSupport(runnerVersion, releases, '2026-02-01T00:00:00Z')!.deadline).toBe(new Date(Date.UTC(2026, 0, 40 + 63)).toISOString());
 });

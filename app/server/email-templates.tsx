@@ -3,7 +3,8 @@ import { Body, Button, Container, Head, Heading, Html, Img, Link, Preview, rende
 import { costHelp, money } from '../lib/activity';
 import { productName } from '../lib/brand';
 import { dateFormats } from '../lib/dates';
-import { emailPaths, reportNames, type EmailLink, type LinkPurpose, type UpgradeRelease } from '../lib/email';
+import { emailPaths, reportNames, type EmailLink, type LinkPurpose } from '../lib/email';
+import type { ProductRelease } from '../lib/product';
 import { duration, quantity } from '../lib/jobs';
 import type { ReportWindow } from '../lib/schedule';
 import type { JobRef, Report, Totals } from './report';
@@ -286,7 +287,7 @@ export function renderReport(props: ReportProps) {
     return content(`${owner}${name} runner report: ${periodText(props.window, props.timeZone)}`, <ReportEmail {...props} />);
 }
 
-export function renderUpgrade({ origin, release, unsubscribeUrl }: { origin: string; release: UpgradeRelease; unsubscribeUrl: string }) {
+export function renderUpgrade({ origin, release, unsubscribeUrl }: { origin: string; release: ProductRelease; unsubscribeUrl: string }) {
     const title = `${productName} ${release.version} is available`;
     return content(
         title,

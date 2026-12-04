@@ -1,11 +1,13 @@
 import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
+import { Field } from '~/components/app/field';
+import { Help } from '~/components/dashboard/job-field';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
 import { Separator } from '~/components/ui/separator';
 import { validatedForm } from '~/lib/form';
-import { limitFields, limitsSchema, type Limits } from '~/lib/limits';
+import { forks, limitFields, limitsSchema, spendingCap, type Limits } from '~/lib/limits';
 import { limitsKey, snapshotKey } from '~/lib/live-refresh';
 import { saveLimits } from '~/lib/snapshot';
 
@@ -27,7 +29,11 @@ export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSa
     return (
         <form
             onSubmit={save}
-            onInput={(event) => (event.currentTarget.elements.namedItem('unclaimed') as HTMLInputElement).setCustomValidity('')}
+            onInput={(event) => {
+                for (const name of ['unclaimed', spendingCap.name]) {
+                    (event.currentTarget.elements.namedItem(name) as HTMLInputElement).setCustomValidity('');
+                }
+            }}
             className="space-y-5"
         >
             {limitFields.map(({ name, label, min, hint }) => (
@@ -50,6 +56,36 @@ export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSa
                     </p>
                 </div>
             ))}
+            <Field
+                name={spendingCap.name}
+                label={spendingCap.label}
+                hint={spendingCap.hint}
+                help={spendingCap.help}
+                type="number"
+                step="any"
+                inputMode="decimal"
+                defaultValue={limits.spendingCap ?? ''}
+                required={false}
+                className="font-mono"
+            />
+            <div className="flex items-center gap-2">
+                <input
+                    id={`limit-${forks.name}`}
+                    name={forks.name}
+                    type="checkbox"
+                    defaultChecked={limits.forks}
+                    className="accent-primary size-4 shrink-0 cursor-pointer"
+                />
+                <Label htmlFor={`limit-${forks.name}`} className="cursor-pointer">
+                    {forks.label}
+                </Label>
+                <Help field={forks.label}>
+                    {forks.help}{' '}
+                    <a href={forks.approvalDocs} target="_blank" rel="noopener noreferrer" className="underline">
+                        GitHub’s approval setting
+                    </a>
+                </Help>
+            </div>
             {mutation.error && (
                 <p role="alert" className="text-destructive text-sm">
                     {mutation.error.message}

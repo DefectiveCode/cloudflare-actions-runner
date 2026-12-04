@@ -1,9 +1,10 @@
+import { RequestError } from '@octokit/request-error';
 import { Runner } from '../app/server/container';
+export { RunnerLog } from '../app/server/runner-log';
 import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
-import type { CheckRequest, GitHubClient, JitRequest } from '../app/server/github';
+import type { CheckRequest, Delivery, GitHubClient, JitRequest } from '../app/server/github';
 import { route } from '../app/server/route';
 import { readReport } from '../app/server/report';
-import type { UpgradeRelease } from '../app/lib/email';
 import type { ReportWindow } from '../app/lib/schedule';
 import type { Env } from '../app/server/env';
 import { installationId, repository, webhookSecret } from './payloads';
@@ -12,6 +13,23 @@ export { Coordinator as Controller };
 
 export class TestCoordinator extends Coordinator {
     protected passes = 0;
+    protected trusting = true;
+
+    async awaitRuns() {
+        this.trusting = false;
+    }
+
+    protected admit() {
+        if (!this.trusting) return super.admit();
+        const { sql } = this.ctx.storage;
+        sql.exec(
+            `INSERT INTO runs (repo_id, run_id, attempt, fork) SELECT DISTINCT repo_id, run_id, 0, 0 FROM jobs
+            WHERE status = 'queued' AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id)`
+        );
+        const admitted = super.admit();
+        sql.exec('DELETE FROM runs WHERE attempt = 0');
+        return admitted;
+    }
 
     async backfill(queued: QueuedJobs[]) {
         await this.backfillQueued(async () => queued);
@@ -57,6 +75,24 @@ export class TestCoordinator extends Coordinator {
         this.ctx.storage.kv.put('installed_repositories', repositories);
     }
 
+    async upgradeFor(release: object | null) {
+        this.ctx.storage.kv.put('product_release', release);
+        return this.availableUpgrade();
+    }
+
+    async setClock(at: string) {
+        const now = Date.parse(at);
+        Date.now = () => now;
+    }
+
+    async markStarted(name: string) {
+        this.ctx.storage.sql.exec('UPDATE launches SET started_at = launched_at WHERE name = ?', name);
+    }
+
+    async seedRegistrations(count: number, at: number) {
+        this.ctx.storage.kv.put('registrations', Array(count).fill(at));
+    }
+
     async makeTickDue() {
         this.ctx.storage.kv.put('tick_at', 0);
     }
@@ -76,6 +112,14 @@ export class TestCoordinator extends Coordinator {
 export class AdmissionCoordinator extends TestCoordinator {
     protected requested: JitRequest[] = [];
     protected failures = 0;
+    protected deliveryLog: Delivery[] = [];
+    protected redelivered: number[] = [];
+    protected listedSince: number[] = [];
+    protected failingRedelivery?: number;
+    protected deliveryLimit = 2000;
+    protected undeliverable: string[] = [];
+    protected payloads = new Map<string, object>();
+    protected throttled?: { status: number; headers: Record<string, string> };
     protected jitConfig?: string;
     protected deleted: number[] = [];
     protected refusing = false;
@@ -85,6 +129,7 @@ export class AdmissionCoordinator extends TestCoordinator {
     protected holding?: PromiseWithResolvers<void>;
     protected releaseChecks = 0;
     protected failingReleases = false;
+    protected productHidden = false;
     protected holdingReleases?: PromiseWithResolvers<void>;
     protected removals?: string[];
     protected checkRequests: CheckRequest[] = [];
@@ -95,6 +140,13 @@ export class AdmissionCoordinator extends TestCoordinator {
         connected: true,
         jitConfig: async (request) => {
             this.requested.push(request);
+            if (this.throttled) {
+                const { status, headers } = this.throttled;
+                throw new RequestError('You have exceeded a secondary rate limit', status, {
+                    request: { method: 'POST', url: 'https://api.github.com', headers: {} },
+                    response: { status, url: 'https://api.github.com', headers, data: {} },
+                });
+            }
             if (this.failures > 0) {
                 this.failures--;
                 throw new Error('JIT refused');
@@ -114,7 +166,33 @@ export class AdmissionCoordinator extends TestCoordinator {
             return 'deleted';
         },
         queuedJobs: async () => [],
+        webhookDeliveries: async (since, cursor) => {
+            this.listedSince.push(since);
+            const newest = [...this.deliveryLog].sort((a, b) => Date.parse(b.delivered_at) - Date.parse(a.delivered_at));
+            const from = Number(cursor ?? 0);
+            const to = from + this.deliveryLimit;
+            return { deliveries: newest.slice(from, to), next: to < newest.length ? String(to) : undefined };
+        },
+        redeliver: async (deliveryId) => {
+            if (deliveryId === this.failingRedelivery) throw new Error('Redelivery refused');
+            this.redelivered.push(deliveryId);
+            const original = this.deliveryLog.find(({ id }) => id === deliveryId)!;
+            const failing = this.undeliverable.includes(original.guid);
+            this.deliveryLog.push({
+                ...original,
+                id: 1000 + this.deliveryLog.length,
+                redelivery: true,
+                status_code: failing ? 502 : 204,
+                delivered_at: new Date().toISOString(),
+            });
+            const job = this.payloads.get(original.guid);
+            if (job && !failing) await this.recordJob(original.guid, repository, job as never);
+        },
         findUser: async () => null,
+        productRelease: async () =>
+            this.productHidden
+                ? null
+                : { version: '999.0.0', url: 'https://github.com/DefectiveCode/cloudflare-actions-runner/releases/tag/v999.0.0' },
         runnerReleases: async () => {
             this.releaseChecks++;
             if (this.holdingReleases) await this.holdingReleases.promise;
@@ -139,6 +217,19 @@ export class AdmissionCoordinator extends TestCoordinator {
         const names = this.ctx.storage.sql.exec<{ name: string }>('SELECT name FROM launches').toArray();
         const running = await Promise.all(names.map(({ name }) => this.env.RUNNERS.getByName(name).isRunning()));
         return running.filter(Boolean).length;
+    }
+
+    async restart() {
+        this.ctx.abort();
+    }
+
+    async seedReleases(releases: object[]) {
+        this.ctx.storage.kv.put('runner_releases', releases);
+    }
+
+    async hideProduct() {
+        this.productHidden = true;
+        this.ctx.storage.kv.put('product_next_check', 0);
     }
 
     async failReleases() {
@@ -214,6 +305,40 @@ export class AdmissionCoordinator extends TestCoordinator {
         for (const [name, record] of [...kv.list<object>({ prefix: 'check:' })]) kv.put(name, { ...record, retryAt: undefined });
     }
 
+    async recordDeliveries(deliveries: Delivery[]) {
+        this.deliveryLog.push(...deliveries);
+    }
+
+    async refuseRedelivery(deliveryId?: number) {
+        this.failingRedelivery = deliveryId;
+    }
+
+    async failDeliveries(guids: string[]) {
+        this.undeliverable = guids;
+    }
+
+    async carry(guid: string, job: object) {
+        this.payloads.set(guid, job);
+    }
+
+    async pageDeliveries(limit: number) {
+        this.deliveryLimit = limit;
+    }
+
+    async redeliveries() {
+        const progress = this.ctx.storage.kv.get<{ since: number; failed: object }>('deliveries');
+        return {
+            redelivered: this.redelivered,
+            listedSince: this.listedSince,
+            cursor: progress?.since,
+            pending: Object.keys(progress?.failed ?? {}),
+        };
+    }
+
+    async throttleJit(status?: number, headers: Record<string, string> = {}) {
+        this.throttled = status ? { status, headers } : undefined;
+    }
+
     async failJit(count: number) {
         this.failures = count;
     }
@@ -268,11 +393,11 @@ export class AdmissionCoordinator extends TestCoordinator {
     }
 }
 
-type Delivery = 'sent' | 'refused' | 'hung';
+type MailResult = 'sent' | 'refused' | 'hung';
 
 class Outbox {
     messages: EmailMessageBuilder[] = [];
-    next: Delivery[] = [];
+    next: MailResult[] = [];
 
     async send(message: EmailMessageBuilder) {
         const delivery = this.next.shift() ?? 'sent';
@@ -285,16 +410,11 @@ class Outbox {
 
 export class MailCoordinator extends TestCoordinator {
     protected outbox: Outbox;
-    protected release: UpgradeRelease | null = null;
 
     constructor(ctx: DurableObjectState, env: Env) {
         const outbox = new Outbox();
         super(ctx, { ...env, EMAIL: outbox as unknown as SendEmail });
         this.outbox = outbox;
-    }
-
-    protected async availableUpgrade() {
-        return this.release;
     }
 
     protected interruption?: { userId: string; change: (due: { type: string; period: string }) => Promise<unknown> };
@@ -365,7 +485,7 @@ export class MailCoordinator extends TestCoordinator {
         this.ctx.storage.kv.put('email', { ...settings, enabledAt: 1 });
     }
 
-    async deliveries(...next: Delivery[]) {
+    async deliveries(...next: MailResult[]) {
         this.outbox.next = next;
     }
 
@@ -386,10 +506,6 @@ export class MailCoordinator extends TestCoordinator {
         await this.mailing;
     }
 
-    async offer(release: UpgradeRelease | null) {
-        this.release = release;
-    }
-
     async report(window: ReportWindow) {
         return readReport(this.ctx.storage.sql, window, new Date(window.to).toISOString());
     }
@@ -403,6 +519,7 @@ function fakeContainer(ctx: DurableObjectState) {
     const starts: ContainerStartupOptions[] = [];
     const exit = Promise.withResolvers<void>();
     let jitConfig: unknown;
+    const intercepts = new Map<string, Fetcher>();
     const container = {
         running: false,
         images: { base: 'test-image' },
@@ -416,6 +533,9 @@ function fakeContainer(ctx: DurableObjectState) {
         setInactivityTimeout: async (durationMs: number) => {
             if (durationMs > 6 * 60 * 60 * 1000) throw new Error('Inactivity timeout above the platform maximum');
             if (jitConfig === 'test-late-rejection') throw new Error('Inactivity timeout fixture failure');
+        },
+        interceptOutboundHttp: async (address: string, binding: Fetcher) => {
+            intercepts.set(address, binding);
         },
         monitor: () => {
             if (jitConfig === 'test-early-exit') {
@@ -443,16 +563,28 @@ function fakeContainer(ctx: DurableObjectState) {
         },
     };
     Object.defineProperty(ctx, 'container', { value: container });
-    return starts;
+    return { starts, intercepts };
 }
 
 export class TestContainer extends Runner {
     protected started: ContainerStartupOptions[];
 
     constructor(ctx: DurableObjectState, env: Env) {
-        const started = fakeContainer(ctx);
+        const { starts, intercepts } = fakeContainer(ctx);
         super(ctx, env);
-        this.started = started;
+        this.started = starts;
+        this.intercepts = intercepts;
+    }
+
+    protected intercepts: Map<string, Fetcher>;
+
+    async post(log: string, method = 'POST', headers: Record<string, string> = {}) {
+        const body = method === 'POST' ? log : undefined;
+        return (await this.intercepts.get('192.0.2.1')!.fetch('http://192.0.2.1/', { method, body, headers })).status;
+    }
+
+    async skipReportWindow() {
+        this.reportedAt = 0;
     }
 
     async starts() {

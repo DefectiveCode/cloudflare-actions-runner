@@ -49,5 +49,3 @@ export type SendFailure = Readonly<{
     error: string | null;
     at: string;
 }>;
-
-export type UpgradeRelease = Readonly<{ version: string; url: string }>;

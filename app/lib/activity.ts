@@ -1,5 +1,5 @@
 import { TZDate } from '@date-fns/tz';
-import { addDays, startOfDay, subDays } from 'date-fns';
+import { addDays, addMonths, startOfDay, startOfMonth, subDays } from 'date-fns';
 import { countBy, groupBy, range, sortBy } from 'es-toolkit';
 import { z } from 'zod';
 import type { Estimate } from './estimate';
@@ -8,8 +8,9 @@ import { claimedProblemReasons, sizeOf, type Profile, type StopReason } from './
 import { elapsedMs } from './jobs';
 import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
+import type { ProductUpdate } from './product';
 import type { Job } from './proof';
-import type { RunnerSupport } from './runner-version';
+import type { ReportedDownload, RunnerSupport } from './runner-version';
 
 export const problemReasons = {
     failed_to_start: {
@@ -27,6 +28,10 @@ export const problemReasons = {
     lost: {
         label: 'Runner lost',
         help: 'The container stopped or stopped responding while its job was still running, so the job did not finish its steps.',
+    },
+    mismatched: {
+        label: 'Stopped: job didn’t match its runner',
+        help: 'The runner was given a job from another run, or its run turned out to be a blocked fork, so it was stopped and removed. That job did not finish and is not retried. After a mismatch, queued jobs under the runner’s label wait through a short backoff.',
     },
 } as const satisfies Record<Exclude<StopReason, 'completed'>, { label: string; help: string }>;
 
@@ -56,6 +61,8 @@ export type Installation = Readonly<{
     repositories: readonly string[];
     runnerVersion: string;
     runnerSupport: RunnerSupport | null;
+    runnerDownload: ReportedDownload | null;
+    update: ProductUpdate | null;
     lastJobs: Readonly<Record<string, string>>;
 }>;
 
@@ -97,13 +104,24 @@ export type Snapshot = Readonly<{
     runs: Readonly<Record<string, Run>>;
     changes: readonly Change[];
     estimates: Readonly<Record<number, Estimate>>;
+    blocked: readonly number[];
+    spending: Spending | null;
 }>;
 
-export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped';
+export type Spending = Readonly<{ cap: number; spent: number; resetsAt: string }>;
+
+export const spendingWarning = 0.8;
+
+export function billingMonth(now: number) {
+    const start = startOfMonth(new TZDate(now, 'UTC'));
+    return { startsAt: start.getTime(), endsAt: addMonths(start, 1).getTime() };
+}
+
+export type QueueState = 'starting' | 'waiting' | 'paused' | 'dropped' | 'blocked' | 'capped';
 
 const labelKey = (repository: string, label: string) => `${repository} ${label}`;
 
-export function queuedRows({ jobs, launches, liveRunners, stalled }: Snapshot) {
+export function queuedRows({ jobs, launches, liveRunners, stalled, blocked, spending }: Snapshot) {
     const repositories = new Map(launches.map((launch) => [launch.id, launch.repository]));
     const live = new Set(liveRunners.map(({ launchId }) => launchId));
     const held = new Set(launches.filter(({ id }) => live.has(id)).map(({ jobId }) => jobId));
@@ -112,10 +130,11 @@ export function queuedRows({ jobs, launches, liveRunners, stalled }: Snapshot) {
         ({ launchId, label }) => labelKey(repositories.get(launchId)!, label)
     );
     const state = (job: Job): QueueState => {
+        if (blocked.includes(job.id)) return 'blocked';
         if (stalled.some((entry) => entry.jobId === job.id)) return 'dropped';
         if (stalled.some((entry) => entry.jobId === null && entry.repository === job.repository && entry.label === job.label)) return 'paused';
         const own = labelKey(job.repository, job.label);
-        if (!unassigned[own]) return 'waiting';
+        if (!unassigned[own]) return spending && spending.spent >= spending.cap ? 'capped' : 'waiting';
         unassigned[own]--;
         return 'starting';
     };
@@ -234,9 +253,11 @@ export function ratePerSecond(profile: Profile) {
 export const costHelp =
     'Upper-bound estimate at Cloudflare list price from container launch to stop, assuming full CPU. Excludes included allowances, Workers/Durable Object fees and egress. Not an invoice.';
 
-export const cost = (launch: Launch | undefined, snapshotAt: string) =>
+type Metered = Pick<Launch, 'profile' | 'launchedAt' | 'stoppedAt'>;
+
+export const cost = (launch: Metered | undefined, snapshotAt: string) =>
     launch ? (elapsedMs(launch.launchedAt, launch.stoppedAt ?? snapshotAt) / 1000) * ratePerSecond(launch.profile) : 0;
-export const totalCost = (launches: readonly Launch[], snapshotAt: string) => launches.reduce((sum, launch) => sum + cost(launch, snapshotAt), 0);
+export const totalCost = (launches: readonly Metered[], snapshotAt: string) => launches.reduce((sum, launch) => sum + cost(launch, snapshotAt), 0);
 export const money = (value: number) => (value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`);
 
 export const isProblem = (launch: Launch): launch is ProblemLaunch => launch.stopReason !== null && launch.stopReason !== 'completed';

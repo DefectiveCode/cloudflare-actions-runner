@@ -6,6 +6,7 @@ import { Field } from '~/components/app/field';
 import { GitHubLink } from '~/components/app/github-link';
 import { SectionCard } from '~/components/app/section-card';
 import { TimezonePicker } from '~/components/app/timezone-picker';
+import { WarningCard } from '~/components/dashboard/notice';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { emailSendingDashboardUrl } from '~/lib/cloudflare';
@@ -37,10 +38,10 @@ function Onboarding(): ReactNode {
                 The domain must use Cloudflare DNS. A dedicated subdomain such as <code className="font-mono">runners.example.com</code> is
                 recommended.
             </p>
-            <p className="text-warning">
+            <WarningCard role="status">
                 On a domain with no DMARC record, Cloudflare adds one with <code className="font-mono">p=reject</code>. That can make other mail your
                 company already sends from the domain bounce.
-            </p>
+            </WarningCard>
         </div>
     );
 }

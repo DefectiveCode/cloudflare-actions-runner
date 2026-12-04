@@ -142,7 +142,8 @@ export function RepositoriesStep({
                 <InstallButton />
             )}
             <p className="text-muted-foreground border-t pt-4 text-xs">
-                Fork pull requests and contributor approval stay in GitHub, under each repository's Settings → Actions → General.
+                Jobs from forked pull requests get no runner unless you allow them under runner limits. Contributor approval stays in GitHub, under
+                each repository's Settings → Actions → General.
             </p>
         </>
     );

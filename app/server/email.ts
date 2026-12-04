@@ -11,9 +11,9 @@ import {
     type ReportType,
     type SendFailure,
     type Subscriptions,
-    type UpgradeRelease,
 } from '../lib/email';
 import { productName } from '../lib/brand';
+import type { ProductRelease } from '../lib/product';
 import { duePeriods, type DuePeriod } from '../lib/schedule';
 import type { Database } from './auth';
 import { user } from './auth-schema';
@@ -30,7 +30,7 @@ const verifyLifetime = '24h';
 
 type Stored = { from: string; timeZone: string; enabledAt: number | null; introduced: boolean; origin?: string };
 
-type Due = DuePeriod | { type: 'upgrade'; period: string; release: UpgradeRelease };
+type Due = DuePeriod | { type: 'upgrade'; period: string; release: ProductRelease };
 
 type Outcome = { refused: boolean; message: string } | null;
 
@@ -42,7 +42,7 @@ type Options = {
     binding: SendEmail | undefined;
     secret: () => string;
     within: <T>(call: PromiseLike<T>) => Promise<T>;
-    upgrade: () => Promise<UpgradeRelease | null>;
+    upgrade: () => Promise<ProductRelease | null>;
 };
 
 const templates = () => import('./email-templates');

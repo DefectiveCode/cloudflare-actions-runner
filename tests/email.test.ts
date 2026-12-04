@@ -16,7 +16,10 @@ const mondayMorning = monday + 9 * 3_600_000;
 let runtime: Miniflare;
 
 beforeAll(async () => {
-    runtime = start(await bundle('tests/fixture.ts'), { durableObjects: { CONTROLLER: { className: 'MailCoordinator', useSQLite: true } } });
+    runtime = start(await bundle('tests/fixture.ts'), {
+        durableObjects: { CONTROLLER: { className: 'MailCoordinator', useSQLite: true } },
+        outboundService: () => new Response(null, { status: 404 }),
+    });
     await runtime.ready;
 });
 
@@ -481,7 +484,11 @@ test('the daily report skips a day without activity, and an upgrade notice reach
     expect(await recipients()).toEqual([]);
     expect(await ledger()).toEqual([skipped]);
 
-    await owner.offer({ version: '2.0.0', url: 'https://github.com/DefectiveCode/cloudflare-actions-runner/releases' });
+    await owner.upgradeFor({ version: '0.0.1', url: 'https://example.com/older' });
+    await owner.mailAt(tuesday + 60_000);
+    expect(await recipients()).toEqual([]);
+
+    await owner.upgradeFor({ version: '2.0.0', url: 'https://github.com/DefectiveCode/cloudflare-actions-runner/releases' });
     await owner.mailAt(tuesday + 5 * 60_000);
     await owner.mailAt(tuesday + day);
 
@@ -535,7 +542,7 @@ test('the alarm tick delivers due reports after the runner pass', async () => {
     const { owner, enable } = await mailbox('tick');
     await enable();
     await owner.saveReportSubscriptions('ada', { weekly: false, daily: false, upgrade: true });
-    await owner.offer({ version: '3.0.0', url: 'https://example.com/release' });
+    await owner.upgradeFor({ version: '3.0.0', url: 'https://example.com/release' });
     await owner.makeTickDue();
     await owner.tick();
     await owner.mailSettled();

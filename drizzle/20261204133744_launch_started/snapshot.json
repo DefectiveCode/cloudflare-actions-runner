@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "d26b923d-6e96-4643-be5a-e2bb34cebde2",
+  "id": "aa65ab8b-c7ef-4f2f-850d-64cd34d98bbb",
   "prevIds": [
-    "74940a69-980b-4350-b4fd-5be015cb16bc"
+    "ffe348a8-7eed-4af4-97a4-fbce66367283"
   ],
   "ddl": [
     {
@@ -20,14 +20,6 @@
     },
     {
       "name": "deliveries",
-      "entityType": "tables"
-    },
-    {
-      "name": "email_recipients",
-      "entityType": "tables"
-    },
-    {
-      "name": "email_sends",
       "entityType": "tables"
     },
     {
@@ -241,156 +233,6 @@
       "name": "received_at",
       "type": "integer",
       "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_recipients",
-      "name": "user_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_recipients",
-      "name": "address",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_recipients",
-      "name": "selection",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_recipients",
-      "name": "verified_at",
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_recipients",
-      "name": "weekly",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_recipients",
-      "name": "daily",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_recipients",
-      "name": "upgrade",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "true",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_sends",
-      "name": "type",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_sends",
-      "name": "period",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_sends",
-      "name": "user_id",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_sends",
-      "name": "status",
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_sends",
-      "name": "attempts",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "1",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_sends",
-      "name": "error",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_sends",
-      "name": "claimed_at",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "email_sends",
-      "name": "retry_at",
-      "type": "integer",
-      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -728,6 +570,16 @@
     },
     {
       "table": "launches",
+      "name": "started_at",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "launches",
       "name": "pickup_by",
       "type": "integer",
       "notNull": true,
@@ -949,6 +801,16 @@
     {
       "table": "runs",
       "name": "pr_number",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "runs",
+      "name": "fork",
       "type": "integer",
       "notNull": false,
       "autoincrement": false,
@@ -1506,24 +1368,6 @@
     },
     {
       "table": "jobs",
-      "name": "jobs_commit",
-      "columns": [
-        {
-          "value": "repo_id",
-          "isExpression": false
-        },
-        {
-          "value": "head_sha",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "jobs",
       "name": "jobs_rerun",
       "columns": [
         {
@@ -1637,36 +1481,6 @@
       "entityType": "indexes"
     },
     {
-      "table": "email_recipients",
-      "name": "fk_email_recipients_user_id_user_id_fk",
-      "columns": [
-        "user_id"
-      ],
-      "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "entityType": "fks"
-    },
-    {
-      "table": "email_sends",
-      "name": "fk_email_sends_user_id_user_id_fk",
-      "columns": [
-        "user_id"
-      ],
-      "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "entityType": "fks"
-    },
-    {
       "table": "account",
       "name": "fk_account_user_id_user_id_fk",
       "columns": [
@@ -1710,26 +1524,6 @@
       "name": "deliveries_pk",
       "columns": [
         "id"
-      ],
-      "nameExplicit": true,
-      "entityType": "pks"
-    },
-    {
-      "table": "email_recipients",
-      "name": "email_recipients_pk",
-      "columns": [
-        "user_id"
-      ],
-      "nameExplicit": true,
-      "entityType": "pks"
-    },
-    {
-      "table": "email_sends",
-      "name": "email_sends_pk",
-      "columns": [
-        "type",
-        "period",
-        "user_id"
       ],
       "nameExplicit": true,
       "entityType": "pks"

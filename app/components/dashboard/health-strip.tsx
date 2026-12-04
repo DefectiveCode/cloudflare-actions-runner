@@ -41,7 +41,11 @@ export function HealthStrip({ health, installation, snapshotAt }: HealthStripPro
     const facts = [
         ['Last GitHub event', health.lastEventAt ? ago(health.lastEventAt, now) : 'No jobs yet'],
         ['GitHub App access', quantity(installation.repositories.length, 'repository', 'repositories')],
-        ['Runner version', installation.runnerVersion, installation.runnerSupport && <RunnerVersionStatus support={installation.runnerSupport} />],
+        [
+            'Runner version',
+            installation.runnerVersion,
+            installation.runnerSupport && <RunnerVersionStatus support={installation.runnerSupport} reported={installation.runnerDownload} />,
+        ],
     ] as const;
     return (
         <Card role="region" aria-label="Installation health" className="flex-row flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-5">

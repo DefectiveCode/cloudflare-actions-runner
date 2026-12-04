@@ -131,11 +131,11 @@ test('the owner saves any limits at or above the minimums', async () => {
     ).toBe('refused');
     expect(await stored()).toEqual(releaseLimits);
 
-    const large = { concurrent: 20_000, unclaimed: 10_000, lifetime: 20_000, retries: 500 };
+    const large = { concurrent: 20_000, unclaimed: 10_000, lifetime: 20_000, retries: 500, forks: false, spendingCap: null };
     expect((await call('saveLimits', 'POST', { Cookie: cookie }, large)).status).toBe(200);
     expect(await stored()).toEqual(large);
 
-    const saved = { concurrent: 8, unclaimed: 10, lifetime: 10, retries: 0 };
+    const saved = { concurrent: 8, unclaimed: 10, lifetime: 10, retries: 0, forks: false, spendingCap: null };
     expect((await call('saveLimits', 'POST', { Cookie: cookie }, saved)).status).toBe(200);
     expect(await stored()).toEqual(saved);
     const dashboard = await (await fetch(new URL('/', origin), { headers: { Cookie: cookie } })).text();
