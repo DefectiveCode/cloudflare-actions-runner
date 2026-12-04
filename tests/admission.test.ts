@@ -832,11 +832,11 @@ test('a runner that fell back to the built-in version is what health shows, unti
     expect((await starts(first.name))[0].env).not.toHaveProperty('RUNNER_BUILT_IN_EXPIRED');
     const health = async () => (await stub.snapshot(1)).installation;
 
-    await container(first.name).post('', 'POST', 'failed');
+    await container(first.name).post('', 'POST', { 'X-Runner-Download': 'failed' });
     expect(await health()).toMatchObject({ runnerVersion, runnerSupport: { state: 'download_failed' } });
-    await container(first.name).post('', 'POST', 'ok');
+    await container(first.name).post('', 'POST', { 'X-Runner-Download': 'ok' });
     expect(await health()).toMatchObject({ runnerVersion, runnerSupport: { state: 'download_failed' } });
-    await container(second.name).post('', 'POST', 'ok');
+    await container(second.name).post('', 'POST', { 'X-Runner-Download': 'ok' });
     expect(await health()).toMatchObject({ runnerVersion: '999.0.0', runnerSupport: { state: 'downloading' } });
     await host.dispose();
 });
@@ -867,4 +867,20 @@ test('a release that has become hidden keeps the last update on show', async () 
     await stub.hideProduct();
     await check();
     expect((await stub.snapshot(1)).installation.update).toMatchObject({ latest: '999.0.0' });
+});
+
+test('one report marked final is kept even inside the window, and only one', async () => {
+    const host = await boot();
+    const { send, launches, container } = await installation('installation', host);
+    await send(1);
+    const [{ name }] = await launches();
+    const kept = async () => (await (await storage(host, 'AdmissionCoordinator')).exec('SELECT log FROM launches'))[0].log;
+    const final = { 'X-Runner-Final': '1' };
+    await container(name).post('periodic');
+    await container(name).post('last words', 'POST', final);
+    expect(await kept()).toBe('last words');
+    await container(name).post('again', 'POST', final);
+    await container(name).post('and again');
+    expect(await kept()).toBe('last words');
+    await host.dispose();
 });

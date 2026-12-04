@@ -64,8 +64,10 @@ export class Runner extends DurableObject<Env> {
         await this.ctx.storage.deleteAll();
     }
 
-    async report(log: string) {
-        if (Date.now() - this.reportedAt < reportWindowMs) return;
+    async report(log: string, final: boolean) {
+        const lastWords = final && !this.ctx.storage.kv.get('finalReported');
+        if (lastWords) this.ctx.storage.kv.put('finalReported', true);
+        else if (Date.now() - this.reportedAt < reportWindowMs) return;
         this.reportedAt = Date.now();
         await installation(this.env).saveRunnerLog(this.ctx.id.name!, log);
     }

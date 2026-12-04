@@ -159,3 +159,8 @@ test('telemetry that fails never stops startup or replaces the runner’s exit s
         expect([errexit, result.code, result.log.includes('Downloaded runner')]).toEqual([errexit, 3, true]);
     }
 }, 20_000);
+
+test('the report sent on exit is marked final', async () => {
+    const { sent } = await boot();
+    expect(sent.trim().split('\n--- ').at(-1)).toContain('X-Runner-Final: 1');
+}, 20_000);

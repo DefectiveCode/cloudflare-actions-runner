@@ -352,9 +352,8 @@ export class TestContainer extends Runner {
 
     protected intercepts: Map<string, Fetcher>;
 
-    async post(log: string, method = 'POST', download?: string) {
+    async post(log: string, method = 'POST', headers: Record<string, string> = {}) {
         const body = method === 'POST' ? log : undefined;
-        const headers: Record<string, string> = download ? { 'X-Runner-Download': download } : {};
         return (await this.intercepts.get('192.0.2.1')!.fetch('http://192.0.2.1/', { method, body, headers })).status;
     }
 

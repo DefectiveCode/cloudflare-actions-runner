@@ -5,8 +5,7 @@ exec 3>&1
 exec > >(tee -a "$log") 2>&1
 
 send() {
-    date +%s > "$log.sent"
-    tail -c 16384 "$log" | curl --silent --max-time 5 --data-binary @- http://192.0.2.1/ > /dev/null
+    tail -c 16384 "$log" | curl --silent --max-time 5 "$@" --data-binary @- http://192.0.2.1/ > /dev/null
 }
 
 trim() {
@@ -35,9 +34,7 @@ finish() {
     sleep 1
     kill "$reporter" 2> /dev/null || true
     trim || true
-    local wait=$(($(cat "$log.sent" 2> /dev/null || echo 0) + 21 - $(date +%s)))
-    if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
-    send || true
+    send --header 'X-Runner-Final: 1' || true
     exit "$1"
 }
 

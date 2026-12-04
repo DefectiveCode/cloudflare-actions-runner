@@ -25,7 +25,7 @@ export class RunnerLog extends WorkerEntrypoint<Env, Props> {
         const runner = this.env.RUNNERS.getByName(this.ctx.props.name);
         const download = request.headers.get('X-Runner-Download');
         if (download) await runner.reportDownload(download === 'ok');
-        else await runner.report(cleanRunnerLog(await readCapped(request)));
+        else await runner.report(cleanRunnerLog(await readCapped(request)), request.headers.has('X-Runner-Final'));
         return new Response(null, { status: 204 });
     }
 }
