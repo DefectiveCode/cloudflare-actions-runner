@@ -521,6 +521,24 @@ test('the detected time zone is stored once, a chosen one replaces it, and the d
     await fresh.dispose();
 });
 
+test.concurrent(
+    'saving a time zone tells that user’s sessions to refetch, and a detected zone that changes nothing is silent',
+    async () => {
+        const { fresh, base, owner, token, other, session } = await twoSessions();
+        const staying = await connect(fresh, base, session(other));
+        await call('saveTimezone', 'POST', { Cookie: token }, { timezone: 'Asia/Tokyo', detected: false }, base);
+        await Promise.race([staying.next(), Bun.sleep(3000)]);
+        expect(staying.messages).toEqual(['profile']);
+        await call('saveTimezone', 'POST', { Cookie: token }, { timezone: 'Europe/Paris', detected: true }, base);
+        await owner.recordJob('after-zone', repository, workflowJob as never);
+        await Promise.race([staying.next(), Bun.sleep(3000)]);
+        expect(staying.messages).toEqual(['profile', changedMessage]);
+        staying.socket.close();
+        await fresh.dispose();
+    },
+    60_000
+);
+
 test('uninstalling needs the typed word on the server', async () => {
     const fresh = deploy();
     const base = await fresh.ready;

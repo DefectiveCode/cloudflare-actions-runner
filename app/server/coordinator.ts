@@ -11,7 +11,7 @@ import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
 import { appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { historyRows, type HistoryQuery } from '../lib/search';
-import { authPath, changedMessage, claimCookie, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
+import { authPath, changedMessage, claimCookie, profileMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
 import type { RunnerRelease } from '../lib/runner-version';
 import { createAuth, type Database } from './auth';
@@ -200,11 +200,24 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async saveTimezone(userId: string, timezone: string, detected: boolean) {
-        this.db
+        const saved = this.db
             .update(user)
             .set({ timezone })
             .where(and(eq(user.id, userId), detected ? isNull(user.timezone) : undefined))
-            .run();
+            .returning({ id: user.id })
+            .all();
+        if (!saved.length) return;
+        const own = new Set(
+            this.db
+                .select({ id: session.id })
+                .from(session)
+                .where(eq(session.userId, userId))
+                .all()
+                .map(({ id }) => id)
+        );
+        for (const socket of this.liveSockets()) {
+            if (own.has(this.ctx.getTags(socket)[0])) socket.send(profileMessage);
+        }
     }
 
     async claimant(cookie: string) {
