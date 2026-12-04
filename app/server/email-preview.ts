@@ -1,4 +1,6 @@
 import { emailPaths, type ReportType } from '../lib/email';
+import { repositoryUrl } from '../lib/jobs';
+import { productRepository } from '../lib/product';
 import { renderReport, renderUpgrade } from './email-templates';
 import type { Report, Totals } from './report';
 
@@ -65,7 +67,7 @@ const report: Report = {
 export function renderPreview(type: ReportType, origin: string, now = Date.now()) {
     const unsubscribeUrl = `${origin}${emailPaths.unsubscribe}?token=preview`;
     if (type === 'upgrade') {
-        const release = { version: '9.9.9', url: 'https://github.com/DefectiveCode/cloudflare-actions-runner/releases' };
+        const release = { version: '9.9.9', url: `${repositoryUrl(productRepository)}/releases` };
         return renderUpgrade({ origin, release, unsubscribeUrl });
     }
     const to = now - (now % day);

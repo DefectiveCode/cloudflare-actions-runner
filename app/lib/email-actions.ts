@@ -1,15 +1,12 @@
 import { queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import { getRequestUrl, setResponseStatus } from '@tanstack/react-start/server';
-import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import { adminOnlyMessage, forbid, requireAdmin, requireMember } from './auth';
 import { isTimeZone } from './dates';
 import type { EmailSettings, SendFailure } from './email';
-import { installation } from '../server/coordinator';
-import type { Env } from '../server/env';
-
-const coordinator = () => installation(env as unknown as Env);
+import { coordinator } from './snapshot';
+import { updatingRetry } from './updating';
 
 const address = z.string().trim().pipe(z.email('Enter an email address.'));
 
@@ -29,7 +26,7 @@ export const getEmailSettings = createServerFn({ method: 'GET' })
     .middleware([requireMember])
     .handler(async ({ context }): Promise<EmailSettings> => await coordinator().emailSettings(context.member.id));
 
-export const emailSettingsQuery = () => queryOptions({ queryKey: ['email-settings'], queryFn: () => getEmailSettings() });
+export const emailSettingsQuery = () => queryOptions({ queryKey: ['email-settings'], queryFn: () => getEmailSettings(), ...updatingRetry });
 
 export const saveReportAddress = createServerFn({ method: 'POST' })
     .middleware([requireMember])
@@ -56,4 +53,4 @@ export const getEmailFailures = createServerFn({ method: 'GET' })
     .middleware([requireAdmin])
     .handler(async (): Promise<SendFailure[]> => await coordinator().emailFailures());
 
-export const emailFailuresQuery = () => queryOptions({ queryKey: ['email-failures'], queryFn: () => getEmailFailures() });
+export const emailFailuresQuery = () => queryOptions({ queryKey: ['email-failures'], queryFn: () => getEmailFailures(), ...updatingRetry });

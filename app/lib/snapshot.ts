@@ -1,5 +1,5 @@
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
-import { createServerFn } from '@tanstack/react-start';
+import { createServerFn, createServerOnlyFn } from '@tanstack/react-start';
 import { getRequestUrl } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
 import { z } from 'zod';
@@ -15,7 +15,7 @@ import { fallbackRefetchMs } from './session';
 import { installation } from '../server/coordinator';
 import type { Env } from '../server/env';
 
-const coordinator = () => installation(env as unknown as Env);
+export const coordinator = createServerOnlyFn(() => installation(env as unknown as Env));
 
 export const getSnapshot = createServerFn({ method: 'GET' })
     .middleware([requireMember])

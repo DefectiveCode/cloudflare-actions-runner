@@ -211,7 +211,7 @@ test('the report counts each logical job by its latest attempt, and cost and re-
 });
 
 test('a failure followed by a pass in another run of the same commit is a recovery in the period the pass fell', async () => {
-    const { owner } = await mailbox('flaky');
+    const { owner, sql } = await mailbox('flaky');
     const job = seeder(owner, monday - 7 * day);
     const week = 7 * 24 * 60;
     await job('aaa', 'ci', 'e2e', 'failure', -3000);
@@ -229,9 +229,13 @@ test('a failure followed by a pass in another run of the same commit is a recove
     await job('hhh', null, 'e2e', 'failure', 900);
     await job('hhh', null, 'e2e', 'success', 1000);
 
+    await job('iii', 'ci', 'e2e', 'failure', 1100);
+    const runCommit = await job('iii', 'ci', 'e2e', 'success', 1200);
+    await sql.exec("UPDATE jobs SET head_sha = 'other-' || job_id WHERE head_sha = 'iii'");
+
     const report = await owner.report({ previous: monday - 14 * day, from: monday - 7 * day, to: monday });
-    expect([report.current.recovered, report.previous.recovered]).toEqual([2, 0]);
-    expect(report.recovered.map(({ runId }) => runId).sort((a, b) => a - b)).toEqual([recovery, straddling]);
+    expect([report.current.recovered, report.previous.recovered]).toEqual([3, 0]);
+    expect(report.recovered.map(({ runId }) => runId).sort((a, b) => a - b)).toEqual([recovery, straddling, runCommit]);
 });
 
 test('the report period is selected through the launch-time and queue-time indexes', async () => {
