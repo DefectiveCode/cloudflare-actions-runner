@@ -771,7 +771,9 @@ test('once the built-in runner nears the end of support, new containers are told
 
 test('a runner’s reported output stays with a problem launch and is dropped once the runner completes its job', async () => {
     const host = await boot();
-    const { stub, send, launches, container, until } = await installation('installation', host);
+    const { stub, send, query, launches, container, until } = await installation('installation', host);
+    const raw = async (name: unknown) =>
+        (await (await storage(host, 'AdmissionCoordinator')).exec('SELECT log, exit_detail AS exit FROM launches WHERE name = ?', String(name)))[0];
     await send(1);
     await send(2);
     const [good, bad] = await launches();
@@ -779,7 +781,8 @@ test('a runner’s reported output stays with a problem launch and is dropped on
     await container(bad.name).post('first report');
     await container(bad.name).skipReportWindow();
     await container(bad.name).post('\x1b[31mlast report\x1b[0m');
-    expect(await stub.runnerOutput(String(bad.name))).toEqual({ log: 'last report', exit: null });
+    expect(await raw(bad.name)).toEqual({ log: 'last report', exit: null });
+    expect(await stub.runnerOutput(String(bad.name))).toEqual({ log: null, exit: null });
 
     await send(2, running(bad.runner_id));
     await container(bad.name).exit();
@@ -789,19 +792,21 @@ test('a runner’s reported output stays with a problem launch and is dropped on
     await until(async () => (await launches()).every((row) => row.stopped_at !== null));
     await container(bad.name).skipReportWindow();
     await container(bad.name).post('too late');
+    await stub.exited(String(good.name), 'The container exited with code 143.');
+    expect(await stub.runnerOutput(String(good.name))).toEqual({ log: null, exit: null });
+    await query('UPDATE launches SET exit_detail = ? WHERE name = ?', 'detail', String(good.name));
     await stub.makeTickDue();
     await stub.tick();
-    expect(await stub.runnerOutput(String(good.name))).toEqual({ log: null, exit: null });
+    expect(await raw(good.name)).toEqual({ log: null, exit: null });
     expect(await stub.runnerOutput(String(bad.name))).toEqual({ log: 'last report', exit: 'The container exited with code 1.' });
     await host.dispose();
 });
 
 test('a launch accepts only a posted report, once per window, capped at sixteen kilobytes', async () => {
     const host = await boot();
-    const { stub, send, launches, container } = await installation('installation', host);
+    const { send, launches, container } = await installation('installation', host);
     await send(1);
     const [{ name }] = await launches();
-    const stored = async () => (await stub.runnerOutput(String(name))).log;
     const kept = async () => (await (await storage(host, 'AdmissionCoordinator')).exec('SELECT log FROM launches'))[0].log as string | null;
     expect(await container(name).post('', 'GET')).toBe(405);
     expect(await kept()).toBeNull();
@@ -813,7 +818,6 @@ test('a launch accepts only a posted report, once per window, capped at sixteen 
     await container(name).skipReportWindow();
     await container(name).post('next window');
     expect(await kept()).toBe('next window');
-    expect(await stored()).toBe('next window');
     await host.dispose();
 });
 

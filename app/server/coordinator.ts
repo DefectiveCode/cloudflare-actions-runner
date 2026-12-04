@@ -21,7 +21,7 @@ import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { invite, rateLimit, session, user, verification } from './auth-schema';
 import { noteCommit, pruneChecks, publishChecks } from './checks';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
-import { readEstimates, readRunCommit, readSnapshot, readWorkflows, searchRecords } from './queries';
+import { readEstimates, readRunCommit, readRunnerOutput, readSnapshot, readWorkflows, searchRecords } from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
 import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
 import type { Env } from './env';
@@ -494,8 +494,7 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async runnerOutput(name: string): Promise<RunnerOutput> {
-        const [output] = this.ctx.storage.sql.exec<RunnerOutput>('SELECT log, exit_detail AS exit FROM launches WHERE name = ?', name).toArray();
-        return output ?? { log: null, exit: null };
+        return readRunnerOutput(this.ctx.storage.sql, name);
     }
 
     async exited(name: string, detail?: string) {
@@ -691,7 +690,9 @@ export class Coordinator extends DurableObject<Env> {
         await this.arm();
         await this.maintain(decisions);
         pruneChecks(this.ctx.storage);
-        this.ctx.storage.sql.exec("UPDATE launches SET log = NULL WHERE stop_reason = 'completed' AND log IS NOT NULL");
+        this.ctx.storage.sql.exec(
+            "UPDATE launches SET log = NULL, exit_detail = NULL WHERE stop_reason = 'completed' AND (log IS NOT NULL OR exit_detail IS NOT NULL)"
+        );
         if (tickDue) this.checkReleases();
         if (tickDue)
             await this.backfillQueued(() => this.within(this.github.queuedJobs())).catch((error) => console.error('Backfill skipped', error));

@@ -2,6 +2,7 @@ import {
     buckets,
     conclusions,
     finishedLingerMs,
+    isProblem,
     periods,
     periodRecords,
     periodStart,
@@ -17,6 +18,7 @@ import { parseLabel, claimedProblemReasons, runnerVersion } from '../lib/cloudfl
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
 import { productUpdate, type ProductRelease } from '../lib/product';
+import type { RunnerOutput } from '../lib/runner-log';
 import { runnerSupport, type RunnerRelease } from '../lib/runner-version';
 import { supersededJobs } from '../lib/jobs';
 import type { Job } from '../lib/proof';
@@ -116,6 +118,12 @@ function launchRecords(sql: SqlStorage, where: string, ...values: SqlStorageValu
             ...values
         )
         .toArray() as unknown as Snapshot['launches'][number][];
+}
+
+export function readRunnerOutput(sql: SqlStorage, name: string): RunnerOutput {
+    const [launch] = launchRecords(sql, 'launches.name = ?', name);
+    if (!launch || !isProblem(launch)) return { log: null, exit: null };
+    return sql.exec<RunnerOutput>('SELECT log, exit_detail AS exit FROM launches WHERE name = ?', name).one();
 }
 
 export function readLaunchedRuns(sql: SqlStorage, since: number) {
