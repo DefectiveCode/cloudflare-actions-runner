@@ -66,7 +66,8 @@ fetch_runner() {
         budgeted curl --fail --silent --show-error --location --connect-timeout 10 --output "$archive" "$url" &&
         echo "$RUNNER_DOWNLOAD_SHA256  $archive" | budgeted sha256sum --check --status - &&
         budgeted tar xzf "$archive" -C latest &&
-        [ -x latest/run.sh ] && [ -d latest/bin ] && [ -d latest/externals ]
+        [ -x latest/run.sh ] && [ -d latest/bin ] && [ -d latest/externals ] &&
+        mkdir -p _work _diag && ln -s ../_work latest/_work && ln -s ../_diag latest/_diag
 }
 
 directory=.

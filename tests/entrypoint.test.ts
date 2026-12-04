@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { script } from './shell';
@@ -70,6 +70,8 @@ esac`
         log: (await optional(join(temporary, 'runner.log.1'))) + (await read(join(temporary, 'runner.log'))),
         sent: await optional(join(temporary, 'sent')),
         built: () => read(join(home, 'bin/version')),
+        home,
+        read: (path: string) => optional(join(home, path)),
     };
 }
 
@@ -169,3 +171,17 @@ test('lines written while the log is being bounded are not lost', async () => {
     });
     expect(Array.from({ length: 80 }, (_, index) => `line-${index + 1}.`).filter((line) => !result.log.includes(line))).toEqual([]);
 }, 40_000);
+
+test('a downloaded runner keeps its workspace and diagnostics in the built-in locations', async () => {
+    served = await archive(async (root) => {
+        await install(root, 'latest');
+        await script(
+            join(root, 'run.sh'),
+            'root=$(dirname "$0"); mkdir -p "$root/_work/repo" "$root/_diag"; echo job > "$root/_work/repo/file"; echo trace > "$root/_diag/log"'
+        );
+    });
+    const result = await boot({ env: download(served) });
+    expect(await result.read('_work/repo/file')).toBe('job\n');
+    expect(await result.read('_diag/log')).toBe('trace\n');
+    expect((await lstat(join(result.home, 'latest/_work'))).isSymbolicLink()).toBe(true);
+}, 20_000);
