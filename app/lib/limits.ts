@@ -28,7 +28,9 @@ const retries = {
 export const forks = {
     name: 'forks',
     label: 'Allow runs from forked pull requests',
-    help: 'Forks run untrusted code on your Cloudflare account, and GitHub recommends not using self-hosted runners for public repositories. While this is off, jobs from forked pull requests never get a runner, so GitHub keeps them queued until it fails them after 24 hours.',
+    help: 'Forks run untrusted code on your Cloudflare account, and GitHub recommends not using self-hosted runners for public repositories. While this is off, jobs from forked pull requests never get a runner, so GitHub keeps them queued until it fails them after 24 hours. On public repositories, also require approval for outside contributors’ workflows in GitHub, because a fork can name another run’s label.',
+    approvalDocs:
+        'https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#controlling-changes-from-forks-to-workflows-in-public-repositories',
 } as const;
 
 export const spendingCap = {

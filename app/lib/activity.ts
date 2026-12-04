@@ -28,6 +28,10 @@ export const problemReasons = {
         label: 'Runner lost',
         help: 'The container stopped or stopped responding while its job was still running, so the job did not finish its steps.',
     },
+    mismatched: {
+        label: 'Stopped: job didn’t match its runner',
+        help: 'GitHub gave the runner a job from another run, or from a blocked fork, so it was stopped and removed. That job did not finish, and it is not retried. Queued jobs under the runner’s own label get another runner after a short backoff.',
+    },
 } as const satisfies Record<Exclude<StopReason, 'completed'>, { label: string; help: string }>;
 
 export type ProblemReason = keyof typeof problemReasons;

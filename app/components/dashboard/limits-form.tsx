@@ -79,7 +79,12 @@ export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSa
                 <Label htmlFor={`limit-${forks.name}`} className="cursor-pointer">
                     {forks.label}
                 </Label>
-                <Help field={forks.label}>{forks.help}</Help>
+                <Help field={forks.label}>
+                    {forks.help}{' '}
+                    <a href={forks.approvalDocs} target="_blank" rel="noopener noreferrer" className="underline">
+                        GitHub’s approval setting
+                    </a>
+                </Help>
             </div>
             {mutation.error && (
                 <p role="alert" className="text-destructive text-sm">

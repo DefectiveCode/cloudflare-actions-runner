@@ -118,6 +118,7 @@ export type WorkflowJob = Pick<
     | 'created_at'
     | 'completed_at'
     | 'runner_id'
+    | 'runner_name'
     | 'steps'
 > & { started_at: string | null };
 
@@ -381,7 +382,11 @@ export class Coordinator extends DurableObject<Env> {
     async recordJob(delivery: string, repository: Repository, job: WorkflowJob, origin?: string) {
         if (origin) this.ctx.storage.kv.put('origin', origin);
         this.signalRun(repository.id, job.run_id);
-        if (!hasRunnerLabel(job)) return;
+        const mismatched = (job.status === 'in_progress' || job.status === 'completed') && this.stopMismatched(repository.id, job);
+        if (!hasRunnerLabel(job)) {
+            if (mismatched) await this.reconcile();
+            return;
+        }
         const recorded = this.once(delivery, () => {
             this.upsertRepository(repository);
             this.applyJob(repository.id, job);
@@ -982,7 +987,7 @@ export class Coordinator extends DurableObject<Env> {
             const closed = sql
                 .exec<ClosedLaunch>(
                     `UPDATE launches SET stop_reason = CASE
-                        WHEN stop_reason IN ('lifetime_limit', 'abandoned') THEN stop_reason
+                        WHEN stop_reason IN ('lifetime_limit', 'abandoned', 'mismatched') THEN stop_reason
                         WHEN claimed_at IS NULL THEN COALESCE(stop_reason, 'failed_to_start')
                         ELSE ${claimedOutcome('stopped_at')}
                     END
@@ -1020,18 +1025,51 @@ export class Coordinator extends DurableObject<Env> {
             );
             if (!missed.toArray().length) return;
         }
-        const failures = (state?.failures ?? 0) + 1;
+        this.backOff(repo_id, label, state?.failures ?? 0);
+    }
+
+    protected backOff(repoId: number, label: string, previous: number) {
+        const failures = previous + 1;
         const now = Date.now();
-        sql.exec(
+        this.ctx.storage.sql.exec(
             `INSERT INTO labels (repo_id, label, failures, last_counted_at, next_launch_at) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT (repo_id, label) DO UPDATE SET failures = excluded.failures, last_counted_at = excluded.last_counted_at,
                 next_launch_at = excluded.next_launch_at`,
-            repo_id,
+            repoId,
             label,
             failures,
             now,
-            now + (failures > retries ? backoffCapMs : Math.min(retryDelayMs * failures, backoffCapMs))
+            now + (failures > this.currentSettings().retries ? backoffCapMs : Math.min(retryDelayMs * failures, backoffCapMs))
         );
+    }
+
+    protected stopMismatched(repoId: number, { runner_name, run_id }: WorkflowJob) {
+        const { sql } = this.ctx.storage;
+        const [launch] = sql
+            .exec<{ label: string }>(
+                "SELECT label FROM launches WHERE repo_id = ? AND name = ? AND stop_reason IS NOT 'mismatched'",
+                repoId,
+                runner_name
+            )
+            .toArray();
+        if (!launch) return false;
+        const blockedFork = () =>
+            !this.currentSettings().forks &&
+            sql.exec('SELECT 1 FROM runs WHERE repo_id = ? AND run_id = ? AND fork = 1', repoId, run_id).toArray().length > 0;
+        if (parseLabel(launch.label)!.runId === String(run_id) && !blockedFork()) return false;
+        const now = Date.now();
+        sql.exec(
+            `UPDATE launches SET stop_reason = 'mismatched', claimed_at = COALESCE(claimed_at, ?),
+                retry_at = iif(stop_requested_at IS NULL, NULL, retry_at), stop_requested_at = COALESCE(stop_requested_at, ?)
+            WHERE name = ?`,
+            now,
+            now,
+            runner_name
+        );
+        const [state] = sql.exec<{ failures: number }>('SELECT failures FROM labels WHERE repo_id = ? AND label = ?', repoId, launch.label).toArray();
+        this.backOff(repoId, launch.label, state?.failures ?? 0);
+        this.changed();
+        return true;
     }
 
     protected async cleanup() {
@@ -1150,7 +1188,7 @@ export class Coordinator extends DurableObject<Env> {
         const { sql } = this.ctx.storage;
         if (steps.some((step) => step.status !== 'completed')) {
             sql.exec(
-                "UPDATE launches SET stop_reason = 'abandoned' WHERE repo_id = ? AND runner_id = ? AND stop_reason IS NOT 'lifetime_limit'",
+                "UPDATE launches SET stop_reason = 'abandoned' WHERE repo_id = ? AND runner_id = ? AND COALESCE(stop_reason, '') NOT IN ('lifetime_limit', 'mismatched')",
                 repositoryId,
                 runner_id
             );
@@ -1179,7 +1217,7 @@ export class Coordinator extends DurableObject<Env> {
         }
         sql.exec(
             `UPDATE launches SET stop_reason = ${claimedOutcome('stopped_at')}
-            WHERE repo_id = ? AND runner_id = ? AND stopped_at IS NOT NULL AND stop_reason NOT IN ('lifetime_limit', 'abandoned', 'completed')`,
+            WHERE repo_id = ? AND runner_id = ? AND stopped_at IS NOT NULL AND stop_reason NOT IN ('lifetime_limit', 'abandoned', 'completed', 'mismatched')`,
             repositoryId,
             runner_id
         );

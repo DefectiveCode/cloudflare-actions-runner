@@ -953,3 +953,43 @@ test('one pass redelivers a bounded batch and the next continues from it', async
     expect(all).toHaveLength(60);
     expect(new Set(all).size).toBe(60);
 });
+
+test('a runner that takes a job from another run is stopped, removed and reported, without an immediate replacement', async () => {
+    const { stub, send, launches, label, container, until } = await installation('mismatch');
+    await stub.saveSettings({ ...releaseLimits, concurrent: 1 });
+    await send(1);
+    const [{ name, runner_id }] = await launches();
+    const taken = { run_id: 777, labels: ['cloudflare=42/runner=standard-3'], runner_name: name };
+
+    await send(8, { ...running(runner_id), ...taken, runner_name: 'GitHub Actions 2' });
+    expect((await launches())[0]).toMatchObject({ stop_requested_at: null, stop_reason: null });
+
+    await send(9, { ...running(runner_id), ...taken });
+    await until(async () => (await launches())[0].cleanup !== null);
+    await stub.idle();
+    expect(await container(name).isRunning()).toBe(false);
+    expect(await stub.deletions()).toEqual([Number(runner_id)]);
+    expect(await label()).toEqual({ failures: 1, backoff: 30_000 });
+
+    await send(9, { ...done, ...taken, runner_id, conclusion: 'failure' });
+    expect(await launches()).toHaveLength(1);
+    expect((await label()).failures).toBe(1);
+    expect((await stub.snapshot(1)).launches.map((launch) => launch.stopReason)).toEqual(['mismatched']);
+});
+
+test('a runner that takes a job from a blocked fork is stopped and the job counts as a runner problem', async () => {
+    const { stub, send, launches, until } = await installation('mismatch-fork');
+    await stub.saveSettings({ ...releaseLimits, forks: true });
+    await stub.recordRun('fork-run', repository, forkRun(42, 555));
+    await send(1);
+    const [{ name, runner_id }] = await launches();
+    await stub.saveSettings(releaseLimits);
+
+    const completed = { ...running(runner_id), ...done, runner_id, runner_name: name, steps: [{ name: 'Run', number: 1, status: 'in_progress' }] };
+    await send(1, completed);
+    await until(async () => (await launches())[0].stopped_at !== null);
+    await stub.idle();
+    const snapshot = await stub.snapshot(1);
+    expect(snapshot.launches.map((launch) => launch.stopReason)).toEqual(['mismatched']);
+    expect(result(snapshot.jobs[0], snapshot.launches[0])).toBe('Runner problem');
+});

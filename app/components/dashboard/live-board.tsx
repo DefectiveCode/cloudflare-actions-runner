@@ -90,14 +90,11 @@ function JobRow({ job, launch, state, estimate, now, lifetime, onLimits, name = 
                             <span
                                 className={cn(
                                     'text-muted-foreground truncate text-right text-xs font-normal tabular-nums',
-                                    state === 'running'
-                                        ? 'flex max-w-[72%] justify-end whitespace-pre'
-                                        : state === 'blocked'
-                                          ? 'max-w-[72%]'
-                                          : 'max-w-[55%]'
+                                    state === 'finished' ? 'max-w-[55%]' : 'flex max-w-[72%] justify-end whitespace-pre'
                                 )}
                             >
-                                {queue && (state === 'blocked' ? queue.label : `${queue.label} · ${duration(secondsBetween(job.createdAt, now))}`)}
+                                {queue && <span className="truncate">{queue.label}</span>}
+                                {queue && state !== 'blocked' && <span className="shrink-0"> · {duration(secondsBetween(job.createdAt, now))}</span>}
                                 {state === 'running' && (
                                     <>
                                         <span className="sr-only">Running · </span>
