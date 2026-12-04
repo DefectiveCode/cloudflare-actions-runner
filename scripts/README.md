@@ -1,6 +1,6 @@
 # Starved runner check
 
-A live check, not part of CI. It runs a job on `runner=lite` that asks for more memory than its 256 MiB, then confirms from the job log that memory ran out, and that every runner launched for that run has its container stopped and its GitHub registration removed without help. It costs a few minutes of `lite` compute and one failed workflow run.
+A live check, not part of CI. It runs a job on `runner=lite` that asks for more memory than its 256 MiB, then confirms from that step’s log that the kernel or the program reported running out of memory (exit code 137 alone is not enough), and that every runner launched for that run has its container stopped and its GitHub registration removed without help. It costs a few minutes of `lite` compute and one failed workflow run.
 
 You need a deployed installation, `gh` signed in with admin access to a test repository the GitHub App is installed on (needed to list its runners), and `wrangler` signed in to the Cloudflare account.
 

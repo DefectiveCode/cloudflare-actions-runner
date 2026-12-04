@@ -17,8 +17,10 @@ if (!repo || !app) throw new Error('Usage: bun scripts/starved-runner-check.ts -
 
 const workflow = 'starved-runner.yml';
 const starvingStep = 'Exhaust memory';
-const exhaustion = /memory exhausted|exhaust-memory-exit=137\b|exit code 137\b/;
+const starvingScript = 'free -m';
+const exhaustion = /tail: memory exhausted|Out of memory: Killed process|\boom_kill [1-9]/;
 const minute = 60_000;
+const cancelWithinMs = 30_000;
 const pollMs = Number(values['poll-seconds']) * 1000;
 const stamp = () => new Date().toISOString().slice(11, 19);
 const log = (message: string) => console.log(`${stamp()} ${message}`);
@@ -32,14 +34,14 @@ const left = (until: number) => Math.max(0, until - Date.now());
 const pause = (until: number) => sleep(Math.min(pollMs, left(until)));
 
 async function attempt(until: number, command: string[]) {
-    const child = Bun.spawn(command, { stdout: 'pipe', stderr: 'inherit' });
-    const finished = await Promise.race([Promise.all([child.exited, new Response(child.stdout).text()]), sleep(left(until))]);
-    if (!finished) {
-        child.kill(9);
-        fail(`FAIL: out of time waiting for ${command.slice(0, 3).join(' ')}`);
-    }
-    const [code, output] = finished;
-    return { code, output };
+    const timeout = left(until);
+    const name = command.slice(0, 3).join(' ');
+    if (!timeout) fail(`FAIL: out of time before ${name}`);
+    const child = Bun.spawn(command, { stdout: 'pipe', stderr: 'inherit', timeout, killSignal: 'SIGKILL' });
+    const output = new Response(child.stdout).text();
+    const code = await child.exited;
+    if (child.signalCode) fail(`FAIL: out of time waiting for ${name}`);
+    return { code, output: await output };
 }
 
 async function read(until: number, command: string[]) {
@@ -55,7 +57,8 @@ type Run = { status: string; conclusion: string | null };
 type Job = { id: number; conclusion: string | null; runner_name: string | null; steps: { name: string; conclusion: string | null }[] };
 
 const cancelAt = Date.now() + Number(values['cancel-after']) * minute;
-const finishBy = cancelAt + Number(values['finish-within']) * minute;
+const finishWithin = Number(values['finish-within']) * minute;
+let finishBy = cancelAt + finishWithin;
 
 const { default_branch: ref } = await api<{ default_branch: string }>(finishBy, `repos/${repo}`);
 const { workflow_run_id: id } = await api<{ workflow_run_id: number }>(
@@ -79,22 +82,27 @@ async function registered(until: number) {
 }
 
 async function record(until: number) {
-    for (const name of await registered(until)) launches.add(name);
+    const names = await registered(until);
+    for (const name of names) launches.add(name);
+    return names;
 }
 
+const readRun = () => api<Run>(finishBy, `repos/${repo}/actions/runs/${id}`);
+
 let canceled = false;
-let run = await api<Run>(finishBy, `repos/${repo}/actions/runs/${id}`);
+let run = await readRun();
 while (run.status !== 'completed') {
+    if (!canceled && Date.now() >= cancelAt) {
+        await read(Date.now() + cancelWithinMs, ['gh', 'run', 'cancel', String(id), '--repo', repo]);
+        canceled = true;
+        finishBy = Date.now() + finishWithin;
+        log('Canceled the run');
+    }
     if (Date.now() >= finishBy) fail('FAIL: GitHub did not finish the run, even after canceling it');
     await record(finishBy);
     log(`Run ${run.status}, ${launches.size} launch(es) registered for it`);
-    if (!canceled && Date.now() >= cancelAt) {
-        await read(finishBy, ['gh', 'run', 'cancel', String(id), '--repo', repo]);
-        canceled = true;
-        log('Canceled the run');
-    }
     await pause(canceled ? finishBy : cancelAt);
-    if (Date.now() < finishBy) run = await api<Run>(finishBy, `repos/${repo}/actions/runs/${id}`);
+    if (Date.now() < finishBy) run = await readRun();
 }
 log(`GitHub finished the run: ${run.conclusion}`);
 
@@ -108,7 +116,8 @@ if (!launches.size) fail('INCONCLUSIVE: no runner was ever registered for this r
 
 const step = job.steps.find(({ name }) => name === starvingStep);
 const { output: jobLog } = await attempt(stopBy, ['gh', 'api', `repos/${repo}/actions/jobs/${job.id}/logs`]);
-if (step?.conclusion !== 'failure' || !exhaustion.test(jobLog)) {
+const stepLog = jobLog.split('##[group]Run ').find((section) => section.startsWith(starvingScript)) ?? '';
+if (step?.conclusion !== 'failure' || !exhaustion.test(stepLog)) {
     fail(`FAIL: memory exhaustion was not shown (job ${job.conclusion}, ${starvingStep}: ${step?.conclusion ?? 'not run'})`);
 }
 
@@ -117,6 +126,7 @@ type Instance = { name: string; state: string };
 const stopped = ['inactive', 'stopped', 'failed'];
 
 async function cleanup() {
+    const stillRegistered = await record(stopBy);
     const names = [...launches];
     const containers = await Promise.all(
         names.map(async (name) => {
@@ -124,7 +134,6 @@ async function cleanup() {
             return (JSON.parse(found) as Instance[]).filter((instance) => instance.name === name);
         })
     );
-    const stillRegistered = await registered(stopBy);
     return {
         unseen: names.filter((_, index) => !containers[index].length),
         live: containers.flat().flatMap(({ name, state }) => (stopped.includes(state) ? [] : [name])),

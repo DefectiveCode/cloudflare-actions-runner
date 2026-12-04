@@ -13,4 +13,6 @@ jobs:
           status=0
           tail /dev/zero || status=$?
           echo "exhaust-memory-exit=$status"
+                  sudo dmesg | grep -i 'out of memory' | tail -n 5 || true
+                  grep oom_kill /sys/fs/cgroup/memory.events || true
           exit "$status"
