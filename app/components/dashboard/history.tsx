@@ -22,6 +22,11 @@ const numeric = ['duration', 'cost', 'seconds'];
 const primary = ['name', 'key'];
 const column = createColumnHelper<HistoryJob>();
 
+function runText(job: HistoryJob['job'], snapshotAt: string) {
+    const seconds = runtime(job, snapshotAt);
+    return seconds === null ? 'Not started' : duration(seconds);
+}
+
 type RunCellProps = {
     repoId: number;
     runId: number;
@@ -227,7 +232,12 @@ function JobTable({ rows, ...card }: JobTableProps): ReactNode {
                             runId={job.runId}
                             jobId={job.id}
                             label={job.name}
-                            summary={<JobBadge result={result(job, row.original.launch)} compact />}
+                            summary={
+                                <>
+                                    <JobBadge result={result(job, row.original.launch)} compact />
+                                    {runText(job, snapshotAt)} · {money(cost(row.original.launch, snapshotAt))}
+                                </>
+                            }
                         >
                             <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 font-mono text-xs">
                                 <RepositoryLink repository={job.repository} /> · {shortDate(job.createdAt)} {clock(job.createdAt)}
@@ -248,10 +258,7 @@ function JobTable({ rows, ...card }: JobTableProps): ReactNode {
             column.display({
                 id: 'duration',
                 header: 'Duration',
-                cell: ({ row }) => {
-                    const seconds = runtime(row.original.job, snapshotAt);
-                    return <span className="tabular-nums">{seconds === null ? 'Not started' : duration(seconds)}</span>;
-                },
+                cell: ({ row }) => <span className="tabular-nums">{runText(row.original.job, snapshotAt)}</span>,
             }),
             column.display({
                 id: 'cost',
