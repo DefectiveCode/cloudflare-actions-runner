@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { CopyCommand } from '~/components/app/copy-command';
+import { CodeBlock } from '~/components/app/code-block';
 import { SectionCard } from '~/components/app/section-card';
 import { Segmented } from '~/components/app/segmented';
 import { External } from '~/components/dashboard/external';
@@ -29,10 +29,10 @@ export function UninstallSteps({ app }: Uninstalled): ReactNode {
                             In your copy of the repository, run this. It reads the Worker's name from{' '}
                             <code className="font-mono">wrangler.jsonc</code>. When it offers to delete the Worker's containers too, answer yes.
                         </p>
-                        <CopyCommand value="npx wrangler delete" />
+                        <CodeBlock lang="shellscript" code="npx wrangler delete" />
                         <p>If you answered no, find the container application's ID and delete it.</p>
-                        <CopyCommand value="npx wrangler containers list" />
-                        <CopyCommand value="npx wrangler containers delete <CONTAINER_ID>" />
+                        <CodeBlock lang="shellscript" code="npx wrangler containers list" />
+                        <CodeBlock lang="shellscript" code="npx wrangler containers delete <CONTAINER_ID>" />
                     </>
                 ) : (
                     <>
@@ -60,8 +60,8 @@ export function UninstallSteps({ app }: Uninstalled): ReactNode {
                 </p>
                 {cli && (
                     <>
-                        <CopyCommand value="npx wrangler containers images list" />
-                        <CopyCommand value="npx wrangler containers images delete <IMAGE>:<TAG>" />
+                        <CodeBlock lang="shellscript" code="npx wrangler containers images list" />
+                        <CodeBlock lang="shellscript" code="npx wrangler containers images delete <IMAGE>:<TAG>" />
                     </>
                 )}
             </SectionCard>
@@ -85,8 +85,8 @@ export function UninstallSteps({ app }: Uninstalled): ReactNode {
                 {cli ? (
                     <>
                         <p>If you no longer want your copy of the repository, give gh permission to delete, then delete it.</p>
-                        <CopyCommand value="gh auth refresh -s delete_repo" />
-                        <CopyCommand value="gh repo delete <OWNER>/<REPOSITORY>" />
+                        <CodeBlock lang="shellscript" code="gh auth refresh -s delete_repo" />
+                        <CodeBlock lang="shellscript" code="gh repo delete <OWNER>/<REPOSITORY>" />
                     </>
                 ) : (
                     <p>

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { CopyCommand } from '~/components/app/copy-command';
+import { CodeBlock } from '~/components/app/code-block';
 import { Segmented } from '~/components/app/segmented';
 import { External } from '~/components/dashboard/external';
 import { Button } from '~/components/ui/button';
@@ -117,13 +117,13 @@ export function WorkflowBuilder({ repositories }: { repositories: readonly strin
                 <>
                     <div className="space-y-2">
                         <p className="text-sm font-medium">The line to use</p>
-                        <CopyCommand value={`runs-on: ${label}`} />
+                        <CodeBlock lang="yaml" code={`runs-on: ${label}`} />
                     </div>
                     <div className="space-y-2">
                         <p className="text-sm font-medium">
                             A complete workflow, for <code className="font-mono">.github/workflows/runner-test.yml</code>
                         </p>
-                        <CopyCommand value={exampleWorkflow(label)} />
+                        <CodeBlock lang="yaml" code={exampleWorkflow(label)} />
                     </div>
                 </>
             ) : (
