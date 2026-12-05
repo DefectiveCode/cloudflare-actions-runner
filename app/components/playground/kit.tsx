@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { QueryClientProvider, type QueryKey } from '@tanstack/react-query';
+import { Collapsible } from 'radix-ui';
 import { Button } from '~/components/ui/button';
 import { fixtureClient, type Answers } from '~/lib/playground/client';
 
@@ -37,11 +38,15 @@ export function Specimen({ title, note, children }: { title: string; note?: stri
 export function Reveal({ label, children }: { label: string; children: ReactNode }): ReactNode {
     const [open, setOpen] = useState(false);
     return (
-        <div className="space-y-2">
-            <Button variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
-                {open ? 'Hide' : 'Show'} {label}
-            </Button>
-            <div hidden={!open}>{children}</div>
-        </div>
+        <Collapsible.Root open={open} onOpenChange={setOpen} className="space-y-2">
+            <Collapsible.Trigger asChild>
+                <Button variant="outline" size="sm">
+                    {open ? 'Hide' : 'Show'} {label}
+                </Button>
+            </Collapsible.Trigger>
+            <Collapsible.Content forceMount className="data-[state=closed]:hidden">
+                {children}
+            </Collapsible.Content>
+        </Collapsible.Root>
     );
 }
