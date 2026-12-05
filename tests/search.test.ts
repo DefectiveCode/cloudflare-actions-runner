@@ -372,3 +372,38 @@ test('a hash number ranks that exact pull request ahead of a newer longer one', 
     expect(runIds(runs)).toEqual([3200, 3201]);
     await unseed();
 });
+
+test('full-text query syntax in what a person types is plain text, never an error', async () => {
+    await seed(3210, { name: 'deploy (canary) "blue" a* -x NEAR(a b) name:web', branch: 'syntax' });
+    for (const term of ['"blue"', '(canary)', 'NEAR(a', 'name:web', 'a* -x', 'blue" a*']) {
+        expect([term, jobIds((await search(term)).jobs)]).toEqual([term, [3210]]);
+    }
+    for (const term of [
+        '"',
+        '""',
+        '"""',
+        '*',
+        'can*',
+        '-canary',
+        'NEAR',
+        'NOT deploy',
+        'deploy OR zzz',
+        'title:deploy',
+        '^deploy',
+        '{name}:x',
+        '((',
+        'a + b',
+    ]) {
+        const found = await search(term);
+        expect([
+            term,
+            Object.values(found)
+                .flat()
+                .every(({ runId }) => runId !== undefined),
+        ]).toEqual([term, true]);
+    }
+    for (const term of ['can*', '-canary', 'NOT deploy', 'deploy OR zzz', 'title:deploy']) {
+        expect([term, jobIds((await search(term)).jobs)]).toEqual([term, []]);
+    }
+    await unseed();
+});
