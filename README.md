@@ -46,7 +46,7 @@ Open pages follow the installation over one WebSocket. The server never sends da
 
 To make a new page live:
 
-1. Add its key to `liveKeys` in `app/lib/live/keys.ts`. Every key listed there is refetched after a reconnect.
+1. Add its key to `liveKeys` in `app/lib/live/keys.ts`. A reconnect reloads the route context and refetches the active queries for every key listed there, except `session` and the run stamps (`runSignals`).
 2. Use it in the query: `queryOptions({ queryKey: liveKeys.invites, queryFn })`. Extra segments, such as filters, go after it.
 3. Publish it from the Coordinator method that writes the data, after the write: `this.publishLive([liveKeys.invites], 'admins')`.
 
