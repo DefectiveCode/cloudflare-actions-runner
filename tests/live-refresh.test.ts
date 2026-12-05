@@ -145,3 +145,16 @@ test('a signal for a run the tab shows nothing about leaves no trace, and dispos
     expect(count('graph')).toBe(1);
     client.clear();
 });
+
+test('a message that is not a well-formed invalidation refreshes every live key', async () => {
+    const { live, log } = recorded();
+    for (const data of [
+        '{oops',
+        JSON.stringify({ v: 1, type: 'invalidate' }),
+        JSON.stringify({ v: 1, type: 'invalidate', keys: ['team'], at: 1 }),
+        JSON.stringify({ v: 1, type: 'invalidate', keys: [['team']] }),
+    ]) {
+        await live.message(data);
+        expect([data, log.splice(0)]).toEqual([data, everyLiveKey]);
+    }
+});
