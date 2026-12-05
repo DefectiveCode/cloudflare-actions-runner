@@ -11,7 +11,7 @@ const tab = (variant: 'default' | 'outline') => ({ className: buttonVariants({ v
 export function SettingsHeader(): ReactNode {
     const admin = useIsAdmin();
     return (
-        <div className="mb-3 space-y-4">
+        <div className="space-y-4">
             <h1 className="page-title">Settings</h1>
             {admin && (
                 <nav aria-label="Settings" className="flex flex-wrap gap-2">

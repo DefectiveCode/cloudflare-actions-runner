@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { PageSection } from '~/components/app/page-section';
 import { HealthStrip } from '~/components/dashboard/health-strip';
 import { EmailStep, GitHubStep, LimitsStep, RepositoriesStep, TestStep } from '~/components/dashboard/setup-steps';
 import { Button } from '~/components/ui/button';
@@ -48,18 +49,21 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
     };
 
     return (
-        <>
-            <div className="mb-3 flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
-                <div>
-                    <h1 className="page-title">Set up your runners</h1>
-                    <p className="text-muted-foreground mt-2 text-sm">
-                        Four steps, then optional email reports. Progress is saved, so you can close this tab and come back.
-                    </p>
+        <PageSection
+            heading={
+                <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
+                    <div>
+                        <h1 className="page-title">Set up your runners</h1>
+                        <p className="text-muted-foreground mt-2 text-sm">
+                            Four steps, then optional email reports. Progress is saved, so you can close this tab and come back.
+                        </p>
+                    </div>
+                    <Button asChild variant="outline" className="min-h-11">
+                        <Link to="/">Go to dashboard</Link>
+                    </Button>
                 </div>
-                <Button asChild variant="outline" className="min-h-11">
-                    <Link to="/">Go to dashboard</Link>
-                </Button>
-            </div>
+            }
+        >
             <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
             <Tabs
                 value={active}
@@ -113,6 +117,6 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                     </TabsContent>
                 ))}
             </Tabs>
-        </>
+        </PageSection>
     );
 }

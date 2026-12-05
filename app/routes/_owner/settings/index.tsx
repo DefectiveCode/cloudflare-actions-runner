@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
+import { PageSection } from '~/components/app/page-section';
 import { SectionCard } from '~/components/app/section-card';
 import { SettingsHeader } from '~/components/app/settings-header';
 import { Shell } from '~/components/app/shell';
@@ -16,24 +17,27 @@ function SettingsPage(): ReactNode {
     const save = useSaveTimezone();
     return (
         <Shell>
-            <SettingsHeader />
-            <SectionCard title="Time zone">
-                <p className="text-muted-foreground text-sm">Dates, times and daily activity are shown in this time zone, for your account only.</p>
-                <TimezonePicker value={timeZone} disabled={save.isPending} onChange={(timezone) => save.mutate({ timezone, detected: false })} />
-                {save.error && (
-                    <p role="alert" className="text-destructive text-sm">
-                        {save.error.message}
+            <PageSection heading={<SettingsHeader />}>
+                <SectionCard title="Time zone">
+                    <p className="text-muted-foreground text-sm">
+                        Dates, times and daily activity are shown in this time zone, for your account only.
                     </p>
-                )}
-                <p role="status" suppressHydrationWarning className="text-muted-foreground text-xs tabular-nums">
-                    Now: {dateTime(new Date().toISOString())}
-                </p>
-            </SectionCard>
-            <ReportSettings />
-            <SectionCard title="Sessions">
-                <p className="text-muted-foreground text-sm">Every other browser signed in as you has to sign in again.</p>
-                <SignOutOthers />
-            </SectionCard>
+                    <TimezonePicker value={timeZone} disabled={save.isPending} onChange={(timezone) => save.mutate({ timezone, detected: false })} />
+                    {save.error && (
+                        <p role="alert" className="text-destructive text-sm">
+                            {save.error.message}
+                        </p>
+                    )}
+                    <p role="status" suppressHydrationWarning className="text-muted-foreground text-xs tabular-nums">
+                        Now: {dateTime(new Date().toISOString())}
+                    </p>
+                </SectionCard>
+                <ReportSettings />
+                <SectionCard title="Sessions">
+                    <p className="text-muted-foreground text-sm">Every other browser signed in as you has to sign in again.</p>
+                    <SignOutOthers />
+                </SectionCard>
+            </PageSection>
         </Shell>
     );
 }
