@@ -7,7 +7,6 @@ import { InviteForm, Invites, Members } from '~/components/dashboard/team';
 import { JobSearch } from '~/components/dashboard/job-search';
 import { Button } from '~/components/ui/button';
 import { Fixtures, Specimen } from '~/components/playground/kit';
-import { limits } from '~/lib/playground/activity';
 import { invites, lastAdmin, longApp, longMembers, manyMembers, members, noResults, registeredApp, searchResults } from '~/lib/playground/settings';
 
 export function TeamSection(): ReactNode {
@@ -59,7 +58,10 @@ const searches = {
 export function SearchSection(): ReactNode {
     const [state, setState] = useState<keyof typeof searches>();
     return (
-        <Specimen title="Search palette" note="Pick a state, then press the Search button (or ⌘K) that appears.">
+        <Specimen
+            title="Search palette"
+            note="Pick a state, then press the Search button (or ⌘K) that appears. Type a page word such as limits or team to see the Pages group."
+        >
             <div className="flex flex-wrap items-center gap-2">
                 {(Object.keys(searches) as (keyof typeof searches)[]).map((key) => (
                     <Button key={key} variant={state === key ? 'default' : 'outline'} size="sm" onClick={() => setState(key)}>
@@ -84,7 +86,7 @@ export function ChromeSection(): ReactNode {
                     <Brand />
                     <div className="flex items-center gap-2">
                         <AccountMenu />
-                        <MobileMenu limits={limits} />
+                        <MobileMenu />
                     </div>
                 </div>
                 <div className="bg-night rounded-xl px-4 py-3">

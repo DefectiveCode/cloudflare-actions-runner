@@ -6,7 +6,6 @@ import { TimezonePicker } from '~/components/app/timezone-picker';
 import { ClaimInstallation } from '~/components/dashboard/claim-installation';
 import { CreateAppForm } from '~/components/dashboard/create-app-form';
 import { DemoRunner } from '~/components/dashboard/demo-run';
-import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { LimitsForm } from '~/components/dashboard/limits-form';
 import { OrganizationStatus, type OrganizationState } from '~/components/dashboard/organization-status';
 import { EmailStep } from '~/components/dashboard/setup-steps';
@@ -23,6 +22,7 @@ import type { Answers } from '~/lib/playground/client';
 import { health, installation, limits } from '~/lib/playground/activity';
 import { snapshot } from '~/lib/playground/run';
 import { onboardingHealth } from '~/lib/onboarding';
+import { limitsIntro } from '~/lib/limits';
 import { unbroken } from '~/lib/playground/names';
 import { demoRepositories, emailDone, emailLong, emailSaved, emailSettings, longApp, registeredApp } from '~/lib/playground/settings';
 import type { EmailSettings } from '~/lib/email';
@@ -223,24 +223,22 @@ export function SettingsSection(): ReactNode {
                     </SectionCard>
                 </Fixtures>
             </Specimen>
-            <Specimen title="Runner limits dialog">
-                <Fixtures>
-                    <LimitsDialog limits={limits} />
-                </Fixtures>
-            </Specimen>
             {(
                 [
                     ['defaults', limits],
                     ['huge values, forks and a cap', { ...limits, concurrent: 1_000_000_000, lifetime: 999_999_999, forks: true, spendingCap: 0.01 }],
                 ] as const
             ).map(([title, value]) => (
-                <Specimen key={title} title={`Runner limits form: ${title}`}>
+                <Specimen key={title} title={`Settings → Limits: ${title}`}>
                     <Fixtures>
-                        <Panel>
+                        <SectionCard title="Runner limits">
+                            <p className="text-muted-foreground text-sm">{limitsIntro}</p>
                             <LimitsForm limits={value} onSaved={() => {}}>
-                                <Button type="submit">Save limits</Button>
+                                <Button type="submit" className="min-h-11">
+                                    Save limits
+                                </Button>
                             </LimitsForm>
-                        </Panel>
+                        </SectionCard>
                     </Fixtures>
                 </Specimen>
             ))}

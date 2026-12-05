@@ -14,6 +14,8 @@ import { lifetimeWarning, progressOf, progressText } from '~/lib/estimate';
 import { branchUrl, duration, elapsedMs, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
 import { forks } from '~/lib/limits';
 import { useNow } from '~/lib/live';
+import { useIsAdmin } from '~/lib/member';
+import { pages } from '~/lib/pages';
 import { cn } from '~/lib/utils';
 import {
     boardGroups,
@@ -67,9 +69,10 @@ const groupOptions = boardGroups.map(([value, label, short]) => {
 
 const presence = { layout: 'position', initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0 } } as const;
 
-type JobRowProps = BoardRow & { now: string; lifetime: number; onLimits?: () => void };
+type JobRowProps = BoardRow & { now: string; lifetime: number };
 
-function JobRow({ job, launch, state, estimate, now, lifetime, onLimits, name = job.name }: JobRowProps & { name?: string }): ReactNode {
+function JobRow({ job, launch, state, estimate, now, lifetime, name = job.name }: JobRowProps & { name?: string }): ReactNode {
+    const admin = useIsAdmin();
     const succeeded = result(job, launch) === 'Succeeded';
     const ran = runtime(job, now);
     const queue = state === 'running' || state === 'finished' ? null : queueCopy[state];
@@ -126,9 +129,11 @@ function JobRow({ job, launch, state, estimate, now, lifetime, onLimits, name = 
                 </Button>
                 {queue?.help && <Help field={queue.label}>{queue.help}</Help>}
             </div>
-            {state === 'blocked' && onLimits && (
-                <Button variant="link" className="h-auto min-h-6 px-2 py-0 text-xs underline" onClick={onLimits}>
-                    Change in runner limits
+            {state === 'blocked' && admin && (
+                <Button asChild variant="link" className="h-auto min-h-6 px-2 py-0 text-xs underline">
+                    <Link to={pages.limits.to} hash={`limit-${forks.name}`}>
+                        Change in runner limits
+                    </Link>
                 </Button>
             )}
             {(progress || notes.length > 0) && (
@@ -274,12 +279,11 @@ type LiveBoardProps = {
     snapshotAt: string;
     limits: Snapshot['limits'];
     onQuery: (query: BoardQuery) => void;
-    onLimits?: () => void;
 };
 
 const empty = { all: 'No running or pending jobs.', running: 'No running jobs.', pending: 'No pending jobs.' };
 
-export function LiveBoard({ board, query, snapshotAt, limits, onQuery, onLimits }: LiveBoardProps): ReactNode {
+export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoardProps): ReactNode {
     const onPage = (page: number) => onQuery({ ...query, page });
     const now = useNow(snapshotAt);
     const cards = board.cards.flatMap((card) => {
@@ -358,14 +362,7 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery, onLimits 
                                     {...presence}
                                     className={cn('w-[min(22rem,88%)] shrink-0 snap-start', query.group === 'job' ? 'h-48' : 'h-[26rem]')}
                                 >
-                                    <RunCard
-                                        rows={rows}
-                                        pullRequest={pullRequest}
-                                        group={query.group}
-                                        now={now}
-                                        lifetime={limits.lifetime}
-                                        onLimits={onLimits}
-                                    />
+                                    <RunCard rows={rows} pullRequest={pullRequest} group={query.group} now={now} lifetime={limits.lifetime} />
                                 </motion.li>
                             ))}
                         </AnimatePresence>

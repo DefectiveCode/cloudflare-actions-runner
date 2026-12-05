@@ -4,7 +4,6 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvid
 import { renderToStaticMarkup } from 'react-dom/server';
 
 mock.module('~/lib/member', () => ({ useMember: () => undefined, useIsAdmin: () => false }));
-mock.module('~/components/dashboard/limits-dialog', () => ({ LimitsDialog: () => null }));
 
 const { MobileMenu } = await import('../app/components/app/mobile-menu');
 
@@ -13,7 +12,7 @@ test('the menu button is only for narrow screens', () => {
     const markup = renderToStaticMarkup(
         <QueryClientProvider client={new QueryClient()}>
             <RouterContextProvider router={router}>
-                <MobileMenu limits={undefined} />
+                <MobileMenu />
             </RouterContextProvider>
         </QueryClientProvider>
     );

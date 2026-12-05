@@ -4,8 +4,11 @@ import { Button } from '~/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { Icon } from '~/components/ui/icon';
 import { useMember } from '~/lib/member';
+import { pages, pagesFor, type Page } from '~/lib/pages';
 import { roleNames } from '~/lib/team';
 import { useSignOut } from '~/lib/use-sign-out';
+
+const listed = [pages.dashboard, pages.setup, pages.team, pages.uninstall];
 
 export function AccountMenu(): ReactNode {
     const leave = useSignOut();
@@ -29,25 +32,14 @@ export function AccountMenu(): ReactNode {
                         <DropdownMenuSeparator />
                     </>
                 )}
-                <DropdownMenuItem asChild className="min-h-10">
-                    <Link to="/">Dashboard</Link>
-                </DropdownMenuItem>
-                {admin && (
-                    <>
-                        <DropdownMenuItem asChild className="min-h-10">
-                            <Link to="/setup">Setup guide</Link>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem asChild className="min-h-10">
-                            <Link to="/team">Team</Link>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem asChild className="min-h-10">
-                            <Link to="/uninstall">Uninstall</Link>
-                        </DropdownMenuItem>
-                    </>
-                )}
+                {pagesFor<Page>(admin, listed).map(({ to, title }) => (
+                    <DropdownMenuItem key={to} asChild className="min-h-10">
+                        <Link to={to}>{title}</Link>
+                    </DropdownMenuItem>
+                ))}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild className="min-h-10">
-                    <Link to="/settings">Settings</Link>
+                    <Link to={pages.settings.to}>{pages.settings.title}</Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem className="min-h-10" onSelect={() => void leave()}>
                     Sign out

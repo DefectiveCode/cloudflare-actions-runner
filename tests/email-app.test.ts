@@ -35,18 +35,26 @@ test('the built Worker enables email through the send binding and splits persona
     };
     expect(await settingsPage('/settings')).toEqual([200, null, true, false, true]);
     expect(await settingsPage('/settings/installation')).toEqual([200, null, true, true, false]);
-    for (const current of ['/settings', '/settings/installation']) {
+    const [limitsStatus, , limitsHtml] = await visit(base, '/settings/limits', cookie);
+    expect(limitsStatus).toBe(200);
+    for (const field of ['id="limit-concurrent"', 'id="limit-forks"', 'id="spendingCap"', 'aria-label="About Monthly spending cap (USD)"']) {
+        expect(limitsHtml).toContain(field);
+    }
+    const settingsTabs = ['/settings', '/settings/limits', '/settings/installation'];
+    for (const current of settingsTabs) {
         const [, , html] = await visit(base, current, cookie);
         const tabs = [...html.match(/<nav aria-label="Settings".*?<\/nav>/s)![0].matchAll(/<a\s[^>]*>/g)].map(([tag]) => [
             /href="([^"]*)"/.exec(tag)![1],
             tag.includes('aria-current="page"'),
             /class="[^"]*\bbg-primary\b/.test(tag),
         ]);
-        expect(tabs).toEqual(['/settings', '/settings/installation'].map((href) => [href, href === current, href === current]));
+        expect(tabs).toEqual(settingsTabs.map((href) => [href, href === current, href === current]));
     }
     await sql.exec("UPDATE user SET role = 'viewer'");
     expect(await settingsPage('/settings')).toEqual([200, null, false, false, true]);
-    expect((await visit(base, '/settings/installation', cookie)).slice(0, 2)).toEqual([307, '/']);
+    for (const path of ['/settings/limits', '/settings/installation']) {
+        expect((await visit(base, path, cookie)).slice(0, 2)).toEqual([307, '/']);
+    }
     await sql.exec("UPDATE user SET role = 'admin'");
 
     const oneClick = (token: string) =>

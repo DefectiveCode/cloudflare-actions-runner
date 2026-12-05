@@ -8,7 +8,10 @@ const completedAt = Date.parse('2026-12-02T20:24:43Z');
 const iso = (time: number) => new Date(time).toISOString();
 let now = iso(completedAt);
 
+let admin = false;
+
 mock.module('~/lib/live', () => ({ useNow: () => now }));
+mock.module('~/lib/member', () => ({ useMember: () => undefined, useIsAdmin: () => admin }));
 
 const { LiveBoard } = await import('../app/components/dashboard/live-board');
 
@@ -180,6 +183,36 @@ test('a running row shows its estimate bar outside the link, and warns near the 
     expect(withEstimate(300)).not.toContain('runner lifetime used');
     expect(withEstimate(300, 3)).toContain('81% of the 3 min runner lifetime used');
     expect(withEstimate(null)).not.toMatch(/<a\b(?:(?!<\/a>).)*<button/);
+});
+
+test('a blocked fork links an admin to the fork setting', () => {
+    const forked = {
+        ...snapshot,
+        jobs: [job(3, 'forked-job', { status: 'queued', startedAt: null, runnerId: null })],
+        launches: [],
+        liveRunners: [],
+        blocked: [3],
+        runs: { 'owner/repository/3/1': {} },
+    } as unknown as Snapshot;
+    const markup = () =>
+        renderToStaticMarkup(
+            <RouterContextProvider router={router}>
+                <TooltipProvider>
+                    <LiveBoard
+                        board={boardPage(forked, iso(completedAt), defaultBoardQuery)}
+                        query={defaultBoardQuery}
+                        snapshotAt={forked.snapshotAt}
+                        limits={forked.limits}
+                        onQuery={() => {}}
+                    />
+                </TooltipProvider>
+            </RouterContextProvider>
+        );
+    expect(markup()).toContain('Blocked: forked pull request');
+    expect(markup()).not.toContain('/settings/limits');
+    admin = true;
+    expect(markup()).toMatch(/<a [^>]*href="\/settings\/limits#limit-forks"[^>]*>Change in runner limits<\/a>/);
+    admin = false;
 });
 
 test('one pair of scroll arrows sits with the toggles at every width', () => {

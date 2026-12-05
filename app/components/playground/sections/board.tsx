@@ -13,7 +13,7 @@ function BoardDemo({ title, shown, query: opening = boardQuery, limits = boardLi
     const [snapshotAt] = useState(() => iso());
     return (
         <Specimen title={title}>
-            <LiveBoard board={shown} query={query} snapshotAt={snapshotAt} limits={limits} onQuery={setQuery} onLimits={() => {}} />
+            <LiveBoard board={shown} query={query} snapshotAt={snapshotAt} limits={limits} onQuery={setQuery} />
         </Specimen>
     );
 }
