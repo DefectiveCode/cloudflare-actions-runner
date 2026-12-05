@@ -62,6 +62,7 @@
     "@types/react-dom": "^19.2.0",
     "@types/semver": "^7.8.0",
     "@vitejs/plugin-react": "^5.1.0",
+    "better-call": "1.4.6",
     "drizzle-kit": "1.0.0-rc.6",
     "miniflare": "5.20261127.1-beta",
     "prettier": "^3.10.1",
