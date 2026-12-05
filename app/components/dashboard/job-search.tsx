@@ -90,15 +90,17 @@ export function JobSearch(): ReactNode {
             ? searchGroups.flatMap((group) => found[group.key].map((hit) => ({ ...hit, key: hitKey(group, hit) })))
             : undefined;
     const first = preselected(query, matched, hits);
+    const moved = useRef(false);
     useEffect(() => {
-        if (first) setSelected(first);
-    }, [first, query]);
+        if (first && first !== selected && !moved.current) setSelected(first);
+    }, [first, selected]);
     const focusTrigger = (event: Event) => {
         event.preventDefault();
         trigger.current?.focus({ preventScroll: true });
     };
     function toggle(next: boolean): void {
         if (next) {
+            moved.current = false;
             setQuery('');
             setSelected('');
         }
@@ -141,7 +143,20 @@ export function JobSearch(): ReactNode {
                 onOpenChange={toggle}
                 title="Search"
                 description="Search for a page, or by pull request, run or job ID, commit, branch, repository, workflow or job name."
-                commandProps={{ shouldFilter: false, value: selected, onValueChange: setSelected, label: 'Search' }}
+                commandProps={{
+                    shouldFilter: false,
+                    value: selected,
+                    onValueChange: setSelected,
+                    label: 'Search',
+                    onKeyDown: (event) => {
+                        if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) || (event.ctrlKey && 'njp'.includes(event.key))) {
+                            moved.current = true;
+                        }
+                    },
+                    onPointerMove: () => {
+                        moved.current = true;
+                    },
+                }}
                 contentProps={{
                     className: 'top-[8dvh] translate-y-0 gap-0 overflow-hidden rounded-xl p-0 sm:max-w-2xl',
                     onCloseAutoFocus: focusTrigger,
@@ -150,6 +165,7 @@ export function JobSearch(): ReactNode {
                 <CommandInput
                     value={query}
                     onValueChange={(value) => {
+                        moved.current = false;
                         setQuery(value);
                         setSelected('');
                     }}
