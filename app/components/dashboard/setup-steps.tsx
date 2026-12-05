@@ -18,6 +18,7 @@ import { startInstallation } from '~/lib/snapshot';
 import type { Installation } from '~/lib/activity';
 import { forks, limitsIntro, type Limits } from '~/lib/limits';
 import type { Onboarding } from '~/lib/onboarding';
+import { pages } from '~/lib/pages';
 
 const details: Record<string, string> = {
     Administration: 'A one-time runner accepts a single job and is then removed from the repository.',
@@ -144,7 +145,7 @@ export function RepositoriesStep({
             )}
             <p className="text-muted-foreground border-t pt-4 text-xs">
                 Jobs from forked pull requests get no runner unless you allow them under{' '}
-                <Link to="/settings/limits" hash={`limit-${forks.name}`} className="underline underline-offset-4">
+                <Link to={pages.limits.to} hash={`limit-${forks.name}`} className="underline underline-offset-4">
                     runner limits
                 </Link>
                 . Contributor approval stays in GitHub, under each repository's Settings → Actions → General.

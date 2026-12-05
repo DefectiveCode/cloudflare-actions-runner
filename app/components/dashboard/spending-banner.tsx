@@ -5,6 +5,7 @@ import { money, spendingWarning, type Spending } from '~/lib/activity';
 import { useDates } from '~/lib/dates';
 import { spendingCap } from '~/lib/limits';
 import { useIsAdmin } from '~/lib/member';
+import { pages } from '~/lib/pages';
 
 export function SpendingBanner({ spending }: { spending: Spending | null }): ReactNode {
     const { dateTime } = useDates();
@@ -18,7 +19,7 @@ export function SpendingBanner({ spending }: { spending: Spending | null }): Rea
                 <>
                     {`Spending cap reached — new jobs wait until ${dateTime(resetsAt)} or until you `}
                     {admin ? (
-                        <Link to="/settings/limits" hash={spendingCap.name} className="underline underline-offset-4">
+                        <Link to={pages.limits.to} hash={spendingCap.name} className="underline underline-offset-4">
                             raise the cap
                         </Link>
                     ) : (

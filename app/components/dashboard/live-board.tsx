@@ -15,6 +15,7 @@ import { branchUrl, duration, elapsedMs, quantity, runtime, runUrl, secondsBetwe
 import { forks } from '~/lib/limits';
 import { useNow } from '~/lib/live';
 import { useIsAdmin } from '~/lib/member';
+import { pages } from '~/lib/pages';
 import { cn } from '~/lib/utils';
 import {
     boardGroups,
@@ -130,7 +131,7 @@ function JobRow({ job, launch, state, estimate, now, lifetime, name = job.name }
             </div>
             {state === 'blocked' && admin && (
                 <Button asChild variant="link" className="h-auto min-h-6 px-2 py-0 text-xs underline">
-                    <Link to="/settings/limits" hash={`limit-${forks.name}`}>
+                    <Link to={pages.limits.to} hash={`limit-${forks.name}`}>
                         Change in runner limits
                     </Link>
                 </Button>
