@@ -1,7 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { z } from 'zod';
 import { Segmented } from '~/components/app/segmented';
+import { Isolated } from '~/components/playground/isolated';
+import { Sections } from '~/components/playground/page';
 import { sections } from '~/components/playground/sections';
 
 const widths = [
@@ -23,25 +25,16 @@ const searchSchema = z.object({
 
 export const Route = createFileRoute('/_owner/playground/')({ validateSearch: searchSchema, component: Playground });
 
-function Sections(): ReactNode {
-    return sections.map(([id, title, Section]) => (
-        <section key={id} id={id} aria-labelledby={`${id}-title`} className="min-w-0 scroll-mt-16 space-y-5 md:scroll-mt-4">
-            <h2 id={`${id}-title`} className="section-title border-b pb-2">
-                {title}
-            </h2>
-            <Section />
-        </section>
-    ));
-}
-
 function Playground(): ReactNode {
-    const { width, frame } = Route.useSearch();
-    const navigate = Route.useNavigate();
-    const [anchor, setAnchor] = useState('');
-    if (frame) {
+    const search = Route.useSearch();
+    const context = Route.useRouteContext();
+    const [width, setWidth] = useState<Width>(search.width ? (`${search.width}` as Width) : 'fit');
+    const preview = useRef<HTMLIFrameElement>(null);
+    const show = (id: string) => (preview.current?.contentDocument ?? document).getElementById(id)?.scrollIntoView();
+    if (search.frame) {
         return (
-            <main className="frame min-w-0 space-y-12 py-6">
-                <Sections />
+            <main className="frame min-w-0 py-6">
+                <Isolated context={context} content={Sections} />
             </main>
         );
     }
@@ -57,9 +50,8 @@ function Playground(): ReactNode {
                         href={`#${id}`}
                         className="hover:bg-muted shrink-0 rounded px-2 py-1.5 whitespace-nowrap"
                         onClick={(event) => {
-                            if (!width) return;
                             event.preventDefault();
-                            setAnchor(id);
+                            show(id);
                         }}
                     >
                         {title}
@@ -76,29 +68,27 @@ function Playground(): ReactNode {
                             <Link to="/" className="underline underline-offset-4">
                                 Dashboard
                             </Link>
+                            {' · '}
+                            <Link to="/playground/graph" className="underline underline-offset-4">
+                                Graph animation
+                            </Link>
                         </p>
                     </div>
-                    <Segmented
-                        label="Preview width"
-                        value={width ? (`${width}` as Width) : 'fit'}
-                        options={widths}
-                        onChange={(next) =>
-                            void navigate({ search: { width: next === 'fit' ? undefined : (Number(next) as 390 | 768 | 1440) }, replace: true })
-                        }
-                    />
+                    <Segmented label="Preview width" value={width} options={widths} onChange={setWidth} />
                 </header>
-                {width ? (
+                {width === 'fit' ? (
+                    <Isolated context={context} content={Sections} />
+                ) : (
                     <div className="overflow-x-auto">
                         <iframe
                             key={width}
+                            ref={preview}
                             title={`Components at ${width}px`}
-                            src={`/playground?frame=true#${anchor}`}
+                            src="/playground?frame=true"
                             width={width}
                             className="bg-background ring-border mx-auto block h-[calc(100dvh-10rem)] max-w-none ring-1"
                         />
                     </div>
-                ) : (
-                    <Sections />
                 )}
             </main>
         </div>

@@ -1,11 +1,11 @@
 import type { Bucket, Change, Health, Installation, Spending } from '../activity';
-import type { Limits } from '../limits';
+import { releaseLimits } from '../limits';
 import type { ProductUpdate } from '../product';
 import type { HistoryRows } from '../search';
 import { job, launch, longJob, pullRequest } from './jobs';
 import { day, iso, longBranch, longRepository, longTitle, now, sha } from './names';
 
-export const limits: Limits = { concurrent: 2, unclaimed: 5, lifetime: 60, retries: 3, forks: false, spendingCap: null };
+export const limits = releaseLimits;
 
 export const timeZone = 'America/Argentina/ComodRivadavia';
 
@@ -120,7 +120,7 @@ export function installation(changes: Partial<Installation> = {}): Installation 
 const support = (state: 'behind' | 'downloading' | 'unsupported'): Installation['runnerSupport'] => ({
     state,
     latest: '2.339.0',
-    deadline: iso((state === 'unsupported' ? -1 : -30) * -day),
+    deadline: iso({ behind: -30 * day, downloading: -10 * day, unsupported: day }[state]),
     download: state === 'downloading' ? '2.339.0' : undefined,
 });
 

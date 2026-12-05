@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test';
 
-test('the components playground passes in its own process, away from other files’ module mocks', async () => {
-    const run = Bun.spawn([process.execPath, 'test', './tests/playground.isolated.tsx'], { stdout: 'pipe', stderr: 'pipe' });
-    const output = await new Response(run.stderr).text();
-    expect(await run.exited, output).toBe(0);
-});
+test.each(['playground', 'playground-clicks'])(
+    '%s passes in its own process, away from other files’ module mocks',
+    async (name) => {
+        const run = Bun.spawn([process.execPath, 'test', `./tests/${name}.isolated.tsx`], { stdout: 'ignore', stderr: 'pipe' });
+        const output = await new Response(run.stderr).text();
+        expect(await run.exited, output.slice(-4000)).toBe(0);
+    },
+    180_000
+);

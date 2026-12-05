@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { emailSettingsQuery } from '~/lib/email-actions';
 import { SectionCard } from '~/components/app/section-card';
 import { SettingsHeader } from '~/components/app/settings-header';
 import { SignOutOthers } from '~/components/app/sign-out-others';
@@ -13,7 +15,7 @@ import { SetupWizard } from '~/components/dashboard/setup-wizard';
 import { UninstallDialog } from '~/components/dashboard/uninstall-dialog';
 import { UninstallSteps } from '~/components/dashboard/uninstall-steps';
 import { WorkflowBuilder } from '~/components/dashboard/workflow-builder';
-import { EmailSetup, EmailSetupFlow } from '~/components/email/email-setup';
+import { EmailSetup } from '~/components/email/email-setup';
 import { ReportSettings } from '~/components/email/report-settings';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent } from '~/components/ui/card';
@@ -68,15 +70,9 @@ const emailStates: readonly (readonly [string, EmailSettings | undefined | Error
     ['error', new Error('Email settings could not be read.')],
 ];
 
-function EmailQuery({ value, children }: { value: EmailSettings | undefined | Error; children: (query: Query) => ReactNode }): ReactNode {
-    return children({
-        data: value instanceof Error ? undefined : value,
-        error: value instanceof Error ? value : null,
-        refetch: () => Promise.resolve() as never,
-    });
+function EmailStepFixture(): ReactNode {
+    return <EmailStep query={useQuery(emailSettingsQuery())} />;
 }
-
-type Query = Parameters<typeof EmailSetupFlow>[0]['query'];
 
 function Panel({ children }: { children: ReactNode }): ReactNode {
     return (
@@ -109,9 +105,9 @@ export function SetupSection(): ReactNode {
             ))}
             {emailStates.map(([title, value]) => (
                 <Specimen key={title} title={`Setup email step: ${title}`}>
-                    <Fixtures>
+                    <Fixtures answers={[[['email-settings'], value]]}>
                         <Panel>
-                            <EmailQuery value={value}>{(query) => <EmailStep query={query} />}</EmailQuery>
+                            <EmailStepFixture />
                         </Panel>
                     </Fixtures>
                 </Specimen>

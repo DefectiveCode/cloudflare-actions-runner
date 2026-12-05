@@ -67,9 +67,6 @@ export function RunSection(): ReactNode {
     const [selected, setSelected] = useState<number>();
     return (
         <Fixtures answers={answers}>
-            <a href="/playground/graph" className="text-sm underline underline-offset-4">
-                Open the animation playground (play the timeline, tune the edges)
-            </a>
             {runHeaders.map(([title, graph]) => (
                 <Specimen key={title} title={`Run header: ${title}`}>
                     <Card className="gap-0 overflow-hidden py-0">
