@@ -4,10 +4,10 @@ import { longBranch, longTitle, unbroken } from './names';
 
 export const boardLimits: Snapshot['limits'] = { concurrent: 5, unclaimed: 5, lifetime: 60, retries: 3, forks: false, spendingCap: 25 };
 
-const card = (key: string, rows: readonly BoardRow[], pull: PullRequest | undefined = pullRequest): BoardCard => ({
+const card = (key: string, rows: readonly BoardRow[], pull: PullRequest | null = pullRequest): BoardCard => ({
     key,
     rows,
-    pullRequest: pull,
+    pullRequest: pull ?? undefined,
 });
 
 export function board(cards: readonly BoardCard[], changes: Partial<Board> = {}): Board {
@@ -88,7 +88,7 @@ export const boardLong = [
     ),
     card('unbroken', [runningRow(5, usual(60), { name: unbroken, branch: unbroken, workflowName: unbroken })], titled(7, unbroken)),
     card('many', matrix(24), titled(99, 'Twenty-four jobs in one pull request')),
-    card('branch', [queuedRow('waiting', { branch: longBranch, name: 'no pull request' })], undefined),
+    card('branch', [queuedRow('waiting', { branch: longBranch, name: 'no pull request' })], null),
 ];
 
 export const boardPaged = board(
