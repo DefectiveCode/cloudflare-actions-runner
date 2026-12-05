@@ -41,7 +41,7 @@ type RunCellProps = {
 function RunCell({ repoId, runId, jobId, prefix, label, name, summary, children }: RunCellProps): ReactNode {
     return (
         <div className="flex min-h-14 flex-col items-start justify-center gap-0.5 px-2 [&_a:not([data-primary])]:relative [&_a:not([data-primary])]:z-10">
-            <span className="flex flex-wrap items-center gap-x-2 font-semibold">
+            <span className={cn('flex items-center gap-x-2 font-semibold', label && 'flex-wrap')}>
                 {prefix}
                 <Link
                     to="/runs/$repoId/$runId"
