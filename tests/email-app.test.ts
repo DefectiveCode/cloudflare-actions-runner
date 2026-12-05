@@ -29,7 +29,7 @@ test('the built Worker renders previews for admins and enables email through the
 
     const post = async (name: string, data?: unknown) => (await call(base, name, 'POST', { Cookie: cookie }, data)).status;
     const saved = async () => (await owner.emailSettings((await owner.member(cookie, base.origin))!.id)).domain;
-    for (const domain of ['reports@runners.example', 'runners', 'https://runners.example']) {
+    for (const domain of ['reports@runners.example', 'runners', 'runners.example.', 'https://runners.example']) {
         const answer = await call(base, 'saveEmailSender', 'POST', { Cookie: cookie }, { domain, timeZone: 'UTC' });
         expect([domain, (await answer.text()).includes('Enter a domain'), await saved()]).toEqual([domain, true, null]);
     }

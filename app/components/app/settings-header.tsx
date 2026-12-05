@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Link } from '@tanstack/react-router';
+import { Link, useMatchRoute } from '@tanstack/react-router';
+import { Button } from '~/components/ui/button';
 import { useIsAdmin } from '~/lib/member';
 
 const pages = [
@@ -9,20 +10,18 @@ const pages = [
 
 export function SettingsHeader(): ReactNode {
     const admin = useIsAdmin();
+    const matchRoute = useMatchRoute();
     return (
         <div className="space-y-4">
             <h1 className="page-title">Settings</h1>
             {admin && (
-                <nav aria-label="Settings" className="bg-card inline-flex rounded-lg border p-0.5">
+                <nav aria-label="Settings" className="flex flex-wrap gap-2">
                     {pages.map(([to, label]) => (
-                        <Link
-                            key={to}
-                            to={to}
-                            activeOptions={{ exact: true }}
-                            className="text-muted-foreground hover:bg-muted data-[status=active]:bg-primary data-[status=active]:text-primary-foreground inline-flex min-h-11 items-center rounded-md px-4 text-sm font-semibold"
-                        >
-                            {label}
-                        </Link>
+                        <Button key={to} asChild variant={matchRoute({ to }) ? 'default' : 'outline'} className="min-h-11">
+                            <Link to={to} activeOptions={{ exact: true }}>
+                                {label}
+                            </Link>
+                        </Button>
                     ))}
                 </nav>
             )}
