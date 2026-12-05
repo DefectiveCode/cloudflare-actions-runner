@@ -27,7 +27,17 @@ import { noteCommit, pruneChecks, publishChecks } from './checks';
 import { convertStoredSender, Mailer } from './email';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, rateLimitDelay, type GitHubClient } from './github';
 import { createPublisher, type Recipient } from './live';
-import { latestFork, readEstimates, readRunCommit, readRunnerOutput, readSnapshot, readSpending, readWorkflows, searchRecords } from './queries';
+import {
+    assigned,
+    latestFork,
+    readEstimates,
+    readRunCommit,
+    readRunnerOutput,
+    readSnapshot,
+    readSpending,
+    readWorkflows,
+    searchRecords,
+} from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
 import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
 import type { Env } from './env';
@@ -754,8 +764,8 @@ export class Coordinator extends DurableObject<Env> {
         const claimed = this.ctx.storage.sql
             .exec<{ repo_id: number; run_id: number }>(
                 `SELECT DISTINCT jobs.repo_id, jobs.run_id FROM launches
-                JOIN jobs ON jobs.repo_id = launches.repo_id AND jobs.runner_id = launches.runner_id
-                WHERE launches.name = ? AND launches.claimed_at IS NOT NULL`,
+                JOIN jobs ON ${assigned}
+                WHERE launches.name = ?`,
                 name
             )
             .toArray();

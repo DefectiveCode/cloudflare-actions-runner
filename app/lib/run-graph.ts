@@ -81,7 +81,7 @@ export const runWorkflowsQuery = (repoId: number, runId: number) =>
 
 export const runGraphQuery = (repoId: number, runId: number) =>
     queryOptions({
-        queryKey: [...liveKeys.runGraph, repoId, runId],
+        queryKey: liveKeys.runGraphFor(repoId, runId),
         queryFn: ({ client }) => getRunGraph({ data: { repoId, runId, since: client.getQueryData<number>(liveKeys.runSignal(repoId, runId)) ?? 0 } }),
         refetchOnMount: 'always',
         refetchInterval: ({ state }) => (state.data && state.data.run.status !== 'completed' ? fallbackRefetchMs : false),

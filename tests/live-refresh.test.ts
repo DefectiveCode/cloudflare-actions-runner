@@ -164,3 +164,32 @@ test('a message that is not a well-formed invalidation refreshes every live key'
         expect([data, log.splice(0)]).toEqual([data, everyLiveKey]);
     }
 });
+
+test('a reconnect still waiting on the router when the page is torn down refreshes nothing', async () => {
+    const routed = Promise.withResolvers<void>();
+    let invalidating = false;
+    const client = new QueryClient();
+    const log: unknown[] = [];
+    client.invalidateQueries = async (filters) => void log.push(filters);
+    const live = createLiveRefresh(client, { invalidate: () => ((invalidating = true), routed.promise) }, livePolicy);
+    const random = spyOn(Math, 'random').mockReturnValue(0);
+    live.reopened();
+    random.mockRestore();
+    await Bun.sleep(20);
+    expect(invalidating).toBe(true);
+    live.dispose();
+    routed.resolve();
+    await Bun.sleep(20);
+    expect(log).toEqual([]);
+});
+
+test('a queued run refetch is dropped once the tab no longer has a query for the run', async () => {
+    const { client, signal } = await page();
+    await signal(42, 1);
+    await signal(42, 2);
+    client.removeQueries({ queryKey: liveKeys.runGraph });
+    client.removeQueries({ queryKey: liveKeys.runWorkflows });
+    await Bun.sleep(1200);
+    expect(client.getQueryData<number>(liveKeys.runSignal(5, 42))).toBe(1);
+    client.clear();
+});

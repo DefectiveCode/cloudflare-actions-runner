@@ -7,16 +7,18 @@ const runRefetchMs = 1000;
 
 type RunKey = ReturnType<typeof liveKeys.runSignal>;
 
-const runGraph = ([, repoId, runId]: RunKey) => ({ queryKey: [...liveKeys.runGraph, repoId, runId], exact: true });
+const runGraph = ([, repoId, runId]: RunKey) => ({ queryKey: liveKeys.runGraphFor(repoId, runId), exact: true });
 
-const runWorkflows = ([, repoId, runId]: RunKey): QueryFilters => ({
-    queryKey: liveKeys.runWorkflows,
-    predicate: ({ queryKey, state }) =>
-        queryKey[1] === repoId && Boolean((state.data as { runId: number }[] | undefined)?.some((workflow) => workflow.runId === runId)),
-});
+const runWorkflows = ([, repoId, runId]: RunKey) =>
+    ({
+        queryKey: liveKeys.runWorkflows,
+        exact: false,
+        predicate: ({ queryKey, state }) =>
+            queryKey[1] === repoId && Boolean((state.data as { runId: number }[] | undefined)?.some((workflow) => workflow.runId === runId)),
+    }) satisfies QueryFilters;
 
 const watchesRun = (client: QueryClient, key: LiveKey) =>
-    [runGraph, runWorkflows].some((filters) => client.getQueryCache().findAll(filters(key as RunKey)).length > 0);
+    [runGraph, runWorkflows].some((filters) => client.getQueryCache().find(filters(key as RunKey)));
 
 function refreshRun(client: QueryClient, key: LiveKey, at: number) {
     const [, repoId, runId] = key as RunKey;
