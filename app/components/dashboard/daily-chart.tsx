@@ -68,47 +68,51 @@ export function DailyChart({ series, days, timeZone }: { series: readonly Bucket
                     ))}
                 </div>
                 <div className="min-h-52 min-w-0 flex-1 cursor-pointer" onKeyDown={step}>
-                    <ClientOnly>
-                        <ChartContainer config={config} className="aspect-auto h-52 w-full" initialDimension={{ width: 320, height: 208 }}>
-                            <BarChart
-                                data={points}
-                                title={`${title}. Tap a bar or focus the chart and use the left and right arrow keys for values.`}
-                                accessibilityLayer
-                                onMouseMove={select}
-                                onClick={select}
-                                margin={{ top: 4, right: 4, bottom: 0, left: 0 }}
-                            >
-                                <CartesianGrid vertical={false} stroke="var(--border)" />
-                                <XAxis
-                                    dataKey="at"
-                                    tickFormatter={(at: string) => labels.get(at)!}
-                                    axisLine={false}
-                                    tickLine={false}
-                                    minTickGap={12}
-                                />
-                                <YAxis
-                                    width="auto"
-                                    allowDecimals={measure === 'cost'}
-                                    tickFormatter={measure === 'cost' ? money : formatCount}
-                                    axisLine={false}
-                                    tickLine={false}
-                                />
-                                {measures[measure].map((key) => (
-                                    <Bar
-                                        key={key}
-                                        dataKey={key}
-                                        name={config[key].label}
-                                        stackId={measure}
-                                        fill={`var(--color-${key})`}
-                                        stroke="var(--card)"
-                                        strokeWidth={1}
-                                        isAnimationActive={false}
+                    {idle ? (
+                        <p className="text-muted-foreground grid h-52 place-items-center text-center text-sm">No activity in this period.</p>
+                    ) : (
+                        <ClientOnly>
+                            <ChartContainer config={config} className="aspect-auto h-52 w-full" initialDimension={{ width: 320, height: 208 }}>
+                                <BarChart
+                                    data={points}
+                                    title={`${title}. Tap a bar or focus the chart and use the left and right arrow keys for values.`}
+                                    accessibilityLayer
+                                    onMouseMove={select}
+                                    onClick={select}
+                                    margin={{ top: 4, right: 4, bottom: 0, left: 0 }}
+                                >
+                                    <CartesianGrid vertical={false} stroke="var(--border)" />
+                                    <XAxis
+                                        dataKey="at"
+                                        tickFormatter={(at: string) => labels.get(at)!}
+                                        axisLine={false}
+                                        tickLine={false}
+                                        minTickGap={12}
                                     />
-                                ))}
-                                <ReferenceArea x1={point.at} x2={point.at} fill="var(--foreground)" fillOpacity={0.05} />
-                            </BarChart>
-                        </ChartContainer>
-                    </ClientOnly>
+                                    <YAxis
+                                        width="auto"
+                                        allowDecimals={measure === 'cost'}
+                                        tickFormatter={measure === 'cost' ? money : formatCount}
+                                        axisLine={false}
+                                        tickLine={false}
+                                    />
+                                    {measures[measure].map((key) => (
+                                        <Bar
+                                            key={key}
+                                            dataKey={key}
+                                            name={config[key].label}
+                                            stackId={measure}
+                                            fill={`var(--color-${key})`}
+                                            stroke="var(--card)"
+                                            strokeWidth={1}
+                                            isAnimationActive={false}
+                                        />
+                                    ))}
+                                    <ReferenceArea x1={point.at} x2={point.at} fill="var(--foreground)" fillOpacity={0.05} />
+                                </BarChart>
+                            </ChartContainer>
+                        </ClientOnly>
+                    )}
                 </div>
                 <div role="status" className="bg-muted mt-2 flex min-h-14 flex-col justify-center gap-1 rounded-lg px-3 py-2.5 text-xs">
                     <strong>
