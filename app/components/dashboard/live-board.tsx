@@ -55,8 +55,6 @@ const dots: Record<QueueState | 'running', string> = {
     capped: 'bg-muted-foreground/40',
 };
 
-const rowLimit = 4;
-
 const groupOptions = boardGroups.map(([value, label, short]) => {
     const text = (
         <>
@@ -174,10 +172,8 @@ function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode 
     const { job } = rows[0];
     const title = group === 'job' ? job.workflowName : pullRequest?.title || job.branch;
     const workflows = new Set(rows.map((item) => item.job.workflowName)).size;
-    const hidden = rows.slice(rowLimit);
-    const failed = hidden.filter((item) => ['Job failed', 'Runner problem'].includes(result(item.job, item.launch))).length;
     return (
-        <Card className="hover:bg-muted/60 has-[[data-primary]:focus-visible]:ring-ring relative h-full gap-2 overflow-hidden py-3 shadow-none transition-colors has-[[data-primary]:focus-visible]:ring-2">
+        <Card className="hover:bg-muted/60 has-[[data-primary]:focus-visible]:ring-ring relative min-h-0 flex-1 gap-2 overflow-hidden py-3 shadow-none transition-colors has-[[data-primary]:focus-visible]:ring-2">
             <div className="min-w-0 space-y-1 px-4 text-sm">
                 <h3 className="flex items-center gap-2 text-[15px] font-semibold">
                     <Link
@@ -205,21 +201,15 @@ function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode 
                     </GitHubLink>
                 </p>
             </div>
-            <ul className="px-2">
+            <ul className="relative z-10 min-h-0 overflow-y-auto overscroll-contain px-2 py-0.5">
                 <AnimatePresence initial={false}>
-                    {rows.slice(0, rowLimit).map((item) => (
+                    {rows.map((item) => (
                         <motion.li key={item.job.id} {...presence}>
                             <JobRow {...item} {...row} name={workflows > 1 ? `${item.job.workflowName} / ${item.job.name}` : undefined} />
                         </motion.li>
                     ))}
                 </AnimatePresence>
             </ul>
-            {hidden.length > 0 && (
-                <p className="text-muted-foreground mt-auto px-4 text-xs">
-                    +{hidden.length} more
-                    {failed > 0 && ` · ${failed} failed`}
-                </p>
-            )}
         </Card>
     );
 }
@@ -360,7 +350,10 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
                                 <motion.li
                                     key={key}
                                     {...presence}
-                                    className={cn('w-[min(22rem,88%)] shrink-0 snap-start', query.group === 'job' ? 'h-48' : 'h-[26rem]')}
+                                    className={cn(
+                                        'flex w-[min(22rem,88%)] shrink-0 snap-start flex-col',
+                                        query.group === 'job' ? 'max-h-48' : 'max-h-[26rem]'
+                                    )}
                                 >
                                     <RunCard rows={rows} pullRequest={pullRequest} group={query.group} now={now} lifetime={limits.lifetime} />
                                 </motion.li>
