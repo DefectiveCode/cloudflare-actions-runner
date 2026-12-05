@@ -172,6 +172,7 @@ function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode 
     const { job } = rows[0];
     const title = group === 'job' ? job.workflowName : pullRequest?.title || job.branch;
     const workflows = new Set(rows.map((item) => item.job.workflowName)).size;
+    const failed = rows.filter((item) => ['Job failed', 'Runner problem'].includes(result(item.job, item.launch))).length;
     return (
         <Card className="hover:bg-muted/60 has-[[data-primary]:focus-visible]:ring-ring relative min-h-0 flex-1 gap-2 overflow-hidden py-3 shadow-none transition-colors has-[[data-primary]:focus-visible]:ring-2">
             <div className="min-w-0 space-y-1 px-4 text-sm">
@@ -185,6 +186,7 @@ function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode 
                         {title}
                     </Link>
                     <External href={runUrl(job)} label={`View ${job.workflowName} run on GitHub`} />
+                    {failed > 0 && <span className="text-destructive ms-auto shrink-0 text-xs tabular-nums">{`${failed} failed`}</span>}
                 </h3>
                 <p className="text-muted-foreground flex items-center gap-x-1.5 overflow-hidden font-mono text-[13px] whitespace-nowrap [&_a]:relative [&_a]:z-10">
                     <RepositoryLink repository={job.repository} truncate /> · <CommitLink repository={job.repository} sha={job.headSha} />
@@ -201,7 +203,11 @@ function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode 
                     </GitHubLink>
                 </p>
             </div>
-            <ul className="relative z-10 min-h-0 overflow-y-auto overscroll-contain px-2 py-0.5">
+            <ul
+                tabIndex={0}
+                aria-label={`Jobs in ${title}`}
+                className="relative z-10 min-h-0 overflow-y-auto overscroll-contain px-2 py-0.5 focus-visible:-outline-offset-2"
+            >
                 <AnimatePresence initial={false}>
                     {rows.map((item) => (
                         <motion.li key={item.job.id} {...presence}>

@@ -254,3 +254,40 @@ test('a card grows with its jobs up to the cap, then scrolls its job list', () =
     expect(markup('pr')).toMatch(/<ul[^>]*class="[^"]*min-h-0[^"]*overflow-y-auto/);
     for (let index = 0; index < 9; index++) expect(markup('pr')).toContain(`shard-${index}`);
 });
+
+test('a card names its job list for keyboard scrolling and counts its failures outside it', () => {
+    const rows = (conclusions: string[]) =>
+        ({
+            ...snapshot,
+            jobs: conclusions.map((conclusion, index) =>
+                job(300 + index, `leg-${index}`, { runId: 300, status: 'completed', conclusion, completedAt: iso(completedAt) })
+            ),
+            launches: [],
+            liveRunners: [],
+            runs: { 'owner/repository/300/1': { pullRequest: { number: 3, title: 'Matrix change' } } },
+        }) as unknown as Snapshot;
+    const markup = (conclusions: string[]) => {
+        now = iso(completedAt);
+        const data = rows(conclusions);
+        return renderToStaticMarkup(
+            <RouterContextProvider router={router}>
+                <TooltipProvider>
+                    <LiveBoard
+                        board={boardPage(data, iso(completedAt), defaultBoardQuery)}
+                        query={defaultBoardQuery}
+                        snapshotAt={data.snapshotAt}
+                        limits={data.limits}
+                        onQuery={() => {}}
+                    />
+                </TooltipProvider>
+            </RouterContextProvider>
+        );
+    };
+    const failing = markup(['success', 'failure', 'failure', 'success', 'failure']);
+    const list = failing.match(/<ul[^>]*aria-label="Jobs in Matrix change"[^>]*>/)![0];
+    expect(list).toContain('tabindex="0"');
+    expect(list).toContain('overflow-y-auto');
+    expect(list).toContain('focus-visible:-outline-offset-2');
+    expect(failing.slice(0, failing.indexOf(list))).toContain('>3 failed<');
+    expect(markup(['success', 'success'])).not.toMatch(/\d+ failed/);
+});
