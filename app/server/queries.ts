@@ -548,7 +548,9 @@ type Fields = { pullNumbers?: string[]; ids?: string[]; sha?: boolean; text: str
 
 const word = "term.value ->> 'text'";
 
-const textColumns = ['repository', 'branch', 'workflow', 'name', 'title'];
+const textColumns = ['repository', 'branch', 'workflow', 'name', 'title', 'actor'];
+
+const trigram = 3;
 
 const foldLimit = 64;
 
@@ -591,14 +593,18 @@ const searchKinds: Record<SearchKind, { group: string; where: string; fields: Fi
     pullRequests: {
         group: 'prNumber',
         where: 'prNumber IS NOT NULL',
-        fields: { pullNumbers: ['prNumber'], sha: true, text: ['title', 'branch', 'repository'] },
+        fields: { pullNumbers: ['prNumber'], sha: true, text: ['title', 'branch', 'repository', 'actor'] },
     },
     runs: {
         group: 'runId',
         where: '1',
-        fields: { pullNumbers: ['prNumber'], ids: ['runId'], sha: true, text: ['title', 'workflow', 'branch', 'repository'] },
+        fields: { pullNumbers: ['prNumber'], ids: ['runId'], sha: true, text: ['title', 'workflow', 'branch', 'repository', 'actor'] },
     },
-    jobs: { group: 'jobId', where: '1', fields: { ids: ['jobId'], sha: true, text: ['name', 'workflow', 'branch', 'repository'] } },
+    jobs: {
+        group: 'jobId',
+        where: '1',
+        fields: { ids: ['jobId'], sha: true, text: ['name', 'workflow', 'branch', 'repository', 'actor'] },
+    },
     branches: { group: 'branch', where: "branch <> ''", fields: { text: ['branch', 'repository'] } },
 };
 
@@ -619,17 +625,21 @@ function ranked(kind: SearchKind) {
             WHERE score IS NOT NULL
         )
         WHERE position = 1
-        ORDER BY score, queuedAt DESC, runId DESC, jobId DESC
+        ORDER BY score, relevance, queuedAt DESC, runId DESC, jobId DESC
         LIMIT ${searchLimits[kind]}
     )`;
 }
 
-const searchStatement = (folds: number[][]) => `WITH eligible AS (
+const matched = `hits AS MATERIALIZED (
+        SELECT rowid AS id, bm25(job_search) AS relevance FROM job_search WHERE job_search MATCH ?3
+    ), `;
+
+const searchStatement = (folds: number[][], indexed: boolean) => `WITH ${indexed ? matched : ''}eligible AS (
         SELECT jobs.repo_id AS repoId, jobs.run_id AS runId, jobs.job_id AS jobId, jobs.queued_at AS queuedAt,
             repositories.full_name AS repository, COALESCE(${branch}, '') AS branch, COALESCE(${commit}, '') AS sha,
             COALESCE(jobs.workflow_name, '') AS workflow, COALESCE(jobs.name, '') AS name, COALESCE(runs.title, '') AS title,
-            runs.pr_number AS prNumber
-        FROM jobs
+            COALESCE(runs.actor, '') AS actor, runs.pr_number AS prNumber, ${indexed ? 'hits.relevance' : '0'} AS relevance
+        FROM ${indexed ? 'hits CROSS JOIN jobs ON jobs.rowid = hits.id' : 'jobs'}
         ${jobJoins}
         WHERE (jobs.job_id, jobs.attempt) NOT IN (SELECT value ->> 0, value ->> 1 FROM json_each(?2)) AND ${notSkipped}
     ), source AS MATERIALIZED (
@@ -638,9 +648,18 @@ const searchStatement = (folds: number[][]) => `WITH eligible AS (
     )
     ${(Object.keys(searchKinds) as SearchKind[]).map(ranked).join(' UNION ALL ')}`;
 
+export function searchSql(terms: ReturnType<typeof searchTerms>, superseded: string) {
+    const match = terms
+        .filter(({ text }) => [...text].length >= trigram)
+        .map(({ text }) => `"${text.replaceAll('"', '""')}"`)
+        .join(' AND ');
+    const values = [JSON.stringify(terms), superseded, ...(match ? [match] : [])];
+    return { statement: searchStatement(caseFolds(terms), Boolean(match)), values };
+}
+
 export function searchRecords(sql: SqlStorage, query: string): SearchResults {
-    const terms = searchTerms(query);
-    const rows = sql.exec(searchStatement(caseFolds(terms)), JSON.stringify(terms), supersededIds(sql)).toArray() as unknown as SearchRow[];
+    const { statement, values } = searchSql(searchTerms(query), supersededIds(sql));
+    const rows = sql.exec(statement, ...values).toArray() as unknown as SearchRow[];
     const states = changeJobs(
         sql,
         '(jobs.repo_id, jobs.run_id) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))',
