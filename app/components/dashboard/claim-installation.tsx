@@ -16,7 +16,7 @@ import { workerLogsUrl, workerName } from '~/lib/cloudflare';
 function ClaimFrame({ description, children }: { description: ReactNode; children: ReactNode }): ReactNode {
     return (
         <Shell signedIn={false}>
-            <div className="max-w-2xl pb-1">
+            <div className="mb-3 max-w-2xl">
                 <h1 className="page-title">Claim this installation</h1>
                 <p className="text-muted-foreground mt-2 text-sm">{description}</p>
             </div>

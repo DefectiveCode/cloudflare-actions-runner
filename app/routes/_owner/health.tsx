@@ -26,7 +26,7 @@ function HealthPage(): ReactNode {
     const admin = useIsAdmin();
     return (
         <Shell>
-            <h1 className="page-title">Health</h1>
+            <h1 className="page-title mb-3">Health</h1>
             <HealthDetails health={data.health} installation={data.installation} snapshotAt={data.snapshotAt} />
             <AppPermissions />
             {admin && <EmailFailures />}

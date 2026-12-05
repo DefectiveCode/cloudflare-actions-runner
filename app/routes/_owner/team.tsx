@@ -23,7 +23,7 @@ function TeamPage(): ReactNode {
     } = useSuspenseQuery(registeredAppQuery());
     return (
         <Shell>
-            <h1 className="page-title">Team</h1>
+            <h1 className="page-title mb-3">Team</h1>
             <SectionCard title="Invite someone">
                 <InviteForm app={app} />
             </SectionCard>

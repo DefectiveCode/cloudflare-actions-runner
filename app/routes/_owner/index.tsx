@@ -62,7 +62,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
     const history = useQuery(historyQuery(historySearch(filter, days)));
     return (
         <Shell>
-            <div className="pb-1">
+            <div className="mb-3">
                 <h1 className="page-title">Runner overview</h1>
                 <p className="text-muted-foreground mt-2 text-sm">Self-hosted runners for {installation.organization || 'your repositories'}.</p>
             </div>
@@ -89,7 +89,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                     }
                 />
             )}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
+            <div className="mt-6 mb-3 flex flex-wrap items-center justify-between gap-3 sm:mt-8">
                 <h2 className="section-title">Activity</h2>
                 <Segmented
                     label="Date range"

@@ -7,7 +7,7 @@ export const logBox = 'h-[min(70dvh,32rem)] rounded-lg';
 
 const times = <T,>(count: number, render: (index: number) => T) => Array.from({ length: count }, (_, index) => render(index));
 
-function Loading({ label, children, className = 'space-y-6 sm:space-y-10' }: { label: string; children: ReactNode; className?: string }): ReactNode {
+function Loading({ label, children, className = 'space-y-4 sm:space-y-5' }: { label: string; children: ReactNode; className?: string }): ReactNode {
     return (
         <div role="status" aria-label={label} className={className}>
             {children}

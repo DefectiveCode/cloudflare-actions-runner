@@ -49,7 +49,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
 
     return (
         <>
-            <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2 pb-1">
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
                 <div>
                     <h1 className="page-title">Set up your runners</h1>
                     <p className="text-muted-foreground mt-2 text-sm">

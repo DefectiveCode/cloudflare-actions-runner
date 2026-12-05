@@ -63,7 +63,7 @@ export function Shell({ signedIn = true, children }: { signedIn?: boolean; child
                     )}
                 </div>
             </header>
-            <main id="main" className="frame space-y-6 pt-6 pb-7 sm:space-y-10 sm:pt-8">
+            <main id="main" className="frame space-y-4 pt-6 pb-7 sm:space-y-5 sm:pt-8">
                 {resetOwnerEnabled && <ResetOwnerWarning />}
                 {children}
             </main>
