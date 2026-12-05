@@ -121,16 +121,22 @@ test('the publisher sends each connection only its audience’s keys, once each,
     const publish = createPublisher({ recipients: () => [recipient('ada', 'admin'), recipient('vic', 'viewer')] });
     publish([liveKeys.snapshot, liveKeys.snapshot], 'everyone');
     publish([liveKeys.team], 'admins');
-    publish([liveKeys.snapshot], { users: ['vic'] });
+    publish([liveKeys.board], 'everyone');
+    publish([liveKeys.emailSettings], { users: ['vic'] });
     await Bun.sleep(200);
-    expect(received).toEqual({ ada: [[['snapshot'], ['team']]], vic: [[['snapshot']]] });
+    expect(received).toEqual({ ada: [[['snapshot'], ['board']], [['team']]], vic: [[['snapshot'], ['board']], [['email-settings']]] });
+    publish([liveKeys.team], 'admins');
+    expect(received.ada).toHaveLength(2);
+    await Bun.sleep(200);
+    received.ada.length = 0;
+    received.vic.length = 0;
     publish(
         Array.from({ length: 30 }, (_, id) => ['runner-output', id]),
         'admins'
     );
     publish([liveKeys.session], { users: ['ada'] });
     await Bun.sleep(200);
-    expect([received.ada[1], received.vic.length]).toEqual([[[], ['session']], 1]);
+    expect(received).toEqual({ ada: [[[]], [['session']]], vic: [] });
 });
 
 test('a signal for a run the tab shows nothing about leaves no trace, and dispose drops a pending refetch', async () => {

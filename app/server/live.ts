@@ -10,8 +10,6 @@ type Options = {
     windows?: Readonly<Record<string, number>>;
 };
 
-type Pending<Key> = { audience: Audience; key: Key };
-
 const defaultWindowMs = 100;
 const keyCap = 20;
 
@@ -26,30 +24,26 @@ function collapsed(keys: readonly LiveKey[]) {
 export const noPublish = (_reason: string) => {};
 
 export function createPublisher<Key extends LiveKey>({ recipients, windows = {} }: Options) {
-    const buckets = new Map<number, Map<string, Pending<Key>>>();
+    const pending = new Map<string, Key[]>();
 
-    function flush(windowMs: number) {
-        const pending = [...buckets.get(windowMs)!.values()];
-        buckets.delete(windowMs);
-        const at = Date.now();
-        for (const recipient of recipients()) {
-            const keys = uniqBy(
-                pending.filter(({ audience }) => reaches(audience, recipient)).map(({ key }) => key),
-                (key) => JSON.stringify(key)
-            );
-            if (keys.length) recipient.send(encodeInvalidation(collapsed(keys), at));
-        }
+    function flush(id: string, audience: Audience) {
+        const keys = collapsed(uniqBy(pending.get(id)!, (key) => JSON.stringify(key)));
+        pending.delete(id);
+        const data = encodeInvalidation(keys, Date.now());
+        for (const recipient of recipients()) if (reaches(audience, recipient)) recipient.send(data);
     }
 
     return (keys: readonly Key[], audience: Audience) => {
         for (const key of keys) {
             const windowMs = windows[key[0]] ?? defaultWindowMs;
-            let bucket = buckets.get(windowMs);
-            if (!bucket) {
-                buckets.set(windowMs, (bucket = new Map()));
-                setTimeout(() => flush(windowMs), windowMs);
+            const id = JSON.stringify([audience, windowMs]);
+            const batch = pending.get(id);
+            if (batch) {
+                batch.push(key);
+                continue;
             }
-            bucket.set(JSON.stringify([audience, key]), { audience, key });
+            pending.set(id, [key]);
+            setTimeout(() => flush(id, audience), windowMs);
         }
     };
 }
