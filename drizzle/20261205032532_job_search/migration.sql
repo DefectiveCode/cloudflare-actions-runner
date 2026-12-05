@@ -72,5 +72,10 @@ BEGIN
     SELECT id, repository, branch, workflow, name, title, actor, sha, pull, run, job FROM job_search_rows WHERE repo_id = new.repo_id;
 END;
 --> statement-breakpoint
+CREATE TRIGGER job_search_repositories_delete AFTER DELETE ON repositories
+BEGIN
+    DELETE FROM job_search WHERE rowid IN (SELECT id FROM job_search_rows WHERE repo_id = old.repo_id);
+END;
+--> statement-breakpoint
 INSERT INTO job_search (rowid, repository, branch, workflow, name, title, actor, sha, pull, run, job)
     SELECT id, repository, branch, workflow, name, title, actor, sha, pull, run, job FROM job_search_rows;

@@ -353,3 +353,13 @@ test('uninstall empties the index', async () => {
     await other.uninstall();
     expect(await indexed('platypus', 'gone')).toBe(0);
 });
+
+test('deleting a repository removes its jobs from the index', async () => {
+    const sql = await storage(runtime, 'TestCoordinator', 'search');
+    await sql.exec("INSERT INTO repositories (repo_id, full_name) VALUES (99, 'acme/narwhal')");
+    await sql.exec("INSERT INTO jobs (repo_id, job_id, attempt, run_id, name, status) VALUES (99, 9901, 1, 9901, 'tusk polish', 'completed')");
+    expect([await indexed('narwhal'), await indexed('tusk polish')]).toEqual([1, 1]);
+    await sql.exec('DELETE FROM repositories WHERE repo_id = 99');
+    expect([await indexed('narwhal'), await indexed('tusk polish'), (await indexed('acme/widgets')) > 0]).toEqual([0, 0, true]);
+    await sql.exec('DELETE FROM jobs WHERE repo_id = 99');
+});
