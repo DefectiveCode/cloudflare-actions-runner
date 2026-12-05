@@ -21,15 +21,22 @@ function isolatedRouter(context: PlaygroundContext, Content: ComponentType) {
     });
     const index = createRoute({ getParentRoute: () => root, path: '/', component: () => null });
     const anywhere = createRoute({ getParentRoute: () => root, path: '$', component: () => null });
-    return createRouter({ routeTree: root.addChildren([index, anywhere]), history: createMemoryHistory(), context, defaultPreload: false });
+    const history = createMemoryHistory({ initialEntries: [`/${location.hash}`] });
+    return createRouter({ routeTree: root.addChildren([index, anywhere]), history, context, defaultPreload: false });
 }
 
-export function Isolated({ context, content }: { context: PlaygroundContext; content: ComponentType }): ReactNode {
+type IsolatedProps = { context: PlaygroundContext; content: ComponentType };
+
+function Mounted({ context, content }: IsolatedProps): ReactNode {
     const [router] = useState(() => isolatedRouter(context, content));
+    return <RouterProvider router={router as never} />;
+}
+
+export function Isolated(props: IsolatedProps): ReactNode {
     return (
         <div onClickCapture={stayHere}>
             <ClientOnly>
-                <RouterProvider router={router as never} />
+                <Mounted {...props} />
             </ClientOnly>
         </div>
     );
