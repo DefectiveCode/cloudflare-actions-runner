@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { CodeBlock } from '~/components/app/code-block';
@@ -14,7 +15,7 @@ import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { emailSendingDashboardUrl } from '~/lib/cloudflare';
 import { useDates } from '~/lib/dates';
-import { emailPaths, reportNames, reportTypes, sendHour, type EmailSettings } from '~/lib/email';
+import { emailPaths, reportNames, reportTypes, sendHour, senderAddress, type EmailSettings } from '~/lib/email';
 import { emailSettingsQuery, saveEmailSender, sendTestEmail, senderSchema } from '~/lib/email-actions';
 import { validatedForm } from '~/lib/form';
 import { cn } from '~/lib/utils';
@@ -125,14 +126,14 @@ function DomainSteps(): ReactNode {
     );
 }
 
-function Sender({ settings }: { settings: EmailSettings }): ReactNode {
+function Sender({ settings, recipient }: { settings: EmailSettings; recipient: boolean }): ReactNode {
     const { timeZone: own } = useDates();
     const queryClient = useQueryClient();
     const save = useServerFn(saveEmailSender);
     const test = useServerFn(sendTestEmail);
     const [timeZone, setTimeZone] = useState(settings.timeZone ?? own);
     const refresh = () => queryClient.invalidateQueries(emailSettingsQuery());
-    const saving = useMutation({ mutationFn: (data: { from: string; timeZone: string }) => save({ data }), onSuccess: refresh });
+    const saving = useMutation({ mutationFn: (data: { domain: string; timeZone: string }) => save({ data }), onSuccess: refresh });
     const testing = useMutation({ mutationFn: () => test(), onSettled: refresh });
     const error = saving.error ?? testing.error;
     function submit(event: FormEvent<HTMLFormElement>): void {
@@ -147,12 +148,18 @@ function Sender({ settings }: { settings: EmailSettings }): ReactNode {
             <form onSubmit={submit} onInput={(event) => (event.target as HTMLInputElement).setCustomValidity('')} className="max-w-sm space-y-3">
                 <input type="hidden" name="timeZone" value={timeZone} />
                 <Field
-                    name="from"
-                    type="email"
-                    label="From address"
-                    hint="An address on the domain you onboarded."
-                    defaultValue={settings.from ?? ''}
-                    placeholder="reports@runners.example.com"
+                    name="domain"
+                    label="Sending domain"
+                    hint={
+                        settings.domain
+                            ? `The domain you onboarded above. Emails come from ${senderAddress(settings.domain)}.`
+                            : 'The domain you onboarded above. Emails come from runners@ that domain.'
+                    }
+                    defaultValue={settings.domain ?? ''}
+                    placeholder="runners.example.com"
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    spellCheck={false}
                 />
                 <div className="space-y-1.5">
                     <p className="text-sm font-medium">Sending time zone</p>
@@ -167,14 +174,25 @@ function Sender({ settings }: { settings: EmailSettings }): ReactNode {
                         type="button"
                         variant="outline"
                         className="min-h-11"
-                        disabled={!settings.from || !settings.address || testing.isPending}
+                        disabled={!settings.domain || !settings.address || testing.isPending}
                         onClick={() => testing.mutate()}
                     >
                         Send test email
                     </Button>
                 </div>
             </form>
-            {!settings.address && <p className="text-sm">Save your email for reports first. The test is sent to it.</p>}
+            {!settings.address &&
+                (recipient ? (
+                    <p className="text-sm">Save your email for reports first. The test is sent to it.</p>
+                ) : (
+                    <p className="text-sm">
+                        Save your email for reports under{' '}
+                        <Link to="/settings" className="underline underline-offset-4">
+                            Your settings
+                        </Link>{' '}
+                        first. The test is sent to it.
+                    </p>
+                ))}
             {error && (
                 <p role="alert" className="text-destructive text-sm wrap-anywhere">
                     {error.message}
@@ -229,13 +247,13 @@ export function EmailSetupFlow({ query, recipient = false }: { query: EmailSetti
             <Step number={on ? undefined : 5} title={on ? 'Sender' : 'Send a test email'}>
                 <p className="text-sm">
                     {on
-                        ? 'Changing the from address turns email off until another test is accepted.'
+                        ? 'Changing the sending domain turns email off until another test is accepted.'
                         : 'Email turns on once Cloudflare accepts a test for sending.'}
                 </p>
                 {settings ? (
                     <>
                         {recipient && <ReportAddress settings={settings} />}
-                        <Sender settings={settings} />
+                        <Sender settings={settings} recipient={recipient} />
                     </>
                 ) : (
                     <Unloaded {...query} />

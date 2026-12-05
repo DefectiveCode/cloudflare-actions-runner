@@ -194,7 +194,7 @@ export function EmailStep({ query }: { query: EmailSettingsQuery }): ReactNode {
         <>
             <p className="text-sm">
                 Get weekly or daily reports on your runners by email, sent from your own Cloudflare account. Skip it now and set it up under Settings
-                whenever you like.
+                → Installation whenever you like.
             </p>
             {query.data?.enabled ? (
                 <>

@@ -462,7 +462,7 @@ export class MailCoordinator extends TestCoordinator {
             unsubscribed: write('UPDATE email_recipients SET weekly = 0 WHERE user_id = ?'),
             unconfirmed: write('UPDATE email_recipients SET verified_at = NULL WHERE user_id = ?'),
             readdressed: write("UPDATE email_recipients SET address = 'elsewhere@example.com' WHERE user_id = ?"),
-            sender: () => this.saveEmailSender('session-ada', 'untested@runners.example', 'UTC'),
+            sender: () => this.saveEmailSender('session-ada', 'untested.example', 'UTC'),
         };
         this.interruption = { userId, change: changes[change] };
     }
@@ -483,6 +483,14 @@ export class MailCoordinator extends TestCoordinator {
             id,
             Date.now() + 86_400_000
         );
+    }
+
+    async storeLegacySender(from: string) {
+        this.ctx.storage.kv.put('email', { from, timeZone: 'UTC', enabledAt: 1, introduced: true, origin: 'https://runners.example' });
+    }
+
+    async storedSender() {
+        return this.ctx.storage.kv.get<object>('email');
     }
 
     async enabledSinceForever() {

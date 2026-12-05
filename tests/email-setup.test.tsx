@@ -34,7 +34,7 @@ test('a failed settings query keeps the DNS walkthrough and offers a retry in pl
     const markup = render({ data: undefined, error: new Error('Settings could not be read'), refetch: () => {} });
 
     for (const shown of ['Pick a sending subdomain', 'cf-bounce', 'Settings could not be read', 'Try again']) expect(markup).toContain(shown);
-    expect(markup).not.toContain('From address');
+    expect(markup).not.toContain('Sending domain');
     expect(markup).toContain('p=none');
     expect(markup).toContain('Locked');
     expect(markup).toContain('Unlocked');
@@ -68,4 +68,15 @@ test('the walkthrough follows the dashboard: zone and subdomain, verify records,
 
     expect(shown.filter((phrase) => !text.includes(phrase))).toEqual([]);
     expect(text).not.toContain('Done');
+});
+
+test('the sender asks only for the sending domain and says the address emails come from', () => {
+    const data = { enabled: false, domain: 'runners.example.com', timeZone: 'UTC', address: null, verified: false, suggested: null };
+    const markup = render({ data: { ...data, subscriptions: { weekly: false, daily: false, upgrade: true } }, error: null, refetch: () => {} });
+
+    expect(markup).toContain('Sending domain');
+    expect(markup).toContain('value="runners.example.com"');
+    expect(markup).toContain('runners@runners.example.com');
+    expect(markup).toContain('domain you onboarded above');
+    expect(markup).not.toContain('From address');
 });

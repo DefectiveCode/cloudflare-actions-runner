@@ -12,7 +12,9 @@ const address = z.string().trim().pipe(z.email('Enter an email address.'));
 
 export const addressSchema = z.object({ address });
 
-export const senderSchema = z.object({ from: address, timeZone: z.string().refine(isTimeZone, 'Unknown time zone.') });
+const domain = z.string().trim().toLowerCase().regex(z.regexes.domain, 'Enter a domain, such as runners.example.com.');
+
+export const senderSchema = z.object({ domain, timeZone: z.string().refine(isTimeZone, 'Unknown time zone.') });
 
 const subscriptionsSchema = z.object({ weekly: z.boolean(), daily: z.boolean(), upgrade: z.boolean() });
 
@@ -42,7 +44,7 @@ export const saveEmailSender = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])
     .validator(senderSchema)
     .handler(async ({ data, context }) => {
-        if (await coordinator().saveEmailSender(context.member.sessionId, data.from, data.timeZone)) forbid(adminOnlyMessage);
+        if (await coordinator().saveEmailSender(context.member.sessionId, data.domain, data.timeZone)) forbid(adminOnlyMessage);
     });
 
 export const sendTestEmail = createServerFn({ method: 'POST' })

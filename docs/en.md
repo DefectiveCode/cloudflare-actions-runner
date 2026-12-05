@@ -168,7 +168,7 @@ Optional. The installation can email a weekly report, a daily report and upgrade
 
 ### Turn it on
 
-The setup guide offers this as an optional last step, and the **Settings** page has the same walkthrough under **Email setup**.
+The setup guide offers this as an optional last step, and admins find the same walkthrough under **Settings** > **Installation** > **Email setup**.
 
 1. Pick a subdomain just for these emails, such as `runners.example.com`. Its domain must use [Cloudflare DNS](https://developers.cloudflare.com/email-service/get-started/send-emails/) in the same account as the Worker. The DMARC record then goes on `_dmarc.runners.example.com`, so your main domain's mail policy is untouched.
 2. In the Cloudflare dashboard, go to **Compute** > **Email Service** > **Email Sending** and select **Onboard Domain**. Under **Select domain**, choose your domain in **Zone**, type the [subdomain](https://developers.cloudflare.com/email-service/configuration/subdomains/), such as `runners`, in **Subdomain** (blank uses the top level) and select **Continue**.
@@ -177,13 +177,13 @@ The setup guide offers this as an optional last step, and the **Settings** page 
     On a sending domain with no DMARC record, Cloudflare adds one with `p=reject`. [Keep it](https://developers.cloudflare.com/email-service/configuration/domains/) if Email Service is the only sender for that domain. If other services send from it too, change it to `p=none` until their mail passes SPF or DKIM alignment.
 
 4. The domain's **Configuration summary** then shows **Sending status** **Enabled** and **DNS records** **Configured**. This can be immediate; Cloudflare says usually 5 to 15 minutes and up to 24 hours. Under **Email Sending** > **Settings** each record shows **Locked** or **Unlocked**, and both mean it is configured.
-5. Save **Email for reports** for yourself, then a from address on the subdomain and a time zone, and choose **Send test email**. Email turns on when Cloudflare accepts the test for sending. Changing the from address turns it off until another test succeeds.
+5. Save **Email for reports** for yourself, under **Your settings** or in the setup guide. Then enter the domain you onboarded as the **Sending domain**, pick a time zone and choose **Send test email**. Emails always come from `runners@<sending domain>`, named Defective Runners. Email turns on when Cloudflare accepts the test for sending. Changing the sending domain turns it off until another test succeeds.
 
 The Worker already has the [send binding](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/) in `wrangler.jsonc`. Sending to anyone but your account's verified addresses needs the [Workers Paid plan](https://developers.cloudflare.com/email-service/platform/pricing/).
 
 ### Who gets what
 
-Each member enters **Email for reports** on the Settings page and confirms it with the link sent to that address, which works for 24 hours. Choosing a different address cancels earlier confirmation links, and unsubscribe links work only while the address they were sent to is the one selected. The field starts with the public email of their GitHub profile, if it has one. Only confirmed addresses of current members receive mail.
+Each member enters **Email for reports** under **Settings** and confirms it with the link sent to that address, which works for 24 hours. Choosing a different address cancels earlier confirmation links, and unsubscribe links work only while the address they were sent to is the one selected. The field starts with the public email of their GitHub profile, if it has one. Only confirmed addresses of current members receive mail.
 
 | Email          | When                                                                  | Default                                   |
 | -------------- | --------------------------------------------------------------------- | ----------------------------------------- |

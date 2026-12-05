@@ -22,7 +22,7 @@ import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { invite, rateLimit, session, user, verification } from './auth-schema';
 import { noteCommit, pruneChecks, publishChecks } from './checks';
-import { Mailer } from './email';
+import { convertStoredSender, Mailer } from './email';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, rateLimitDelay, type GitHubClient } from './github';
 import { latestFork, readEstimates, readRunCommit, readRunnerOutput, readSnapshot, readSpending, readWorkflows, searchRecords } from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
@@ -189,6 +189,7 @@ export class Coordinator extends DurableObject<Env> {
         super(ctx, env);
         this.db = drizzle(ctx.storage);
         this.migrateStorage();
+        convertStoredSender(ctx.storage.kv);
         const releases = ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [];
         if (releases.some((release) => !('sha256' in release))) ctx.storage.kv.delete('releases_next_check');
         this.github = this.storedClient();
@@ -317,9 +318,9 @@ export class Coordinator extends DurableObject<Env> {
         this.mailer().subscribe(userId, subscriptions);
     }
 
-    async saveEmailSender(sessionId: string, from: string, timeZone: string): Promise<TeamRefusal | null> {
+    async saveEmailSender(sessionId: string, domain: string, timeZone: string): Promise<TeamRefusal | null> {
         if (!isAdminSession(this.db, sessionId)) return 'not_admin';
-        this.mailer().saveSender(from, timeZone);
+        this.mailer().saveSender(domain, timeZone);
         return null;
     }
 

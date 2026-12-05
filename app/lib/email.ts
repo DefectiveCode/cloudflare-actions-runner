@@ -1,5 +1,7 @@
 export const sendHour = 8;
 
+export const senderAddress = (domain: string) => `runners@${domain}`;
+
 export const reportTypes = ['weekly', 'daily', 'upgrade'] as const;
 
 export type ReportType = (typeof reportTypes)[number];
@@ -29,7 +31,7 @@ export const oneClickBody = 'List-Unsubscribe=One-Click';
 
 export type EmailSettings = Readonly<{
     enabled: boolean;
-    from: string | null;
+    domain: string | null;
     timeZone: string | null;
     address: string | null;
     verified: boolean;

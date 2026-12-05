@@ -5,6 +5,7 @@ import {
     defaultSubscriptions,
     emailPaths,
     oneClickBody,
+    senderAddress,
     type EmailLink,
     type EmailSettings,
     type LinkPurpose,
@@ -28,7 +29,7 @@ const unsettledAfterMs = 5 * 60 * 1000;
 const failureWindowMs = 14 * 24 * 60 * 60 * 1000;
 const verifyLifetime = '24h';
 
-type Stored = { from: string; timeZone: string; enabledAt: number | null; introduced: boolean; origin?: string };
+type Stored = { domain: string; timeZone: string; enabledAt: number | null; introduced: boolean; origin?: string };
 
 type Due = DuePeriod | { type: 'upgrade'; period: string; release: ProductRelease };
 
@@ -46,6 +47,13 @@ type Options = {
 };
 
 const templates = () => import('./email-templates');
+
+export function convertStoredSender(kv: SyncKvStorage) {
+    const stored = kv.get<Stored & { from?: string }>(settingsKey);
+    if (!stored?.from) return;
+    const { from, ...settings } = stored;
+    kv.put(settingsKey, { ...settings, domain: from.slice(from.lastIndexOf('@') + 1).toLowerCase() });
+}
 
 const singleLine = (value: string) => value.replace(/\s+/g, ' ').trim();
 
@@ -69,7 +77,7 @@ export class Mailer {
         const { weekly, daily, upgrade } = recipient ?? defaultSubscriptions;
         return {
             enabled: Boolean(settings?.enabledAt),
-            from: settings?.from ?? null,
+            domain: settings?.domain ?? null,
             timeZone: settings?.timeZone ?? null,
             address: recipient?.address ?? null,
             verified: Boolean(recipient?.verifiedAt),
@@ -78,10 +86,10 @@ export class Mailer {
         };
     }
 
-    saveSender(from: string, timeZone: string) {
+    saveSender(domain: string, timeZone: string) {
         const settings = this.stored();
-        const enabledAt = settings?.from === from ? settings.enabledAt : null;
-        this.store({ ...settings, introduced: settings?.introduced ?? false, from, timeZone, enabledAt });
+        const enabledAt = settings?.domain === domain ? settings.enabledAt : null;
+        this.store({ ...settings, introduced: settings?.introduced ?? false, domain, timeZone, enabledAt });
     }
 
     async saveAddress(userId: string, address: string, origin: string) {
@@ -99,7 +107,7 @@ export class Mailer {
         if (recipient.verifiedAt || !settings?.enabledAt) return null;
         const { renderVerification } = await templates();
         const content = await renderVerification({ origin: this.origin(origin), url: await this.verifyUrl(recipient, origin) });
-        const outcome = await this.post(settings.from, address, content);
+        const outcome = await this.post(settings.domain, address, content);
         return outcome && `The confirmation email could not be sent. ${outcome.message}`;
     }
 
@@ -109,15 +117,15 @@ export class Mailer {
 
     async sendTest(userId: string, origin: string) {
         const settings = this.stored();
-        if (!settings) return 'Save a from address first.';
+        if (!settings) return 'Save a sending domain first.';
         const recipient = this.recipient(userId);
         if (!recipient) return 'Save your own email for reports first. The test is sent to it.';
         const { renderTest } = await templates();
         const url = recipient.verifiedAt ? undefined : await this.verifyUrl(recipient, origin);
-        const outcome = await this.post(settings.from, recipient.address, await renderTest({ origin: this.origin(origin), url }));
+        const outcome = await this.post(settings.domain, recipient.address, await renderTest({ origin: this.origin(origin), url }));
         if (outcome) return `The test email was not sent. ${outcome.message}`;
         const current = this.stored();
-        if (current?.from !== settings.from) return 'The from address changed while the test was sending. Send it again.';
+        if (current?.domain !== settings.domain) return 'The sending domain changed while the test was sending. Send it again.';
         this.store({ ...current, enabledAt: current.enabledAt ?? Date.now(), introduced: true, origin });
         if (!current.introduced) {
             this.options.db.update(emailRecipients).set({ weekly: true }).where(eq(emailRecipients.userId, userId)).run();
@@ -223,8 +231,8 @@ export class Mailer {
                 this.record(due, userId, now, { status: 'skipped', error: null, retryAt: null });
                 continue;
             }
-            if (!this.deliverable(due, userId, address, settings.from) || !this.claim(due, userId, now)) continue;
-            const outcome = await this.post(settings.from, address, prepared.content, prepared.unsubscribeUrl);
+            if (!this.deliverable(due, userId, address, settings.domain) || !this.claim(due, userId, now)) continue;
+            const outcome = await this.post(settings.domain, address, prepared.content, prepared.unsubscribeUrl);
             if (outcome) console.error(`The ${due.type} email was not sent`, outcome.message);
             this.settle(
                 due,
@@ -238,9 +246,9 @@ export class Mailer {
         }
     }
 
-    protected deliverable(due: Due, userId: string, address: string, from: string) {
+    protected deliverable(due: Due, userId: string, address: string, domain: string) {
         const settings = this.stored();
-        if (this.options.storage.kv.get('uninstalling') || !settings?.enabledAt || settings.from !== from) return false;
+        if (this.options.storage.kv.get('uninstalling') || !settings?.enabledAt || settings.domain !== domain) return false;
         return this.subscribers(due.type, userId)[0]?.address === address;
     }
 
@@ -338,11 +346,11 @@ export class Mailer {
             .all();
     }
 
-    protected async post(from: string, to: string, { subject, html, text }: Content, unsubscribeUrl?: string): Promise<Outcome> {
+    protected async post(domain: string, to: string, { subject, html, text }: Content, unsubscribeUrl?: string): Promise<Outcome> {
         let refused = false;
         const sending = this.options.binding
             .send({
-                from: { email: from, name: productName },
+                from: { email: senderAddress(domain), name: productName },
                 to,
                 subject: singleLine(subject),
                 html,

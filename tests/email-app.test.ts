@@ -28,10 +28,27 @@ test('the built Worker renders previews for admins and enables email through the
     await sql.exec("UPDATE user SET role = 'admin'");
 
     const post = async (name: string, data?: unknown) => (await call(base, name, 'POST', { Cookie: cookie }, data)).status;
-    expect(await post('saveEmailSender', { from: 'reports@runners.example', timeZone: 'UTC' })).toBe(200);
+    const saved = async () => (await owner.emailSettings((await owner.member(cookie, base.origin))!.id)).domain;
+    for (const domain of ['reports@runners.example', 'runners', 'https://runners.example']) {
+        const answer = await call(base, 'saveEmailSender', 'POST', { Cookie: cookie }, { domain, timeZone: 'UTC' });
+        expect([domain, (await answer.text()).includes('Enter a domain'), await saved()]).toEqual([domain, true, null]);
+    }
+    expect(await post('saveEmailSender', { domain: ' Runners.Example ', timeZone: 'UTC' })).toBe(200);
+
     expect(await post('saveReportAddress', { address: 'owner@example.com' })).toBe(200);
     expect(await post('sendTestEmail')).toBe(200);
-    expect(await owner.emailSettings((await owner.member(cookie, base.origin))!.id)).toMatchObject({ enabled: true });
+    expect(await owner.emailSettings((await owner.member(cookie, base.origin))!.id)).toMatchObject({ enabled: true, domain: 'runners.example' });
+
+    const settingsPage = async (path: string) => {
+        const [status, location, html] = await visit(base, path, cookie);
+        return [status, location, html.includes('href="/settings/installation"'), html.includes('Email setup'), html.includes('Time zone')];
+    };
+    expect(await settingsPage('/settings')).toEqual([200, null, true, false, true]);
+    expect(await settingsPage('/settings/installation')).toEqual([200, null, true, true, false]);
+    await sql.exec("UPDATE user SET role = 'viewer'");
+    expect(await settingsPage('/settings')).toEqual([200, null, false, false, true]);
+    expect((await visit(base, '/settings/installation', cookie)).slice(0, 2)).toEqual([307, '/']);
+    await sql.exec("UPDATE user SET role = 'admin'");
 
     const oneClick = (token: string) =>
         fetch(new URL(`/email/unsubscribe?token=${token}`, base), { method: 'POST', body: 'List-Unsubscribe=One-Click' });

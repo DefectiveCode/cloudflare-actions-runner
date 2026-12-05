@@ -34,7 +34,7 @@ async function mailbox(name: string) {
     const sql = await storage(runtime, 'MailCoordinator', name);
     const ledger = () => sql.exec('SELECT type, period, user_id, status, attempts FROM email_sends ORDER BY type, period, user_id');
     const enable = async () => {
-        await owner.saveEmailSender('session-ada', 'reports@runners.example', 'UTC');
+        await owner.saveEmailSender('session-ada', 'runners.example', 'UTC');
         await owner.saveReportAddress('ada', 'ada@example.com', origin);
         expect(await owner.sendTestEmail('session-ada', 'ada', origin)).toBeNull();
         const [message] = await owner.takeMail();
@@ -251,9 +251,9 @@ test('email stays off until a test send succeeds, and only the emailed link conf
     await owner.addMember('vic', 'viewer');
     expect(await owner.emailSettings('vic')).toMatchObject({ enabled: false, address: null, suggested: 'public-vic@example.com' });
     expect(await owner.sendTestEmail('session-vic', 'vic', origin)).toBe('Only an admin can do that.');
-    expect(await owner.saveEmailSender('session-vic', 'x@runners.example', 'UTC')).toBe('not_admin');
+    expect(await owner.saveEmailSender('session-vic', 'x.example', 'UTC')).toBe('not_admin');
 
-    await owner.saveEmailSender('session-ada', 'reports@runners.example', 'America/New_York');
+    await owner.saveEmailSender('session-ada', 'runners.example', 'America/New_York');
     await owner.saveReportAddress('ada', 'ada@example.com', origin);
     expect(await owner.takeMail()).toEqual([]);
     await owner.deliveries('unonboarded');
@@ -266,7 +266,7 @@ test('email stays off until a test send succeeds, and only the emailed link conf
 
     expect(await owner.sendTestEmail('session-ada', 'ada', origin)).toBeNull();
     const [welcome] = await owner.takeMail();
-    expect(welcome).toMatchObject({ to: 'ada@example.com', from: { email: 'reports@runners.example', name: 'Defective Runners' } });
+    expect(welcome).toMatchObject({ to: 'ada@example.com', from: { email: 'runners@runners.example', name: 'Defective Runners' } });
     expect(await owner.emailSettings('ada')).toMatchObject({ enabled: true, verified: false, subscriptions: { weekly: true, daily: false } });
 
     await owner.saveReportAddress('vic', 'first@example.com', origin);
@@ -284,8 +284,20 @@ test('email stays off until a test send succeeds, and only the emailed link conf
 
     await owner.saveReportAddress('vic', 'other@example.com', origin);
     expect((await owner.emailSettings('vic')).verified).toBe(false);
-    await owner.saveEmailSender('session-ada', 'new@runners.example', 'UTC');
+    await owner.saveEmailSender('session-ada', 'new.runners.example', 'UTC');
     expect((await owner.emailSettings('ada')).enabled).toBe(false);
+
+    await owner.storeLegacySender('reports@mail.example');
+    await owner.recreate().catch(() => {});
+    const restarted = (await coordinator(runtime, 'verify')) as unknown as MailCoordinator;
+    expect(await restarted.storedSender()).toEqual({
+        domain: 'mail.example',
+        timeZone: 'UTC',
+        enabledAt: 1,
+        introduced: true,
+        origin: 'https://runners.example',
+    });
+    expect(await restarted.emailSettings('ada')).toMatchObject({ domain: 'mail.example', enabled: true });
 }, 30_000);
 
 test('links belong to the address selection they were issued for, and confirmation emails are rate limited', async () => {
