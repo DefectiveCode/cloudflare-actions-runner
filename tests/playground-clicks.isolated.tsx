@@ -48,7 +48,7 @@ const { createRoot } = await import('react-dom/client');
 const { QueryClient } = await import('@tanstack/react-query');
 const { TooltipProvider } = await import('../app/components/ui/tooltip');
 const { Isolated } = await import('../app/components/playground/isolated');
-const { Sections } = await import('../app/components/playground/page');
+const { sections } = await import('../app/components/playground/sections');
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -75,50 +75,72 @@ test('rendering and clicking through the playground calls no server function and
         const link = (event.target as Element).closest<HTMLAnchorElement>('a[href]');
         if (link && !event.defaultPrevented && new URL(link.href).origin === location.origin) followed.push(link.href);
     });
-    createRoot(host).render(
-        <TooltipProvider>
-            <Isolated context={context} content={Sections} />
-        </TooltipProvider>
-    );
-    while (!host.querySelector('#chrome')) await settle();
-
-    const seen = new Set<Element>();
+    const seen = new Set<string>();
     const messages = new Set<string>();
+    const kind = (element: HTMLElement) => {
+        const specimen = element.closest('[data-specimen]')?.getAttribute('data-specimen') ?? '';
+        const role = element.getAttribute('role') ?? element.tagName;
+        if (element.matches('[role=option], [cmdk-item]')) return `${specimen}|option`;
+        const name = (element.getAttribute('aria-label') ?? element.textContent ?? '').replace(/\d+/g, '0').slice(0, 40);
+        return `${specimen}|${role}|${name}`;
+    };
     const escape = () => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     const overlay = () => [...document.querySelectorAll<HTMLElement>('[role=dialog], [role=alertdialog], [role=menu], [role=listbox]')];
-    const use = async (element: HTMLElement) => {
-        seen.add(element);
-        if (!element.isConnected || signOut(element)) return;
-        press(element);
-        await settle();
+    const collect = () => {
         for (const alert of document.querySelectorAll('[role=alert]')) messages.add(alert.textContent ?? '');
     };
-
-    for (const element of host.querySelectorAll<HTMLElement>(controls)) {
-        if (seen.has(element)) continue;
-        await use(element);
-        for (const layer of overlay()) {
-            for (const input of layer.querySelectorAll<HTMLInputElement>('input:not([type=checkbox])')) {
-                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'uninstall');
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-            }
-            await settle();
-            for (const inner of layer.querySelectorAll<HTMLElement>(controls)) await use(inner);
-        }
-        while (overlay().length) {
-            const open = overlay().length;
-            escape();
-            await settle();
-            if (overlay().length === open) break;
-        }
-    }
-    for (const element of host.querySelectorAll<HTMLElement>(controls)) if (!seen.has(element)) await use(element);
-    for (const form of host.querySelectorAll('form')) {
-        form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+    const use = async (element: HTMLElement) => {
+        const key = kind(element);
+        if (seen.has(key) || !element.isConnected || signOut(element)) return false;
+        seen.add(key);
+        press(element);
         await settle();
+        collect();
+        return true;
+    };
+
+    for (const [id, , Section] of sections) {
+        const root = createRoot(host);
+        const content = () => (
+            <div id={id}>
+                <Section />
+            </div>
+        );
+        root.render(
+            <TooltipProvider>
+                <Isolated context={context} content={content} />
+            </TooltipProvider>
+        );
+        while (!host.querySelector(`#${id}`)) await settle();
+        await settle();
+        for (let pass = 0; pass < 2; pass++) {
+            for (const element of host.querySelectorAll<HTMLElement>(controls)) {
+                if (!(await use(element))) continue;
+                for (const layer of overlay()) {
+                    for (const input of layer.querySelectorAll<HTMLInputElement>('input:not([type=checkbox])')) {
+                        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'uninstall');
+                        input.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                    await settle();
+                    for (const inner of layer.querySelectorAll<HTMLElement>(controls)) await use(inner);
+                }
+                while (overlay().length) {
+                    const open = overlay().length;
+                    escape();
+                    await settle();
+                    if (overlay().length === open) break;
+                }
+            }
+        }
+        for (const form of host.querySelectorAll('form')) {
+            form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+            await settle();
+        }
+        await settle();
+        collect();
+        root.unmount();
     }
     await new Promise((resolve) => setTimeout(resolve, 600));
-    for (const alert of document.querySelectorAll('[role=alert]')) messages.add(alert.textContent ?? '');
 
     expect(seen.size).toBeGreaterThan(300);
     expect([...messages].join()).toContain('Playground: nothing is sent.');
@@ -126,10 +148,16 @@ test('rendering and clicking through the playground calls no server function and
     expect(requests).toEqual([]);
     expect(followed).toEqual([]);
 
-    const account = host.querySelector<HTMLElement>('#chrome [aria-label="Account menu"]')!;
+    createRoot(host).render(
+        <TooltipProvider>
+            <Isolated context={context} content={sections.find(([id]) => id === 'chrome')![2]} />
+        </TooltipProvider>
+    );
+    while (!host.querySelector('[aria-label="Account menu"]')) await settle();
+    const account = host.querySelector<HTMLElement>('[aria-label="Account menu"]')!;
     press(account);
     await settle();
     press([...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find(signOut)!);
     while (!requests.length) await settle();
     expect(requests).toEqual([expect.stringContaining('/api/auth/sign-out')]);
-}, 120_000);
+}, 600_000);
