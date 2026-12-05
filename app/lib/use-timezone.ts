@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
-import { refreshProfile } from './live-refresh';
+import { refreshSession } from './live/client';
 import { useMember } from './member';
 import { saveTimezone } from './timezone';
 
@@ -12,7 +12,7 @@ export function useSaveTimezone() {
     const router = useRouter();
     return useMutation({
         mutationFn: (data: { timezone: string; detected: boolean }) => save({ data }),
-        onSuccess: () => refreshProfile(queryClient, router),
+        onSuccess: () => refreshSession(queryClient, router),
     });
 }
 

@@ -3,8 +3,11 @@ import type { Miniflare } from 'miniflare';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { createHash } from 'node:crypto';
 import { releaseLimits } from '../app/lib/limits';
-import { onLiveMessage, runGraphKey } from '../app/lib/live-refresh';
-import { changedMessage, livePath, sessionCookie, sessionEnded, signedOutMessage } from '../app/lib/session';
+import { createLiveRefresh } from '../app/lib/live/client';
+import { liveKeys } from '../app/lib/live/keys';
+import { livePolicy } from '../app/lib/live/policy';
+import { decodeInvalidation, sessionEnded, signedOutMessage, type Invalidation } from '../app/lib/live/protocol';
+import { livePath, sessionCookie } from '../app/lib/session';
 import { auth, authorize, buildApp, call as invoke, claim, deploy, redeem, startManifest, stateIn, visit as open } from './app';
 import { fakeGitHub, replacementSecret, storedSecret } from './github-api';
 import { repository, webhookSecret, workflowJob } from './payloads';
@@ -155,23 +158,26 @@ test('a mutation from a foreign origin is refused and changes nothing', async ()
     expect((await fetch(new URL('/', origin), { redirect: 'manual', headers: { Cookie: cookie } })).status).toBe(307);
 });
 
+const changed = [liveKeys.snapshot, liveKeys.search, liveKeys.board, liveKeys.history].map((key) => [...key]);
+
 function upgrade(runtime: Miniflare, base: URL, headers: Record<string, string>) {
     return runtime.dispatchFetch(`${base.origin}${livePath}`, { headers: { Upgrade: 'websocket', ...headers } });
 }
 
 async function connect(runtime: Miniflare, base: URL, headers: Record<string, string>) {
     const socket = (await upgrade(runtime, base, headers)).webSocket!;
-    const messages: string[] = [];
-    const signals: unknown[] = [];
+    const messages: unknown[] = [];
+    const signals: Invalidation[] = [];
     const signalled = Promise.withResolvers<void>();
     const closed = Promise.withResolvers<number>();
     let arrived = Promise.withResolvers<void>();
     socket.addEventListener('message', ({ data }) => {
-        if (String(data).startsWith('{')) {
-            signals.push(JSON.parse(String(data)));
+        const invalidation = decodeInvalidation(String(data));
+        if (invalidation?.keys[0][0] === liveKeys.runSignals[0]) {
+            signals.push(invalidation);
             return signalled.resolve();
         }
-        messages.push(String(data));
+        messages.push(invalidation ? invalidation.keys : String(data));
         arrived.resolve();
     });
     socket.addEventListener('close', ({ code }) => closed.resolve(code));
@@ -206,15 +212,15 @@ test.concurrent(
         const staying = await connect(fresh, base, session(other));
         await owner.recordJob('live', repository, workflowJob as never);
         await Promise.all([leaving.next(), staying.next()]);
-        expect(leaving.messages).toEqual([changedMessage]);
+        expect(leaving.messages).toEqual([changed]);
 
         expect((await auth(base, 'sign-out', { cookie: token })).status).toBe(200);
         await leaving.next();
         await owner.recordJob('after-sign-out', repository, { ...workflowJob, id: 25 } as never);
         await staying.next();
-        expect(staying.messages).toEqual([changedMessage, changedMessage]);
+        expect(staying.messages).toEqual([changed, changed]);
         expect(await leaving.closed).toBe(sessionEnded);
-        expect(leaving.messages).toEqual([changedMessage, signedOutMessage]);
+        expect(leaving.messages).toEqual([changed, signedOutMessage]);
         staying.socket.close();
         await fresh.dispose();
     },
@@ -235,7 +241,7 @@ test.concurrent(
         expect(expiring.messages).toEqual([signedOutMessage]);
         await staying.signalled;
         await Bun.sleep(300);
-        expect(staying.messages).toEqual([changedMessage]);
+        expect(staying.messages).toEqual([changed]);
         expect(staying.signals).toHaveLength(1);
         staying.socket.close();
         await fresh.dispose();
@@ -250,7 +256,7 @@ test.concurrent(
         const page = await connect(fresh, base, session(token));
         await owner.recordJob('hosted', repository, { ...workflowJob, id: 31, run_id: 77, labels: ['ubuntu-latest'] } as never);
         await page.signalled;
-        expect(page.signals).toEqual([{ repoId: repository.id, runId: 77, at: expect.any(Number) }]);
+        expect(page.signals.map(({ keys }) => keys)).toEqual([[[...liveKeys.runSignal(repository.id, 77)]]]);
         expect(page.messages).toEqual([]);
         const sql = await storage(fresh);
         expect(await sql.exec('SELECT job_id FROM jobs')).toEqual([]);
@@ -268,7 +274,8 @@ test.concurrent(
         const page = await connect(fresh, base, session(token));
         const client = new QueryClient();
         let fetches = 0;
-        new QueryObserver(client, { queryKey: [...runGraphKey, repository.id, 77], queryFn: async () => ++fetches }).subscribe(() => {});
+        const live = createLiveRefresh(client, { invalidate: async () => {} }, livePolicy);
+        new QueryObserver(client, { queryKey: [...liveKeys.runGraph, repository.id, 77], queryFn: async () => ++fetches }).subscribe(() => {});
         await Bun.sleep(5);
         const events = async (first: number, runId: number) => {
             for (let id = first; id < first + 6; id++) {
@@ -277,7 +284,8 @@ test.concurrent(
             }
             await Bun.sleep(1300);
             const received = page.signals.splice(0);
-            await Promise.all(received.map((signal) => onLiveMessage(client, JSON.stringify(signal))));
+            await Promise.all(received.map((signal) => live.message(JSON.stringify(signal))));
+            await Bun.sleep(20);
             return received.length;
         };
         fetches = 0;
@@ -529,11 +537,11 @@ test.concurrent(
         const staying = await connect(fresh, base, session(other));
         await call('saveTimezone', 'POST', { Cookie: token }, { timezone: 'Asia/Tokyo', detected: false }, base);
         await Promise.race([staying.next(), Bun.sleep(3000)]);
-        expect(staying.messages).toEqual(['profile']);
+        expect(staying.messages).toEqual([[[...liveKeys.session]]]);
         await call('saveTimezone', 'POST', { Cookie: token }, { timezone: 'Europe/Paris', detected: true }, base);
         await owner.recordJob('after-zone', repository, workflowJob as never);
         await Promise.race([staying.next(), Bun.sleep(3000)]);
-        expect(staying.messages).toEqual(['profile', changedMessage]);
+        expect(staying.messages).toEqual([[[...liveKeys.session]], changed]);
         staying.socket.close();
         await fresh.dispose();
     },

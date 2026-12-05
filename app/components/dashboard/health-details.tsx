@@ -8,7 +8,7 @@ import { Badge } from '~/components/ui/badge';
 import { useDates } from '~/lib/dates';
 import { ago, quantity } from '~/lib/jobs';
 import { useIsAdmin } from '~/lib/member';
-import { useNow } from '~/lib/live';
+import { useNow } from '~/lib/use-now';
 import { runnerPolicyUrl, runnerReleaseUrl } from '~/lib/runner-version';
 import { cn } from '~/lib/utils';
 import type { Health, Installation } from '~/lib/activity';

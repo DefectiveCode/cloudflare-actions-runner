@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { createFileRoute, Outlet } from '@tanstack/react-router';
 import { signedInMember } from '~/lib/auth';
-import { useLiveUpdates } from '~/lib/live';
+import { useLiveUpdates } from '~/lib/use-live-updates';
 import { limitsQuery } from '~/lib/snapshot';
 import { useDetectedTimezone } from '~/lib/use-timezone';
 

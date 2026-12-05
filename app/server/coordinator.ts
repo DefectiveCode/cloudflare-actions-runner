@@ -4,7 +4,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { and, eq, gt, isNull, sql as query } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
-import { sortBy, throttle } from 'es-toolkit';
+import { sortBy } from 'es-toolkit';
 import migrations from '../../drizzle/migrations';
 import { parseLabel, retryableReasons, runnerVersion, type Profile, type StopReason } from '../lib/cloudflare';
 import type { LinkPurpose, Subscriptions } from '../lib/email';
@@ -13,7 +13,9 @@ import { jobStatuses } from '../lib/jobs';
 import { appEvents, appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { historyRows, type HistoryQuery } from '../lib/search';
-import { authPath, changedMessage, claimCookie, profileMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
+import { liveKeys, publishWindows, type AppLiveKey } from '../lib/live/keys';
+import { sessionEnded, signedOutMessage } from '../lib/live/protocol';
+import { authPath, claimCookie } from '../lib/session';
 import { refusals, type Invite, type Member, type Role, type TeamRefusal } from '../lib/team';
 import { productUpdate, type ProductRelease } from '../lib/product';
 import type { RunnerOutput } from '../lib/runner-log';
@@ -24,6 +26,7 @@ import { invite, rateLimit, session, user, verification } from './auth-schema';
 import { noteCommit, pruneChecks, publishChecks } from './checks';
 import { convertStoredSender, Mailer } from './email';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, rateLimitDelay, type GitHubClient } from './github';
+import { createPublisher, type Recipient } from './live';
 import { latestFork, readEstimates, readRunCommit, readRunnerOutput, readSnapshot, readSpending, readWorkflows, searchRecords } from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
 import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
@@ -37,8 +40,6 @@ const deliveryRetentionMs = 7 * 24 * 60 * 60 * 1000;
 const tickMs = 5 * 60 * 1000;
 const retryDelayMs = 30 * 1000;
 const backoffCapMs = 5 * 60 * 1000;
-const broadcastWindowMs = 100;
-const runSignalWindowMs = 1000;
 const githubStateMs = 60 * 60 * 1000;
 const releaseCheckMs = 24 * 60 * 60 * 1000;
 const releaseRetryMs = 60 * 60 * 1000;
@@ -171,16 +172,7 @@ export class Coordinator extends DurableObject<Env> {
     protected mailing?: Promise<void>;
     protected unpublished = false;
     protected draining?: Promise<Uninstalled>;
-    protected changed = throttle(() => this.broadcast(), broadcastWindowMs, { edges: ['trailing'] });
-    protected signalled = new Map<string, RunSignal>();
-    protected signalRuns = throttle(
-        () => {
-            for (const signal of this.signalled.values()) this.broadcast(JSON.stringify(signal));
-            this.signalled.clear();
-        },
-        runSignalWindowMs,
-        { edges: ['trailing'] }
-    );
+    protected publishLive = createPublisher<AppLiveKey>({ recipients: () => this.liveSockets(), windows: publishWindows });
     protected callTimeoutMs = 30 * 1000;
     protected db: Database;
     protected authCache?: { origin: string; auth: ReturnType<typeof createAuth> };
@@ -231,17 +223,7 @@ export class Coordinator extends DurableObject<Env> {
             .returning({ id: user.id })
             .all();
         if (!saved.length) return;
-        const own = new Set(
-            this.db
-                .select({ id: session.id })
-                .from(session)
-                .where(eq(session.userId, userId))
-                .all()
-                .map(({ id }) => id)
-        );
-        for (const socket of this.liveSockets()) {
-            if (own.has(this.ctx.getTags(socket)[0])) socket.send(profileMessage);
-        }
+        this.publishLive([liveKeys.session], { users: [userId] });
     }
 
     async claimant(cookie: string) {
@@ -718,28 +700,31 @@ export class Coordinator extends DurableObject<Env> {
         for (const { repo_id, run_id } of runs) this.signalRun(repo_id, run_id);
     }
 
+    protected changed() {
+        this.publishLive([liveKeys.snapshot, liveKeys.search, liveKeys.board, liveKeys.history], 'everyone');
+    }
+
     protected signalRun(repoId: number, runId: number) {
-        this.signalled.set(`${repoId}/${runId}`, { repoId, runId, at: Date.now() });
-        this.signalRuns();
+        this.publishLive([liveKeys.runSignal(repoId, runId)], 'everyone');
     }
 
-    protected broadcast(message = changedMessage) {
-        for (const socket of this.liveSockets()) socket.send(message);
-    }
-
-    protected liveSockets() {
+    protected liveSockets(): Recipient[] {
         const sockets = this.openSockets(this.ctx.getWebSockets()).map((socket) => ({ socket, tag: this.ctx.getTags(socket)[0] }));
         const tags = JSON.stringify(sockets.map(({ tag }) => tag));
-        const signedIn = new Set(
+        const signedIn = new Map(
             this.db
-                .select({ id: session.id })
+                .select({ id: session.id, userId: user.id, role: user.role })
                 .from(session)
+                .innerJoin(user, eq(user.id, session.userId))
                 .where(and(gt(session.expiresAt, new Date()), query`${session.id} IN (SELECT value FROM json_each(${tags}))`))
                 .all()
-                .map(({ id }) => id)
+                .map(({ id, ...member }) => [id, member])
         );
         this.closeSockets(sockets.filter(({ tag }) => !signedIn.has(tag)).map(({ socket }) => socket));
-        return sockets.filter(({ tag }) => signedIn.has(tag)).map(({ socket }) => socket);
+        return sockets.flatMap(({ socket, tag }) => {
+            const member = signedIn.get(tag);
+            return member ? [{ ...member, send: (data: string) => socket.send(data) }] : [];
+        });
     }
 
     protected openSockets(sockets: WebSocket[]) {
