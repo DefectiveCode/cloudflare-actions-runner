@@ -96,7 +96,10 @@ export const getAppAccess = createServerFn({ method: 'GET' })
     .middleware([requireMember])
     .handler(async (): Promise<AppAccess | null> => await coordinator().appAccess());
 
-export const appAccessQuery = () => queryOptions({ queryKey: ['app-access'], queryFn: () => getAppAccess() });
+export const appAccessQuery = () => queryOptions({ queryKey: liveKeys.appAccess, queryFn: () => getAppAccess() });
+
+export const appDeletedQuery = (appSlug: string | null) =>
+    queryOptions({ queryKey: [...liveKeys.appDeleted, appSlug], queryFn: () => checkAppDeleted() });
 
 export const getRunnerOutput = createServerFn({ method: 'GET' })
     .middleware([requireMember])
@@ -107,7 +110,7 @@ export const getRunnerOutput = createServerFn({ method: 'GET' })
     });
 
 export const runnerOutputQuery = (name: string) =>
-    queryOptions({ queryKey: ['runner-output', name], queryFn: () => getRunnerOutput({ data: { name } }), ...updatingRetry });
+    queryOptions({ queryKey: [...liveKeys.runnerOutput, name], queryFn: () => getRunnerOutput({ data: { name } }), ...updatingRetry });
 
 export const snapshotQuery = (days: Period = defaultPeriod) =>
     queryOptions({ queryKey: [...liveKeys.snapshot, days], queryFn: () => getSnapshot({ data: { days } }), refetchInterval: fallbackRefetchMs });

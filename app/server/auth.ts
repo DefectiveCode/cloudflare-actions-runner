@@ -23,6 +23,7 @@ type Options = {
     baseURL: string;
     secret: string;
     github?: GitHubCredentials;
+    signedIn: (userId: string) => void;
 };
 
 const passwordPaths = ['/sign-up/email', '/sign-in/email', '/change-password', '/verify-password', '/request-password-reset', '/reset-password'];
@@ -74,7 +75,7 @@ function database(db: Database, atomically: Options['atomically']) {
     };
 }
 
-export function createAuth({ db, atomically, baseURL, secret, github }: Options) {
+export function createAuth({ db, atomically, baseURL, secret, github, signedIn }: Options) {
     return betterAuth({
         baseURL,
         basePath: authPath,
@@ -90,6 +91,7 @@ export function createAuth({ db, atomically, baseURL, secret, github }: Options)
             },
         },
         databaseHooks: {
+            session: { create: { after: async ({ userId }) => signedIn(userId) } },
             account: {
                 create: {
                     before: async (account, context) => {

@@ -194,6 +194,7 @@ async function twoSessions() {
     const base = await fresh.ready;
     const { owner, cookie: token } = await claim(fresh);
     const other = await signIn(base);
+    await Bun.sleep(300);
     const session = (value: string) => ({ Cookie: value, Origin: base.origin });
     return { fresh, base, owner, token, other, session };
 }

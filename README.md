@@ -40,6 +40,22 @@ The installation’s database schema lives in `app/server/schema.ts`, and the SQ
 
 Review the generated SQL before committing it; `tests/migrations.test.ts` fails if the committed snapshot or the migrated database drifts from the schema.
 
+## Live updates
+
+Open pages follow the installation over one WebSocket. The server never sends data: it says which query keys went stale, and the page refetches the ones it is showing through the usual server function, which checks what the caller may read.
+
+To make a new page live:
+
+1. Add its key to `liveKeys` in `app/lib/live/keys.ts`. Every key listed there is refetched after a reconnect.
+2. Use it in the query: `queryOptions({ queryKey: liveKeys.invites, queryFn })`. Extra segments, such as filters, go after it.
+3. Publish it from the Coordinator method that writes the data, after the write: `this.publishLive([liveKeys.invites], 'admins')`.
+
+The audience is `'everyone'`, `'admins'` or `{ users: [userId] }`. It must not be wider than who may read the query, and a key may carry only ids that audience can already see. For data that belongs to one person, send the bare key to `{ users: [userId] }`. When a write changes what someone may see, such as their role, also publish `liveKeys.session` to them; their page reloads its route context.
+
+A write no query reads says so with `noPublish('why')`. Data that changes with time alone, such as accruing cost, keeps a `refetchInterval`. Cover a new publish in `tests/live-publish.test.ts`, which asserts what an admin, a viewer and another member each receive.
+
+`app/lib/live/client.ts`, `use-live-socket.ts`, `protocol.ts` and `app/server/live.ts` know nothing about this app's features; keep it that way.
+
 ## Community support
 
 Ask GitHub Actions questions on [Stack Overflow](https://stackoverflow.com/questions/tagged/github-actions).

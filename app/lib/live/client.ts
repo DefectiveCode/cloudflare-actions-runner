@@ -4,6 +4,8 @@ import { decodeInvalidation, sessionKey, type LiveKey } from './protocol';
 
 type Router = { invalidate: () => Promise<void> };
 
+const reconnectJitterMs = 2000;
+
 type Stamp = {
     minIntervalMs: number;
     apply: (client: QueryClient, key: LiveKey, at: number) => Promise<unknown>;
@@ -48,7 +50,14 @@ export function createLiveRefresh(client: QueryClient, router: Router, { keys: l
         return refetch(liveKeys);
     }
 
+    let reconnecting: ReturnType<typeof setTimeout> | undefined;
+
     return {
+        reopened() {
+            clearTimeout(reconnecting);
+            reconnecting = setTimeout(() => void router.invalidate().then(() => everything()), Math.random() * reconnectJitterMs);
+        },
+        dispose: () => clearTimeout(reconnecting),
         async message(data: string) {
             const invalidation = decodeInvalidation(data);
             if (!invalidation) return everything();
@@ -58,6 +67,5 @@ export function createLiveRefresh(client: QueryClient, router: Router, { keys: l
             for (const key of keys.filter(([head]) => head in stamps)) stamp(key, at);
             await refetch(keys.filter(([head]) => !(head in stamps)));
         },
-        everything,
     };
 }

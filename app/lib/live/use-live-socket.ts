@@ -17,9 +17,16 @@ export function useLiveSocket({ path, policy, onSignedOut }: Socket): void {
             socket.close();
             void onSignedOut();
         };
-        socket.addEventListener('open', () => void live.everything());
+        let opened = false;
+        socket.addEventListener('open', () => {
+            if (opened) live.reopened();
+            opened = true;
+        });
         socket.addEventListener('message', ({ data }) => (data === signedOutMessage ? leave() : void live.message(data)));
         socket.addEventListener('close', ({ code }) => code === sessionEnded && leave());
-        return () => socket.close();
+        return () => {
+            live.dispose();
+            socket.close();
+        };
     }, [client, router, path, policy, onSignedOut]);
 }

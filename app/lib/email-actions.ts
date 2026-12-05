@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { adminOnlyMessage, forbid, requireAdmin, requireMember } from './auth';
 import { isTimeZone } from './dates';
 import type { EmailSettings, SendFailure } from './email';
+import { liveKeys } from './live/keys';
 import { coordinator } from './snapshot';
 import { updatingRetry } from './updating';
 
@@ -34,7 +35,7 @@ export const getEmailSettings = createServerFn({ method: 'GET' })
     .middleware([requireMember])
     .handler(async ({ context }): Promise<EmailSettings> => await coordinator().emailSettings(context.member.id));
 
-export const emailSettingsQuery = () => queryOptions({ queryKey: ['email-settings'], queryFn: () => getEmailSettings(), ...updatingRetry });
+export const emailSettingsQuery = () => queryOptions({ queryKey: liveKeys.emailSettings, queryFn: () => getEmailSettings(), ...updatingRetry });
 
 export const saveReportAddress = createServerFn({ method: 'POST' })
     .middleware([requireMember])
@@ -61,4 +62,4 @@ export const getEmailFailures = createServerFn({ method: 'GET' })
     .middleware([requireAdmin])
     .handler(async (): Promise<SendFailure[]> => await coordinator().emailFailures());
 
-export const emailFailuresQuery = () => queryOptions({ queryKey: ['email-failures'], queryFn: () => getEmailFailures(), ...updatingRetry });
+export const emailFailuresQuery = () => queryOptions({ queryKey: liveKeys.emailFailures, queryFn: () => getEmailFailures(), ...updatingRetry });

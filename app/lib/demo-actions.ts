@@ -4,6 +4,7 @@ import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import { requireAdmin } from './auth';
 import type { DemoRepository, DemoRun } from './demo';
+import { liveKeys } from './live/keys';
 import { installation } from '../server/coordinator';
 import { demoRepositories, dispatchDemo } from '../server/demo';
 import type { Env } from '../server/env';
@@ -22,7 +23,7 @@ export const getDemoRepositories = createServerFn({ method: 'GET' })
         return demoRepositories(await github.octokit(), await github.repositories());
     });
 
-export const demoRepositoriesQuery = () => queryOptions({ queryKey: ['demo-repositories'], queryFn: () => getDemoRepositories() });
+export const demoRepositoriesQuery = () => queryOptions({ queryKey: liveKeys.demoRepositories, queryFn: () => getDemoRepositories() });
 
 export const runDemo = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])

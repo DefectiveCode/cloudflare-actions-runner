@@ -1,8 +1,10 @@
+import { queryOptions } from '@tanstack/react-query';
 import { isRedirect, redirect } from '@tanstack/react-router';
 import { createMiddleware, createServerFn, createServerOnlyFn } from '@tanstack/react-start';
 import { deleteCookie, getRequestHeader, getRequestUrl, setCookie, setResponseStatus } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
 import { claimSchema } from './claim';
+import { liveKeys } from './live/keys';
 import { claimCookie, sessionCookie, signInPath } from './session';
 import type { Member } from './team';
 import { uninstallSchema } from './uninstall';
@@ -95,6 +97,8 @@ export const getRegisteredApp = createServerFn({ method: 'GET' })
         const { app } = await coordinator().registeredApp();
         return { app };
     });
+
+export const registeredAppQuery = () => queryOptions({ queryKey: liveKeys.registeredApp, queryFn: () => getRegisteredApp() });
 
 export const uninstall = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])

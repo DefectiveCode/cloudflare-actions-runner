@@ -1,9 +1,10 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { createLiveRefresh } from '../app/lib/live/client';
 import { liveKeys } from '../app/lib/live/keys';
 import { livePolicy } from '../app/lib/live/policy';
-import { encodeInvalidation } from '../app/lib/live/protocol';
+import { decodeInvalidation, encodeInvalidation, everyKey } from '../app/lib/live/protocol';
+import { createPublisher } from '../app/server/live';
 
 async function page() {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -71,4 +72,59 @@ test('signals during a fetch never cancel it, and are answered by one more fetch
     expect(count('graph')).toBe(2);
     expect(seen).toEqual([1, 5]);
     client.clear();
+});
+
+function recorded() {
+    const client = new QueryClient();
+    const log: string[] = [];
+    client.invalidateQueries = async (filters) => void log.push(filters?.queryKey ? filters.queryKey.join('/') : '*');
+    const router = { invalidate: async () => void log.push('router') };
+    return { live: createLiveRefresh(client, router, livePolicy), log };
+}
+
+const everyLiveKey = livePolicy.keys.map((key) => key.join('/'));
+
+test('a session key refreshes the route before every query, and an unknown message or collapsed one refreshes only live keys', async () => {
+    const { live, log } = recorded();
+    await live.message(encodeInvalidation([liveKeys.team, liveKeys.session], 1));
+    expect(log.splice(0)).toEqual(['router', '*']);
+    await live.message(JSON.stringify({ v: 2, type: 'later' }));
+    expect(log.splice(0)).toEqual(everyLiveKey);
+    await live.message(encodeInvalidation([everyKey], 1));
+    expect(log.splice(0)).toEqual(everyLiveKey);
+    expect(everyLiveKey).toContain('email-settings');
+});
+
+test('a reconnect refreshes the route and every live key after a delay of at most two seconds, once', async () => {
+    const { live, log } = recorded();
+    const random = spyOn(Math, 'random').mockReturnValue(0.5);
+    live.reopened();
+    live.reopened();
+    random.mockRestore();
+    await Bun.sleep(500);
+    expect(log).toEqual([]);
+    await Bun.sleep(700);
+    expect(log).toEqual(['router', ...everyLiveKey]);
+});
+
+test('the publisher sends each connection only its audience’s keys, once each, and collapses a flood without widening it', async () => {
+    const received: Record<string, unknown[]> = { ada: [], vic: [] };
+    const recipient = (userId: string, role: string) => ({
+        userId,
+        role,
+        send: (data: string) => void received[userId].push(decodeInvalidation(data)!.keys),
+    });
+    const publish = createPublisher({ recipients: () => [recipient('ada', 'admin'), recipient('vic', 'viewer')] });
+    publish([liveKeys.snapshot, liveKeys.snapshot], 'everyone');
+    publish([liveKeys.team], 'admins');
+    publish([liveKeys.snapshot], { users: ['vic'] });
+    await Bun.sleep(200);
+    expect(received).toEqual({ ada: [[['snapshot'], ['team']]], vic: [[['snapshot']]] });
+    publish(
+        Array.from({ length: 30 }, (_, id) => ['runner-output', id]),
+        'admins'
+    );
+    publish([liveKeys.session], { users: ['ada'] });
+    await Bun.sleep(200);
+    expect([received.ada[1], received.vic.length]).toEqual([[[], ['session']], 1]);
 });

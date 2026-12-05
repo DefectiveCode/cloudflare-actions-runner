@@ -24,6 +24,8 @@ function restampRuns(client: QueryClient, at: number) {
 }
 
 export const livePolicy: LivePolicy = {
-    keys: [liveKeys.snapshot, liveKeys.search, liveKeys.board, liveKeys.history, liveKeys.runRecords, liveKeys.runGraph, liveKeys.runWorkflows],
+    keys: Object.values(liveKeys).filter(
+        (key): key is Exclude<typeof key, Function> => typeof key !== 'function' && key !== liveKeys.session && key !== liveKeys.runSignals
+    ),
     stamps: { [liveKeys.runSignals[0]]: { minIntervalMs: runRefetchMs, apply: refreshRun, restamp: restampRuns } },
 };

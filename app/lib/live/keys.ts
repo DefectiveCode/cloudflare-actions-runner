@@ -12,6 +12,14 @@ export const liveKeys = {
     runWorkflows: ['run-workflows'],
     runSignals: ['run-signal'],
     runSignal: (repoId: number, runId: number) => ['run-signal', repoId, runId] as const,
+    runnerOutput: ['runner-output'],
+    emailSettings: ['email-settings'],
+    emailFailures: ['email-failures'],
+    team: ['team'],
+    registeredApp: ['registered-app'],
+    appAccess: ['app-access'],
+    appDeleted: ['app-deleted'],
+    demoRepositories: ['demo-repositories'],
 } as const;
 
 type Entry = (typeof liveKeys)[keyof typeof liveKeys];

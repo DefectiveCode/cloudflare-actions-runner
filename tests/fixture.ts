@@ -1,8 +1,10 @@
 import { RequestError } from '@octokit/request-error';
+import { createHmac } from 'node:crypto';
+import { sessionCookie } from '../app/lib/session';
 import { Runner } from '../app/server/container';
 export { RunnerLog } from '../app/server/runner-log';
 import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
-import type { CheckRequest, Delivery, GitHubClient, JitRequest } from '../app/server/github';
+import { type CheckRequest, type Delivery, type GitHubClient, type JitRequest } from '../app/server/github';
 import { route } from '../app/server/route';
 import { readReport } from '../app/server/report';
 import type { ReportWindow } from '../app/lib/schedule';
@@ -525,6 +527,27 @@ export class MailCoordinator extends TestCoordinator {
 
     async recreate() {
         this.ctx.abort();
+    }
+}
+
+export class LiveCoordinator extends MailCoordinator {
+    constructor(ctx: DurableObjectState, env: Env) {
+        super(ctx, env);
+        this.github = {
+            ...this.github,
+            findUser: async (login) => ({ githubId: `${login}-id`, login, image: '' }),
+            deleteRunner: async () => 'deleted',
+            webhookDeliveries: async () => ({ deliveries: [] }),
+            queuedJobs: async () => [],
+            runnerReleases: async () => [],
+            productRelease: async () => null,
+        };
+    }
+
+    async cookie(id: string) {
+        const token = `token-${id}`;
+        const signature = createHmac('sha256', this.authSecret()).update(token).digest('base64');
+        return `${sessionCookie}=${encodeURIComponent(`${token}.${signature}`)}`;
     }
 }
 
