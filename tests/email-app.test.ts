@@ -19,7 +19,7 @@ test('the built Worker enables email through the send binding and splits persona
 
     const post = async (name: string, data?: unknown) => (await call(base, name, 'POST', { Cookie: cookie }, data)).status;
     const saved = async () => (await owner.emailSettings((await owner.member(cookie, base.origin))!.id)).domain;
-    for (const domain of ['reports@runners.example', 'runners', 'runners.example.', 'https://runners.example']) {
+    for (const domain of ['reports@runners.example', 'runners', 'runners.example.', '192.168.1.1', 'https://runners.example']) {
         const answer = await call(base, 'saveEmailSender', 'POST', { Cookie: cookie }, { domain, timeZone: 'UTC' });
         expect([domain, (await answer.text()).includes('Enter a domain'), await saved()]).toEqual([domain, true, null]);
     }
@@ -35,6 +35,15 @@ test('the built Worker enables email through the send binding and splits persona
     };
     expect(await settingsPage('/settings')).toEqual([200, null, true, false, true]);
     expect(await settingsPage('/settings/installation')).toEqual([200, null, true, true, false]);
+    for (const current of ['/settings', '/settings/installation']) {
+        const [, , html] = await visit(base, current, cookie);
+        const tabs = [...html.match(/<nav aria-label="Settings".*?<\/nav>/s)![0].matchAll(/<a\s[^>]*>/g)].map(([tag]) => [
+            /href="([^"]*)"/.exec(tag)![1],
+            tag.includes('aria-current="page"'),
+            /class="[^"]*\bbg-primary\b/.test(tag),
+        ]);
+        expect(tabs).toEqual(['/settings', '/settings/installation'].map((href) => [href, href === current, href === current]));
+    }
     await sql.exec("UPDATE user SET role = 'viewer'");
     expect(await settingsPage('/settings')).toEqual([200, null, false, false, true]);
     expect((await visit(base, '/settings/installation', cookie)).slice(0, 2)).toEqual([307, '/']);

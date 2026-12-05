@@ -15,11 +15,13 @@ export const addressSchema = z.object({ address });
 
 const domainMessage = 'Enter a domain, such as runners.example.com.';
 
+const isIpAddress = (host: string) => [z.ipv4(), z.ipv6()].some((format) => format.safeParse(host).success);
+
 const domain = z
     .string()
     .trim()
     .toLowerCase()
-    .pipe(z.hostname(domainMessage).refine((host) => host.includes('.') && !host.endsWith('.'), domainMessage));
+    .pipe(z.hostname(domainMessage).refine((host) => host.includes('.') && !host.endsWith('.') && !isIpAddress(host), domainMessage));
 
 export const senderSchema = z.object({ domain, timeZone: z.string().refine(isTimeZone, 'Unknown time zone.') });
 

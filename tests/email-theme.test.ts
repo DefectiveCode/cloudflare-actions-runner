@@ -54,35 +54,68 @@ const contrast = (one: string, other: string) => {
     return (light + 0.05) / (dark + 0.05);
 };
 
-const dark = (html: string, name: string) => {
-    const rule = new RegExp(`\\.${name} \\{([^}]*)\\}`).exec(html.slice(html.indexOf('@media (prefers-color-scheme: dark)')))![1];
-    return {
-        color: /(?:^|;)\s*color: (#[0-9a-f]{6})/.exec(rule)?.[1],
-        background: /background-color: (#[0-9a-f]{6})/.exec(rule)?.[1],
-    };
+const declared = (style: string, property: string) => new RegExp(`(?:^|[;{])\\s*${property}:\\s*(#[0-9a-f]{6})`).exec(style)?.[1];
+
+const elements = (html: string) =>
+    [...html.matchAll(/<[a-z0-9]+\s[^>]*>/g)].map(([tag]) => {
+        const style = / style="([^"]*)"/.exec(tag)?.[1] ?? '';
+        return {
+            name: / class="([^"]*)"/.exec(tag)?.[1],
+            color: declared(style, 'color'),
+            background: declared(style, 'background-color'),
+        };
+    });
+
+const darkRules = (html: string) => {
+    const sheet = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)]
+        .map(([, css]) => css)
+        .find((css) => css.includes('@media (prefers-color-scheme: dark)'))!;
+    expect(sheet).toContain(':root { color-scheme: light dark; supported-color-schemes: light dark; }');
+    return Object.fromEntries(
+        [...sheet.slice(sheet.indexOf('@media')).matchAll(/\.([a-z]+) \{([^}]*)\}/g)].map(([, name, rule]) => [
+            name,
+            { color: declared(rule, 'color'), background: declared(rule, 'background-color') },
+        ])
+    );
 };
 
 test('every email and link page declares both colour schemes, sits on one surface and stays readable in light and dark', async () => {
-    const pages = [...(await emails()), await renderLinkPage({ origin, purpose: 'verify', done: false, link: { address: 'a@example.com' } })];
+    const linkPage = (purpose: 'verify' | 'unsubscribe') =>
+        renderLinkPage({ origin, purpose, done: false, link: { address: 'a@example.com', type: 'weekly' } });
+    const pages = [...(await emails()), await linkPage('verify'), await linkPage('unsubscribe')];
 
     for (const html of pages) {
         expect(html).toContain('<meta name="color-scheme" content="light dark"/>');
         expect(html).toContain('<meta name="supported-color-schemes" content="light dark"/>');
-        expect(html).toContain(':root { color-scheme: light dark; supported-color-schemes: light dark; }');
-        expect(html).toContain('@media (prefers-color-scheme: dark)');
-        expect(html).not.toContain('#e8edf3;');
 
-        const lightBackgrounds = [...html.matchAll(/<[a-z]+\s[^>]*>/g)]
-            .map(([tag]) => ({ tag, color: /background-color:(#[0-9a-f]{6})/.exec(tag)?.[1] }))
-            .filter(({ tag, color }) => color && luminance(color) > 0.5 && !tag.includes('class="button"'));
-        expect(lightBackgrounds.length).toBeGreaterThan(0);
-        expect(lightBackgrounds.filter(({ tag, color }) => color !== '#ffffff' || !tag.includes('class="surface"'))).toEqual([]);
+        const dark = darkRules(html);
+        const tags = elements(html);
+        const surfaces = tags.filter(({ name, background }) => name === 'surface' && background);
+        expect([...new Set(surfaces.map(({ background }) => background))]).toEqual(['#ffffff']);
+        expect(tags.filter(({ name, background }) => name !== 'surface' && name !== 'button' && background && luminance(background) > 0.5)).toEqual(
+            []
+        );
 
-        const surface = dark(html, 'surface').background!;
-        for (const name of ['ink', 'muted', 'link', 'danger']) expect(contrast(dark(html, name).color!, surface)).toBeGreaterThan(4.5);
-        const button = dark(html, 'button');
-        expect(contrast(button.color!, button.background!)).toBeGreaterThan(4.5);
-        expect(contrast(button.background!, surface)).toBeGreaterThan(3);
-        expect(contrast('#ffffff', '#1b2738')).toBeGreaterThan(4.5);
+        const light = surfaces[0].background!;
+        const night = dark.surface.background!;
+        const written = tags.filter(({ name, color }) => color && name && name !== 'button' && name !== 'surface');
+        expect(written.length).toBeGreaterThan(0);
+        for (const { name, color } of written) {
+            expect(contrast(color!, light)).toBeGreaterThan(4.5);
+            expect(contrast(dark[name!.split(' ')[0]].color!, night)).toBeGreaterThan(4.5);
+        }
+        for (const button of tags.filter(({ name }) => name === 'button')) {
+            expect(contrast(button.color!, button.background!)).toBeGreaterThan(4.5);
+            expect(contrast(button.background!, light)).toBeGreaterThan(3);
+        }
+        expect(contrast(dark.button.color!, dark.button.background!)).toBeGreaterThan(4.5);
+        expect(contrast(dark.button.background!, night)).toBeGreaterThan(3);
+
+        const band = tags.find(
+            ({ background }) => background && luminance(background) < 0.5 && background !== tags.find(({ name }) => name === 'button')?.background
+        )!;
+        for (const { color } of tags.filter(({ name, color }) => !name && color === '#ffffff')) {
+            expect(contrast(color!, band.background!)).toBeGreaterThan(4.5);
+        }
     }
 });
