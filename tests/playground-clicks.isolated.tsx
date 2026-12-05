@@ -128,6 +128,7 @@ test('rendering and clicking through the playground calls no server function and
     const missing = new Set<string>();
     const refusedForms: string[] = [];
     const silentForms: string[] = [];
+    const signOuts: { control: string; sent: number }[] = [];
 
     const checkForm = async (form: HTMLFormElement, owner: string) => {
         const scope = () => (form.closest('[role=alertdialog], [data-specimen]') ?? form).textContent ?? '';
@@ -142,8 +143,12 @@ test('rendering and clicking through the playground calls no server function and
         else if (isHidden(element)) hidden.add(key);
         else {
             exercised.add(key);
+            const signOut = element.textContent === 'Sign out';
+            const control = element.getAttribute('role') ?? element.tagName;
+            const before = requests.length;
             press(element);
-            await settle();
+            await settle(signOut ? 50 : 0);
+            if (signOut) signOuts.push({ control, sent: requests.length - before });
             return true;
         }
         return false;
@@ -213,6 +218,9 @@ test('rendering and clicking through the playground calls no server function and
     expect([...missing]).toEqual([]);
     expect(silentForms).toEqual([]);
     expect(refusedForms.length).toBeGreaterThan(15);
+    expect(signOuts).toHaveLength(2);
+    expect(signOuts).toContainEqual({ control: 'menuitem', sent: 0 });
+    expect(signOuts).toContainEqual({ control: 'BUTTON', sent: 0 });
     expect(invoked).toEqual([]);
     expect(requests).toEqual([]);
     expect(followed).toEqual([]);
