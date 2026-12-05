@@ -33,7 +33,7 @@ export const statuses = {
 
 type HealthStripProps = { health: Health; installation: Installation; snapshotAt: string };
 
-const opens = 'rounded underline-offset-4 hover:underline';
+const opens = 'rounded wrap-anywhere underline-offset-4 hover:underline';
 
 export function HealthStrip({ health, installation, snapshotAt }: HealthStripProps): ReactNode {
     const status = statuses[health.status];
@@ -63,9 +63,9 @@ export function HealthStrip({ health, installation, snapshotAt }: HealthStripPro
                     </dd>
                 </div>
                 {facts.map(([label, value, indicator]) => (
-                    <div key={label} className="flex flex-col items-start gap-0.5 sm:px-6">
+                    <div key={label} className="flex min-w-0 flex-col items-start gap-0.5 sm:px-6">
                         <dt className="text-muted-foreground text-[13px]">{label}</dt>
-                        <dd className="flex items-center gap-1 text-sm font-medium">
+                        <dd className="flex max-w-full items-center gap-1 text-sm font-medium">
                             <Link to="/health" className={opens} aria-label={`${label}: ${value}, open health`}>
                                 {value}
                             </Link>
