@@ -3,12 +3,123 @@ import { matchingPages, pages } from '../app/lib/pages';
 
 const found = (query: string, admin = true) => matchingPages(query, admin).map(({ to }) => to);
 
-test('a page is found by its title or keywords, best match first', () => {
-    expect(found('limits')[0]).toBe('/settings/limits');
-    expect(found('runner')).toEqual(['/settings/limits']);
+const firstPage: [string, string][] = [
+    ['dashboard', '/'],
+    ['home', '/'],
+    ['overview', '/'],
+    ['activity', '/'],
+    ['history', '/'],
+    ['jobs', '/'],
+    ['queue', '/'],
+    ['cost', '/'],
+    ['costs', '/'],
+    ['usage', '/'],
+    ['billing', '/'],
+    ['health', '/health'],
+    ['status', '/health'],
+    ['logs', '/health'],
+    ['incidents', '/health'],
+    ['troubleshooting', '/health'],
+    ['events', '/health'],
+    ['repositories', '/health'],
+    ['version', '/health'],
+    ['releases', '/health'],
+    ['builder', '/builder'],
+    ['workflow', '/builder'],
+    ['yaml', '/builder'],
+    ['runs-on', '/builder'],
+    ['label', '/builder'],
+    ['labels', '/builder'],
+    ['sizes', '/builder'],
+    ['machine', '/builder'],
+    ['instance', '/builder'],
+    ['cpu', '/builder'],
+    ['memory', '/builder'],
+    ['disk', '/builder'],
+    ['setup', '/setup'],
+    ['onboarding', '/setup'],
+    ['install', '/setup'],
+    ['demo', '/setup'],
+    ['team', '/team'],
+    ['member', '/team'],
+    ['members', '/team'],
+    ['user', '/team'],
+    ['users', '/team'],
+    ['people', '/team'],
+    ['invite', '/team'],
+    ['roles', '/team'],
+    ['access', '/team'],
+    ['permissions', '/team'],
+    ['admin', '/team'],
+    ['viewer', '/team'],
+    ['collaborators', '/team'],
+    ['uninstall', '/uninstall'],
+    ['delete', '/uninstall'],
+    ['remove', '/uninstall'],
+    ['teardown', '/uninstall'],
+    ['settings', '/settings'],
+    ['account', '/settings'],
+    ['profile', '/settings'],
+    ['preferences', '/settings'],
+    ['notifications', '/settings'],
+    ['email', '/settings'],
+    ['emails', '/settings'],
+    ['reports', '/settings'],
+    ['timezone', '/settings'],
+    ['sessions', '/settings'],
+    ['limit', '/settings/limits'],
+    ['limits', '/settings/limits'],
+    ['runner', '/settings/limits'],
+    ['concurrency', '/settings/limits'],
+    ['parallelism', '/settings/limits'],
+    ['timeout', '/settings/limits'],
+    ['timeouts', '/settings/limits'],
+    ['lifetime', '/settings/limits'],
+    ['retries', '/settings/limits'],
+    ['fork', '/settings/limits'],
+    ['forks', '/settings/limits'],
+    ['spend', '/settings/limits'],
+    ['spending', '/settings/limits'],
+    ['budget', '/settings/limits'],
+    ['budgets', '/settings/limits'],
+    ['quota', '/settings/limits'],
+    ['installation', '/settings/installation'],
+    ['integration', '/settings/installation'],
+    ['integrations', '/settings/installation'],
+    ['webhook', '/settings/installation'],
+    ['webhooks', '/settings/installation'],
+    ['dns', '/settings/installation'],
+    ['dkim', '/settings/installation'],
+    ['spf', '/settings/installation'],
+    ['sender', '/settings/installation'],
+    ['getting started', '/setup'],
+    ['pull requests', '/'],
+    ['live board', '/'],
+    ['max runners', '/settings/limits'],
+    ['runner limits', '/settings/limits'],
+    ['spending cap', '/settings/limits'],
+    ['github app', '/settings/installation'],
+    ['email setup', '/settings/installation'],
+    ['time zone', '/settings'],
+    ['sign out', '/settings'],
+];
+
+test('each word people type finds its page first', () => {
+    expect(firstPage.map(([word]) => [word, found(word)[0]])).toEqual(firstPage);
+});
+
+test('words two pages share list both, and case and spaces do not matter', () => {
     expect(found('settings')).toEqual(['/settings', '/settings/limits', '/settings/installation']);
+    expect(found('billing')).toEqual(['/', '/settings/limits']);
+    expect(found('permissions')).toEqual(['/team', '/health']);
+    expect(found('install')).toEqual(['/setup', '/settings/installation']);
+    expect(found('runner')).toEqual(['/settings/limits']);
     expect(found(' Dashboard ')).toEqual(['/']);
-    expect(found('spending cap')).toEqual(['/settings/limits']);
+});
+
+test('keywords are lowercase', () => {
+    const keywords = Object.values(pages).flatMap((page): readonly string[] => page.keywords);
+    expect(keywords).toEqual(keywords.map((keyword) => keyword.toLowerCase()));
 });
 
 test('job search terms do not pull pages in', () => {
