@@ -254,7 +254,7 @@ test('job names cannot break the table and a huge commit stays within GitHub’s
     const many = Array.from({ length: 2000 }, (_, index) => job(index, { name: `matrix ${'x'.repeat(60)} ${index}` }));
     const { summary } = checkOutput(source(run(many, [])), { status: 'queued' });
     expect(summary.length).toBeLessThanOrEqual(65_535);
-    expect(summary).toMatch(/…and \d+ more jobs on \[the run page\]/);
+    expect(summary).toMatch(/…and 1,\d{3} more jobs on \[the run page\]/);
 });
 
 async function finishedCommit(name: string) {
