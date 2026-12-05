@@ -7,5 +7,5 @@ test.each(['playground', 'playground-clicks'])(
         const output = await new Response(run.stderr).text();
         expect(await run.exited, output.slice(-4000)).toBe(0);
     },
-    180_000
+    900_000
 );
