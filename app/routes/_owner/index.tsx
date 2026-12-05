@@ -104,6 +104,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                 <RunnerProblems records={records} jobs={jobs} snapshotAt={snapshotAt} />
             </div>
             <History
+                days={days}
                 view={filter.view ?? 'pulls'}
                 onViewChange={(view) => navigate({ search: ({ outcome, ...current }) => ({ ...current, view }), replace: true, resetScroll: false })}
                 outcome={filter.outcome}

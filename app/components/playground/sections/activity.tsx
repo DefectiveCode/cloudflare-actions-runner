@@ -112,6 +112,7 @@ function HistoryDemo({
     return (
         <Specimen title={title}>
             <History
+                days={7}
                 view={view}
                 onViewChange={(next) => {
                     setView(next);

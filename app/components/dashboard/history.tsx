@@ -11,7 +11,7 @@ import { Icon } from '~/components/ui/icon';
 import { Skeleton } from '~/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { cost, costHelp, money, result, type Change } from '~/lib/activity';
+import { cost, costHelp, money, periodPhrase, result, type Change, type Period } from '~/lib/activity';
 import { useDates, type Dates } from '~/lib/dates';
 import { commitUrl, duration, pullRequestUrl, quantity, runtime } from '~/lib/jobs';
 import { historyOutcomes, historyViews, type HistoryJob, type HistoryRows, type HistoryView } from '~/lib/search';
@@ -82,6 +82,7 @@ type CardProps = {
 type TableCardProps<T> = CardProps & {
     title: string;
     none: string;
+    unmatched: string;
     noun: string;
     data: T[] | undefined;
     columns: ColumnDef<T, any>[];
@@ -112,7 +113,20 @@ function Pending({ error, onRetry }: Pick<CardProps, 'error' | 'onRetry'>): Reac
     );
 }
 
-function TableCard<T>({ title, none, noun, data, columns, outcomes, toggle, outcome, onOutcome, error, onRetry }: TableCardProps<T>): ReactNode {
+function TableCard<T>({
+    title,
+    none,
+    unmatched,
+    noun,
+    data,
+    columns,
+    outcomes,
+    toggle,
+    outcome,
+    onOutcome,
+    error,
+    onRetry,
+}: TableCardProps<T>): ReactNode {
     const table = useReactTable<T>({
         data: data ?? noRows,
         columns,
@@ -192,7 +206,7 @@ function TableCard<T>({ title, none, noun, data, columns, outcomes, toggle, outc
                     </TableBody>
                 </Table>
             ) : (
-                <p className="text-muted-foreground px-5 py-8 text-sm">{filtered ? 'Nothing matches these filters.' : none}</p>
+                <p className="text-muted-foreground px-5 py-8 text-sm">{filtered ? unmatched : none}</p>
             )}
             {data !== undefined && data.length > 0 && (
                 <nav aria-label="History pages" className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5">
@@ -215,9 +229,9 @@ function TableCard<T>({ title, none, noun, data, columns, outcomes, toggle, outc
     );
 }
 
-type JobTableProps = CardProps & { rows: HistoryRows | undefined };
+type JobTableProps = CardProps & { rows: HistoryRows | undefined; days: Period };
 
-function JobTable({ rows, ...card }: JobTableProps): ReactNode {
+function JobTable({ rows, days, ...card }: JobTableProps): ReactNode {
     const { shortDate, clock } = useDates();
     const snapshotAt = rows?.snapshotAt ?? '';
     const columns = useMemo(
@@ -282,7 +296,8 @@ function JobTable({ rows, ...card }: JobTableProps): ReactNode {
     return (
         <TableCard
             title="Recent jobs"
-            none="No finished jobs in this period."
+            none={`No finished jobs ${periodPhrase(days)}.`}
+            unmatched="No jobs match these filters in this period."
             noun="job"
             data={rows?.jobs}
             columns={columns}
@@ -352,17 +367,18 @@ const changeColumns = ({ shortDate, clock }: Dates) => [
 
 type HistoryProps = Omit<JobTableProps, 'toggle'> & { view: HistoryView; onViewChange: (view: HistoryView) => void };
 
-export function History({ view, onViewChange, rows, ...card }: HistoryProps): ReactNode {
+export function History({ view, onViewChange, rows, days, ...card }: HistoryProps): ReactNode {
     const dates = useDates();
     const columns = useMemo(() => changeColumns(dates), [dates]);
     const toggle = <Segmented label="History view" value={view} options={historyViews} onChange={onViewChange} />;
     return view === 'jobs' ? (
-        <JobTable key={view} rows={rows} toggle={toggle} {...card} />
+        <JobTable key={view} rows={rows} days={days} toggle={toggle} {...card} />
     ) : (
         <TableCard
             key={view}
             title="Recent pull requests"
-            none="No jobs yet."
+            none={`No pull requests ${periodPhrase(days)}.`}
+            unmatched="No pull requests match these filters in this period."
             noun="row"
             data={rows?.changes}
             columns={columns}

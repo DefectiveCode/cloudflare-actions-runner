@@ -3,7 +3,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvid
 import { renderToStaticMarkup } from 'react-dom/server';
 import { branchUrl } from '../app/lib/jobs';
 import { TooltipProvider } from '../app/components/ui/tooltip';
-import type { Change, Snapshot } from '../app/lib/activity';
+import type { Change, Period, Snapshot } from '../app/lib/activity';
 import { historyRows, type HistoryQuery, type HistoryRows, type HistoryView } from '../app/lib/search';
 
 mock.module('~/lib/member', () => ({ useMember: () => undefined, useIsAdmin: () => false }));
@@ -64,7 +64,7 @@ const render = (view: HistoryView, outcome?: string) =>
     renderToStaticMarkup(
         <RouterContextProvider router={router}>
             <TooltipProvider>
-                <History view={view} onViewChange={() => {}} rows={rows(view, { outcome })} outcome={outcome} onOutcome={() => {}} />
+                <History days={7} view={view} onViewChange={() => {}} rows={rows(view, { outcome })} outcome={outcome} onOutcome={() => {}} />
             </TooltipProvider>
         </RouterContextProvider>
     );
@@ -129,6 +129,7 @@ test('a failed load shows the error with a retry instead of loading forever', ()
             <RouterContextProvider router={router}>
                 <TooltipProvider>
                     <History
+                        days={7}
                         view="jobs"
                         onViewChange={() => {}}
                         rows={undefined}
@@ -150,18 +151,20 @@ test('a failed load shows the error with a retry instead of loading forever', ()
 });
 
 test('an empty history says whether a filter emptied it, and only rows get a pager', () => {
-    const show = (rows: HistoryRows | undefined, view: HistoryView, outcome?: string) =>
+    const show = (rows: HistoryRows | undefined, view: HistoryView, outcome?: string, days: Period = 7) =>
         renderToStaticMarkup(
             <RouterContextProvider router={router}>
                 <TooltipProvider>
-                    <History view={view} onViewChange={() => {}} rows={rows} outcome={outcome} onOutcome={() => {}} />
+                    <History days={days} view={view} onViewChange={() => {}} rows={rows} outcome={outcome} onOutcome={() => {}} />
                 </TooltipProvider>
             </RouterContextProvider>
         );
     const none: HistoryRows = { view: 'pulls', snapshotAt: '2026-12-01T12:00:00Z', changes: [], jobs: [] };
-    expect(show(none, 'pulls')).toContain('No jobs yet.');
-    expect(show(none, 'jobs')).toContain('No finished jobs in this period.');
-    expect(show(none, 'pulls', 'Failed')).toContain('Nothing matches these filters.');
+    expect(show(none, 'pulls')).toContain('No pull requests in the last 7 days.');
+    expect(show(none, 'jobs')).toContain('No finished jobs in the last 7 days.');
+    expect(show(none, 'pulls', 'Failed', 1)).toContain('No pull requests match these filters in this period.');
+    expect(show(none, 'jobs', 'Canceled')).toContain('No jobs match these filters in this period.');
+    expect(show(none, 'jobs', undefined, 1)).toContain('No finished jobs today.');
     for (const markup of [show(none, 'pulls'), show(undefined, 'pulls')]) expect(markup).not.toContain('History pages');
     expect(render('jobs')).toContain('History pages');
 });
@@ -181,7 +184,7 @@ test('the narrow-screen row of a job carries its outcome, duration and estimated
     const markup = renderToStaticMarkup(
         <RouterContextProvider router={router}>
             <TooltipProvider>
-                <History view="jobs" onViewChange={() => {}} rows={shown} outcome={undefined} onOutcome={() => {}} />
+                <History days={7} view="jobs" onViewChange={() => {}} rows={shown} outcome={undefined} onOutcome={() => {}} />
             </TooltipProvider>
         </RouterContextProvider>
     );
