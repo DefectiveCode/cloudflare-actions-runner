@@ -48,7 +48,8 @@ export function BoardSection(): ReactNode {
 const bars: readonly (readonly [string, number, Estimate])[] = [
     ['Just started', 0, usual(600)],
     ['Halfway', 300, usual(600)],
-    ['Held at the 95% cap', 600, usual(600)],
+    ['Held at the 95% cap', 590, usual(600)],
+    ['Exactly at usual', 600, usual(600)],
     ['Over usual, 1.2×', 720, usual(600)],
     ['Over usual, 3×', 1800, usual(600)],
     ['Learning, no samples', 20, usual(null, 0)],

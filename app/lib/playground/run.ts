@@ -54,6 +54,7 @@ export const panelJobs = {
     learning: { ...runningJob, id: 46, name: 'running, still learning', estimate: usual(null, 1) },
     failed: graphJob(42, { name: 'failed, with its log', conclusion: 'failure' }),
     unavailable: graphJob(43, { name: 'finished, log unavailable' }),
+    collapsed: graphJob(48, { name: 'succeeded, log collapsed' }),
     skipped: graphJob(44, { name: 'skipped', conclusion: 'skipped', steps: [], startedAt: null, runnerName: null }),
     queued: graphJob(45, { name: 'queued', status: 'queued', conclusion: null, startedAt: null, completedAt: null, steps: [], runnerName: null }),
     long: graphJob(47, {

@@ -99,14 +99,16 @@ function HistoryDemo({
     rows,
     error,
     view: opening = 'pulls',
+    filtered,
 }: {
     title: string;
     rows?: HistoryRows;
     error?: Error;
     view?: HistoryView;
+    filtered?: string;
 }): ReactNode {
     const [view, setView] = useState<HistoryView>(opening);
-    const [outcome, setOutcome] = useState<string>();
+    const [outcome, setOutcome] = useState(filtered);
     return (
         <Specimen title={title}>
             <History
@@ -134,6 +136,8 @@ export function HistorySection(): ReactNode {
             <HistoryDemo title="Long names" rows={history.long} />
             <HistoryDemo title="Long names, jobs view" rows={history.long} view="jobs" />
             <HistoryDemo title="Empty" rows={history.empty} />
+            <HistoryDemo title="Empty, jobs view" rows={history.empty} view="jobs" />
+            <HistoryDemo title="Empty because of the outcome filter" rows={history.empty} filtered="Failed" />
             <HistoryDemo title="Loading" />
             <HistoryDemo title="Error" error={new Error('History is unavailable.')} />
         </>

@@ -25,6 +25,7 @@ const answers: Answers = [
     [['run-artifacts', 1, 903, 1, false], new Error('GitHub could not list the artifacts.')],
     [['run-artifacts', 1, 905, 1, true], artifacts],
     [['job-log', 1, panelJobs.failed.id], jobLog],
+    [['job-log', 1, panelJobs.collapsed.id], jobLog],
     [['job-log', 1, panelJobs.unavailable.id], new Error('GitHub has deleted this log.')],
     ...matrixJobs.map(({ id }) => [['job-log', 1, id], jobLog] as const),
     [['job-log', 1, panelJobs.long.id], jobLog],
