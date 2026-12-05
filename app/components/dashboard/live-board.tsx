@@ -91,19 +91,20 @@ function JobRow({ job, launch, state, estimate, now, lifetime, name = job.name }
                     className="h-auto min-h-9 min-w-0 flex-1 flex-col items-stretch px-2 py-1.5 text-left whitespace-normal"
                 >
                     <Link to="/runs/$repoId/$runId" params={{ repoId: job.repoId, runId: job.runId }} search={{ job: job.id }}>
-                        <span className="flex w-full items-center gap-2">
+                        <span className={cn('flex w-full items-center gap-2', queue && 'flex-wrap gap-y-0.5')}>
                             {state === 'finished' ? (
                                 <Icon name={succeeded ? 'check' : 'xmark'} size={12} className={succeeded ? 'text-success' : 'text-destructive'} />
                             ) : (
                                 <StatusDot className={dots[state]} ping={state === 'running' || state === 'starting'} />
                             )}
-                            <span className="min-w-0 flex-1 truncate" title={name}>
+                            <span className={cn('min-w-0 flex-1 truncate', queue && 'min-w-36')} title={name}>
                                 {name}
                             </span>
                             <span
                                 className={cn(
                                     'text-muted-foreground truncate text-right text-xs font-normal tabular-nums',
-                                    state === 'finished' ? 'max-w-[55%]' : 'flex max-w-[72%] justify-end whitespace-pre'
+                                    state === 'finished' ? 'max-w-[55%]' : 'flex justify-end whitespace-pre',
+                                    queue ? 'ml-auto max-w-full' : state !== 'finished' && 'max-w-[72%]'
                                 )}
                             >
                                 {queue && <span className="truncate">{queue.label}</span>}
