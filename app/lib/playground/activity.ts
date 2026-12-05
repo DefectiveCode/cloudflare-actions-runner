@@ -120,7 +120,7 @@ export function installation(changes: Partial<Installation> = {}): Installation 
 const support = (state: 'behind' | 'downloading' | 'unsupported'): Installation['runnerSupport'] => ({
     state,
     latest: '2.339.0',
-    deadline: iso((state === 'unsupported' ? -1 : -30) * -day),
+    deadline: iso({ behind: -30 * day, downloading: -10 * day, unsupported: day }[state]),
     download: state === 'downloading' ? '2.339.0' : undefined,
 });
 
