@@ -12,17 +12,26 @@ import type { JobRef, Report, Totals } from './report';
 export type Content = Readonly<{ subject: string; html: string; text: string }>;
 
 const color = {
-    background: '#e8edf3',
-    card: '#f8fafc',
+    surface: '#ffffff',
     foreground: '#121925',
     muted: '#4f5c6d',
     border: '#cfd8e3',
     night: '#121925',
     primary: '#1b2738',
     brandRed: '#ff291e',
-    success: '#0d6e63',
     destructive: '#b8231a',
 };
+
+const darkStyles = `:root { color-scheme: light dark; supported-color-schemes: light dark; }
+@media (prefers-color-scheme: dark) {
+    .surface { background-color: #151c28 !important; }
+    .ink { color: #e8edf3 !important; }
+    .muted { color: #a9b6c6 !important; }
+    .rule { border-color: #2f3b4f !important; }
+    .link { color: #cfe0f7 !important; }
+    .danger { color: #ff8a80 !important; }
+    .button { background-color: #e8edf3 !important; color: #121925 !important; }
+}`;
 
 const font = "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif";
 
@@ -41,7 +50,28 @@ const cell: CSSProperties = {
     lineHeight: '18px',
     textAlign: 'left',
     verticalAlign: 'top',
+    color: color.foreground,
 };
+
+function Meta({ children }: { children?: ReactNode }): ReactNode {
+    return (
+        <Head>
+            <meta name="viewport" content="width=device-width, initial-scale=1" />
+            <meta name="color-scheme" content="light dark" />
+            <meta name="supported-color-schemes" content="light dark" />
+            <style dangerouslySetInnerHTML={{ __html: darkStyles }} />
+            {children}
+        </Head>
+    );
+}
+
+const body: CSSProperties = { margin: 0, padding: 0 };
+
+const page: CSSProperties = { padding: '24px 8px', backgroundColor: color.surface, fontFamily: font };
+
+const panel: CSSProperties = { maxWidth: 600, backgroundColor: color.surface };
+
+const title: CSSProperties = { margin: '16px 0 12px', fontSize: 22, lineHeight: '28px', color: color.foreground };
 
 function Band({ origin }: { origin: string }): ReactNode {
     return (
@@ -62,39 +92,39 @@ function Band({ origin }: { origin: string }): ReactNode {
 
 type FrameProps = { origin: string; preview: string; title: string; unsubscribeUrl?: string; children: ReactNode };
 
-function Frame({ origin, preview, title, unsubscribeUrl, children }: FrameProps): ReactNode {
+function Frame({ origin, preview, title: heading, unsubscribeUrl, children }: FrameProps): ReactNode {
     return (
         <Html lang="en">
-            <Head>
-                <meta name="viewport" content="width=device-width, initial-scale=1" />
-            </Head>
+            <Meta />
             <Preview>{preview}</Preview>
-            <Body style={{ margin: 0, padding: '24px 8px', backgroundColor: color.background, fontFamily: font }}>
-                <Container style={{ maxWidth: 600, backgroundColor: color.card, border: `1px solid ${color.border}`, borderRadius: 12 }}>
-                    <Band origin={origin} />
-                    <Section style={{ padding: '8px 24px 24px' }}>
-                        <Heading as="h1" style={{ margin: '16px 0 12px', fontSize: 22, lineHeight: '28px', color: color.foreground }}>
-                            {title}
-                        </Heading>
-                        {children}
-                    </Section>
-                </Container>
-                <Container style={{ maxWidth: 600, padding: '12px 24px' }}>
-                    <Text style={muted}>
-                        Sent by your own installation at{' '}
-                        <Link href={origin} style={link}>
-                            {new URL(origin).host}
-                        </Link>
-                        .
-                    </Text>
-                    {unsubscribeUrl && (
-                        <Text style={muted}>
-                            <Link href={unsubscribeUrl} style={link}>
-                                Unsubscribe from these emails
+            <Body className="surface" style={body}>
+                <Section className="surface" style={page}>
+                    <Container className="surface" style={panel}>
+                        <Band origin={origin} />
+                        <Section style={{ padding: '8px 24px 24px' }}>
+                            <Heading as="h1" className="ink" style={title}>
+                                {heading}
+                            </Heading>
+                            {children}
+                        </Section>
+                    </Container>
+                    <Container className="surface" style={{ ...panel, padding: '0 24px 12px' }}>
+                        <Text className="muted" style={muted}>
+                            Sent by your own installation at{' '}
+                            <Link href={origin} className="link" style={link}>
+                                {new URL(origin).host}
                             </Link>
+                            .
                         </Text>
-                    )}
-                </Container>
+                        {unsubscribeUrl && (
+                            <Text className="muted" style={muted}>
+                                <Link href={unsubscribeUrl} className="link" style={link}>
+                                    Unsubscribe from these emails
+                                </Link>
+                            </Text>
+                        )}
+                    </Container>
+                </Section>
             </Body>
         </Html>
     );
@@ -102,7 +132,7 @@ function Frame({ origin, preview, title, unsubscribeUrl, children }: FrameProps)
 
 const button: CSSProperties = {
     backgroundColor: color.primary,
-    color: color.card,
+    color: color.surface,
     borderRadius: 6,
     padding: '10px 18px',
     fontSize: 14,
@@ -110,7 +140,7 @@ const button: CSSProperties = {
 };
 
 const Action = ({ href, children }: { href: string; children: ReactNode }): ReactNode => (
-    <Button href={href} style={button}>
+    <Button href={href} className="button" style={button}>
         {children}
     </Button>
 );
@@ -121,7 +151,7 @@ function DataTable({ columns, rows }: { columns: readonly string[]; rows: readon
             <thead>
                 <tr>
                     {columns.map((column) => (
-                        <th key={column} style={{ ...cell, color: color.muted, fontWeight: 600, fontSize: 12 }}>
+                        <th key={column} className="muted rule" style={{ ...cell, color: color.muted, fontWeight: 600, fontSize: 12 }}>
                             {column}
                         </th>
                     ))}
@@ -131,7 +161,7 @@ function DataTable({ columns, rows }: { columns: readonly string[]; rows: readon
                 {rows.map((row, index) => (
                     <tr key={index}>
                         {row.map((value, column) => (
-                            <td key={columns[column]} style={column ? cell : { ...cell, wordBreak: 'break-word' }}>
+                            <td key={columns[column]} className="ink rule" style={column ? cell : { ...cell, wordBreak: 'break-word' }}>
                                 {value}
                             </td>
                         ))}
@@ -184,7 +214,7 @@ const headline = ({ run, successRate, failed, problems }: Totals) =>
 function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organization, report }: ReportProps): ReactNode {
     const { current, previous, failures, problems, slowest, recovered } = report;
     const runLink = ({ repoId, runId }: JobRef, label: string) => (
-        <Link href={`${origin}/runs/${repoId}/${runId}`} style={link}>
+        <Link href={`${origin}/runs/${repoId}/${runId}`} className="link" style={link}>
             {label}
         </Link>
     );
@@ -192,7 +222,7 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
         <>
             {runLink(job, job.job)}
             <br />
-            <span style={{ color: color.muted }}>
+            <span className="muted" style={{ color: color.muted }}>
                 {job.repository} · {job.workflow}
                 {job.ref && ` · ${job.ref}`}
             </span>
@@ -206,7 +236,7 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
             preview={headline(current)}
             title={`${type === 'weekly' ? 'Weekly' : 'Daily'} report, ${periodText(window, timeZone)}`}
         >
-            <Text style={text}>
+            <Text className="ink" style={text}>
                 {organization && `${organization}: `}
                 {headline(current)}.
             </Text>
@@ -219,7 +249,7 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
                     change,
                 ])}
             />
-            <Heading as="h2" style={heading}>
+            <Heading as="h2" className="ink" style={heading}>
                 Flaky-job signals
             </Heading>
             <DataTable
@@ -232,7 +262,7 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
             />
             {recovered.length > 0 && (
                 <>
-                    <Heading as="h2" style={heading}>
+                    <Heading as="h2" className="ink" style={heading}>
                         Passed after failing
                     </Heading>
                     <DataTable columns={['Job']} rows={recovered.map((job) => [where(job)])} />
@@ -240,7 +270,7 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
             )}
             {failures.length > 0 && (
                 <>
-                    <Heading as="h2" style={{ ...heading, color: color.destructive }}>
+                    <Heading as="h2" className="danger" style={{ ...heading, color: color.destructive }}>
                         Job failures
                     </Heading>
                     <DataTable columns={['Job', 'Failures']} rows={failures.map((job) => [where(job), job.count])} />
@@ -248,7 +278,7 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
             )}
             {problems.length > 0 && (
                 <>
-                    <Heading as="h2" style={heading}>
+                    <Heading as="h2" className="ink" style={heading}>
                         Runner problems
                     </Heading>
                     <DataTable columns={['Problem', 'Runners']} rows={problems.map(({ label, count }) => [label, count])} />
@@ -256,7 +286,7 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
             )}
             {slowest.length > 0 && (
                 <>
-                    <Heading as="h2" style={heading}>
+                    <Heading as="h2" className="ink" style={heading}>
                         Slowest workflows
                     </Heading>
                     <DataTable
@@ -270,7 +300,9 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
                     />
                 </>
             )}
-            <Text style={{ ...muted, marginTop: 16 }}>Estimated cost: {costHelp}</Text>
+            <Text className="muted" style={{ ...muted, marginTop: 16 }}>
+                Estimated cost: {costHelp}
+            </Text>
             <Action href={origin}>Open the dashboard</Action>
         </Frame>
     );
@@ -292,9 +324,11 @@ export function renderUpgrade({ origin, release, unsubscribeUrl }: { origin: str
     return content(
         title,
         <Frame origin={origin} preview={title} title={title} unsubscribeUrl={unsubscribeUrl}>
-            <Text style={text}>A newer version than the one this installation runs has been released.</Text>
-            <Text style={text}>
-                <Link href={release.url} style={link}>
+            <Text className="ink" style={text}>
+                A newer version than the one this installation runs has been released.
+            </Text>
+            <Text className="ink" style={text}>
+                <Link href={release.url} className="link" style={link}>
                     Read what changed in {release.version}
                 </Link>
             </Text>
@@ -308,9 +342,13 @@ export function renderVerification({ origin, url }: { origin: string; url: strin
     return content(
         `${title} from ${productName}`,
         <Frame origin={origin} preview={title} title={title}>
-            <Text style={text}>This address was entered for reports from {new URL(origin).host}. Confirm it to receive them.</Text>
+            <Text className="ink" style={text}>
+                This address was entered for reports from {new URL(origin).host}. Confirm it to receive them.
+            </Text>
             <Action href={url}>Confirm this address</Action>
-            <Text style={{ ...muted, marginTop: 16 }}>The link works for 24 hours. If you did not expect this, ignore it and nothing is sent.</Text>
+            <Text className="muted" style={{ ...muted, marginTop: 16 }}>
+                The link works for 24 hours. If you did not expect this, ignore it and nothing is sent.
+            </Text>
         </Frame>
     );
 }
@@ -320,12 +358,18 @@ export function renderTest({ origin, url }: { origin: string; url?: string }) {
     return content(
         `${productName} email test`,
         <Frame origin={origin} preview={title} title={title}>
-            <Text style={text}>This installation can send email. Reports are now turned on.</Text>
+            <Text className="ink" style={text}>
+                This installation can send email. Reports are now turned on.
+            </Text>
             {url ? (
                 <>
-                    <Text style={text}>Confirm this address to receive reports yourself.</Text>
+                    <Text className="ink" style={text}>
+                        Confirm this address to receive reports yourself.
+                    </Text>
                     <Action href={url}>Confirm this address</Action>
-                    <Text style={{ ...muted, marginTop: 16 }}>The link works for 24 hours.</Text>
+                    <Text className="muted" style={{ ...muted, marginTop: 16 }}>
+                        The link works for 24 hours.
+                    </Text>
                 </>
             ) : (
                 <Action href={origin}>Open the dashboard</Action>
@@ -352,33 +396,34 @@ const linkPages: Record<LinkPurpose, { title: string; question: (link: EmailLink
 };
 
 export function renderLinkPage({ origin, purpose, done, link }: { origin: string; purpose: LinkPurpose; done: boolean; link: EmailLink | null }) {
-    const page = linkPages[purpose];
+    const content = linkPages[purpose];
     return render(
         <Html lang="en">
-            <Head>
-                <meta name="viewport" content="width=device-width, initial-scale=1" />
+            <Meta>
                 <meta name="robots" content="noindex, nofollow" />
-                <title>{page.title}</title>
-            </Head>
-            <Body style={{ margin: 0, padding: '24px 8px', backgroundColor: color.background, fontFamily: font }}>
-                <Container style={{ maxWidth: 600, backgroundColor: color.card, border: `1px solid ${color.border}`, borderRadius: 12 }}>
-                    <Band origin={origin} />
-                    <Section style={{ padding: '8px 24px 24px' }}>
-                        <Heading as="h1" style={{ margin: '16px 0 12px', fontSize: 22, lineHeight: '28px', color: color.foreground }}>
-                            {page.title}
-                        </Heading>
-                        <Text style={{ ...text, wordBreak: 'break-word' }}>
-                            {done ? page.done : link ? page.question(link) : `This link does not work. ${page.invalid}`}
-                        </Text>
-                        {link && (
-                            <form method="post">
-                                <button type="submit" style={{ ...button, border: 0, minHeight: 44, cursor: 'pointer' }}>
-                                    {page.action}
-                                </button>
-                            </form>
-                        )}
-                    </Section>
-                </Container>
+                <title>{content.title}</title>
+            </Meta>
+            <Body className="surface" style={body}>
+                <Section className="surface" style={page}>
+                    <Container className="surface" style={panel}>
+                        <Band origin={origin} />
+                        <Section style={{ padding: '8px 24px 24px' }}>
+                            <Heading as="h1" className="ink" style={title}>
+                                {content.title}
+                            </Heading>
+                            <Text className="ink" style={{ ...text, wordBreak: 'break-word' }}>
+                                {done ? content.done : link ? content.question(link) : `This link does not work. ${content.invalid}`}
+                            </Text>
+                            {link && (
+                                <form method="post">
+                                    <button type="submit" className="button" style={{ ...button, border: 0, minHeight: 44, cursor: 'pointer' }}>
+                                        {content.action}
+                                    </button>
+                                </form>
+                            )}
+                        </Section>
+                    </Container>
+                </Section>
             </Body>
         </Html>
     );
