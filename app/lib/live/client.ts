@@ -40,7 +40,6 @@ export function createLiveRefresh(client: QueryClient, router: Router, { keys: l
         if (!entry) {
             const run = throttle(() => {
                 if (watched(client, key)) return void apply(client, key, stamped.get(id)!.at);
-                run.cancel();
                 stamped.delete(id);
             }, minIntervalMs);
             stamped.set(id, (entry = { at, run }));
