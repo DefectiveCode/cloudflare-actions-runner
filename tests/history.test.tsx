@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { branchUrl } from '../app/lib/jobs';
 import { TooltipProvider } from '../app/components/ui/tooltip';
 import type { Change, Snapshot } from '../app/lib/activity';
-import { historyRows, type HistoryQuery, type HistoryView } from '../app/lib/search';
+import { historyRows, type HistoryQuery, type HistoryRows, type HistoryView } from '../app/lib/search';
 
 mock.module('~/lib/member', () => ({ useMember: () => undefined, useIsAdmin: () => false }));
 
@@ -147,6 +147,23 @@ test('a failed load shows the error with a retry instead of loading forever', ()
     expect(failed).not.toContain('Loading history');
     expect(pending(null)).toContain('aria-label="Loading history"');
     expect(pending(null)).not.toContain('Try again');
+});
+
+test('an empty history says whether a filter emptied it, and only rows get a pager', () => {
+    const show = (rows: HistoryRows | undefined, view: HistoryView, outcome?: string) =>
+        renderToStaticMarkup(
+            <RouterContextProvider router={router}>
+                <TooltipProvider>
+                    <History view={view} onViewChange={() => {}} rows={rows} outcome={outcome} onOutcome={() => {}} />
+                </TooltipProvider>
+            </RouterContextProvider>
+        );
+    const none: HistoryRows = { view: 'pulls', snapshotAt: '2026-12-01T12:00:00Z', changes: [], jobs: [] };
+    expect(show(none, 'pulls')).toContain('No jobs yet.');
+    expect(show(none, 'jobs')).toContain('No finished jobs in this period.');
+    expect(show(none, 'pulls', 'Failed')).toContain('Nothing matches these filters.');
+    for (const markup of [show(none, 'pulls'), show(undefined, 'pulls')]) expect(markup).not.toContain('History pages');
+    expect(render('jobs')).toContain('History pages');
 });
 
 test('the narrow-screen row of a job carries its outcome, duration and estimated cost', () => {

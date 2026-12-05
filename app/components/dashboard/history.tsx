@@ -81,6 +81,7 @@ type CardProps = {
 
 type TableCardProps<T> = CardProps & {
     title: string;
+    none: string;
     noun: string;
     data: T[] | undefined;
     columns: ColumnDef<T, any>[];
@@ -111,7 +112,7 @@ function Pending({ error, onRetry }: Pick<CardProps, 'error' | 'onRetry'>): Reac
     );
 }
 
-function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, onOutcome, error, onRetry }: TableCardProps<T>): ReactNode {
+function TableCard<T>({ title, none, noun, data, columns, outcomes, toggle, outcome, onOutcome, error, onRetry }: TableCardProps<T>): ReactNode {
     const table = useReactTable<T>({
         data: data ?? noRows,
         columns,
@@ -119,6 +120,7 @@ function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, o
         getPaginationRowModel: getPaginationRowModel(),
         initialState: { pagination: { pageSize: 10 } },
     });
+    const filtered = outcome !== undefined && outcomes.includes(outcome);
     return (
         <Card role="region" aria-labelledby="history-title" className="gap-0 overflow-hidden py-0">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4 sm:p-5">
@@ -130,10 +132,7 @@ function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, o
                 </div>
                 <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
                     {toggle}
-                    <Select
-                        value={outcome && outcomes.includes(outcome) ? outcome : allOutcomes}
-                        onValueChange={(value) => onOutcome(value === allOutcomes ? undefined : value)}
-                    >
+                    <Select value={filtered ? outcome : allOutcomes} onValueChange={(value) => onOutcome(value === allOutcomes ? undefined : value)}>
                         <SelectTrigger aria-label="Outcome" className="bg-card min-w-40 data-[size=default]:h-10.5 max-sm:min-w-0 max-sm:flex-1">
                             <SelectValue />
                         </SelectTrigger>
@@ -193,23 +192,25 @@ function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, o
                     </TableBody>
                 </Table>
             ) : (
-                <p className="text-muted-foreground px-5 py-8 text-sm">Nothing matches this selection.</p>
+                <p className="text-muted-foreground px-5 py-8 text-sm">{filtered ? 'Nothing matches these filters.' : none}</p>
             )}
-            <nav aria-label="History pages" className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5">
-                <p role="status" className="text-muted-foreground text-xs tabular-nums">
-                    {quantity(data?.length ?? 0, noun)} · page {table.getState().pagination.pageIndex + 1} of {Math.max(table.getPageCount(), 1)}
-                </p>
-                <div className="flex gap-2">
-                    <Button variant="outline" className="min-h-10" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>
-                        <Icon name="chevron-left" size={12} />
-                        Previous
-                    </Button>
-                    <Button variant="outline" className="min-h-10" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>
-                        Next
-                        <Icon name="chevron-right" size={12} />
-                    </Button>
-                </div>
-            </nav>
+            {data !== undefined && data.length > 0 && (
+                <nav aria-label="History pages" className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5">
+                    <p role="status" className="text-muted-foreground text-xs tabular-nums">
+                        {quantity(data.length, noun)} · page {table.getState().pagination.pageIndex + 1} of {Math.max(table.getPageCount(), 1)}
+                    </p>
+                    <div className="flex gap-2">
+                        <Button variant="outline" className="min-h-10" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>
+                            <Icon name="chevron-left" size={12} />
+                            Previous
+                        </Button>
+                        <Button variant="outline" className="min-h-10" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>
+                            Next
+                            <Icon name="chevron-right" size={12} />
+                        </Button>
+                    </div>
+                </nav>
+            )}
         </Card>
     );
 }
@@ -278,7 +279,17 @@ function JobTable({ rows, ...card }: JobTableProps): ReactNode {
         ],
         [snapshotAt, shortDate, clock]
     );
-    return <TableCard title="Recent jobs" noun="job" data={rows?.jobs} columns={columns} outcomes={historyOutcomes.jobs} {...card} />;
+    return (
+        <TableCard
+            title="Recent jobs"
+            none="No finished jobs in this period."
+            noun="job"
+            data={rows?.jobs}
+            columns={columns}
+            outcomes={historyOutcomes.jobs}
+            {...card}
+        />
+    );
 }
 
 const change = createColumnHelper<Change>();
@@ -351,6 +362,7 @@ export function History({ view, onViewChange, rows, ...card }: HistoryProps): Re
         <TableCard
             key={view}
             title="Recent pull requests"
+            none="No jobs yet."
             noun="row"
             data={rows?.changes}
             columns={columns}
