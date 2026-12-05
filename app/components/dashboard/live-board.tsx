@@ -141,9 +141,7 @@ function JobRow({ job, launch, state, estimate, now, lifetime, name = job.name }
                 <div className="pointer-events-none space-y-1 px-2 pb-1">
                     {progress && <EstimateBar progress={progress} />}
                     {notes.length > 0 && (
-                        <p className={cn('truncate text-xs', used >= lifetimeWarning ? 'text-warning' : 'text-muted-foreground')}>
-                            {notes.join(' · ')}
-                        </p>
+                        <p className={cn('text-xs', used >= lifetimeWarning ? 'text-warning' : 'text-muted-foreground')}>{notes.join(' · ')}</p>
                     )}
                 </div>
             )}
