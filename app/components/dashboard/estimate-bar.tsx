@@ -5,6 +5,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip
 import { progressText, type Progress as JobProgress } from '~/lib/estimate';
 import { cn } from '~/lib/utils';
 
+const ticking = 'transition-[width] duration-1000 ease-linear motion-reduce:transition-none';
+
 const hatched = 'bg-[repeating-linear-gradient(45deg,color-mix(in_srgb,var(--muted-foreground)_45%,transparent)_0_2px,var(--muted)_2px_6px)]';
 
 function Learning({ progress, className }: { progress: JobProgress; className?: string }): ReactNode {
@@ -27,14 +29,24 @@ function Learning({ progress, className }: { progress: JobProgress; className?: 
 
 export function EstimateBar({ progress, className }: { progress: JobProgress; className?: string }): ReactNode {
     if (progress.kind === 'learning') return <Learning progress={progress} className={className} />;
-    const over = progress.kind === 'over';
     return (
         <Progress
-            value={over ? 100 : progress.percent}
+            value={progress.kind === 'over' ? 100 : progress.percent}
             aria-label={progressText(progress)}
             data-progress={progress.kind}
             className={className}
-            indicatorClassName={over ? 'bg-muted-foreground/45' : 'transition-[width] duration-1000 ease-linear motion-reduce:transition-none'}
-        />
+            indicatorClassName={progress.kind === 'over' ? 'flex' : ticking}
+        >
+            {progress.kind === 'over' && (
+                <>
+                    <span
+                        data-segment="usual"
+                        className={cn('bg-primary h-full', ticking)}
+                        style={{ width: `${(progress.expected / progress.elapsed) * 100}%` }}
+                    />
+                    <span data-segment="over" className="bg-warning border-card h-full min-w-1.5 flex-1 border-l-2" />
+                </>
+            )}
+        </Progress>
     );
 }
