@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tan
 import { useServerFn } from '@tanstack/react-start';
 import { CodeBlock } from '~/components/app/code-block';
 import { Field } from '~/components/app/field';
-import { GitHubLink } from '~/components/app/github-link';
 import { SectionCard } from '~/components/app/section-card';
 import { TimezonePicker } from '~/components/app/timezone-picker';
 import { ReportAddress } from '~/components/email/report-settings';
@@ -15,7 +14,7 @@ import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { emailSendingDashboardUrl } from '~/lib/cloudflare';
 import { useDates } from '~/lib/dates';
-import { emailPaths, reportNames, reportTypes, sendHour, senderAddress, type EmailSettings } from '~/lib/email';
+import { sendHour, senderAddress, type EmailSettings } from '~/lib/email';
 import { emailSettingsQuery, saveEmailSender, sendTestEmail, senderSchema } from '~/lib/email-actions';
 import { validatedForm } from '~/lib/form';
 import { cn } from '~/lib/utils';
@@ -281,13 +280,6 @@ export function EmailSetup(): ReactNode {
             <div className="max-w-2xl">
                 <EmailSetupFlow query={query} />
             </div>
-            <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                {reportTypes.map((type) => (
-                    <GitHubLink key={type} href={`${emailPaths.preview}?type=${type}`}>
-                        Preview: {reportNames[type].toLowerCase()}
-                    </GitHubLink>
-                ))}
-            </p>
         </SectionCard>
     );
 }

@@ -9,23 +9,13 @@ beforeAll(buildApp, 180_000);
 
 afterAll(() => Promise.all(runtimes.map((runtime) => runtime.dispose())));
 
-test('the built Worker renders previews for admins and enables email through the send binding', async () => {
+test('the built Worker enables email through the send binding and splits personal from installation settings', async () => {
     const runtime = deploy({ email: { send_email: [{ name: 'EMAIL' }] } });
     runtimes.push(runtime);
     const { owner, base, cookie } = await claim(runtime);
     const sql = await storage(runtime);
 
-    for (const type of ['weekly', 'daily', 'upgrade']) {
-        const [status, , html] = await visit(base, `/settings/email/preview?type=${type}`, cookie);
-        expect([type, status, html.includes('/email/mark.png'), html.includes('Unsubscribe')]).toEqual([type, 200, true, true]);
-    }
-    const [, , plain] = await visit(base, '/settings/email/preview?type=weekly&format=text', cookie);
-    expect(plain).toContain('FLAKY-JOB SIGNALS');
-    expect(plain).not.toContain('<td');
-    expect((await visit(base, '/settings/email/preview?type=weekly'))[0]).toBe(303);
-    await sql.exec("UPDATE user SET role = 'viewer'");
-    expect((await visit(base, '/settings/email/preview?type=weekly', cookie))[0]).toBe(403);
-    await sql.exec("UPDATE user SET role = 'admin'");
+    expect((await visit(base, '/settings/email/preview?type=weekly', cookie))[0]).toBe(404);
 
     const post = async (name: string, data?: unknown) => (await call(base, name, 'POST', { Cookie: cookie }, data)).status;
     const saved = async () => (await owner.emailSettings((await owner.member(cookie, base.origin))!.id)).domain;
@@ -68,7 +58,7 @@ test('behind Access the email links and logo stay public and nothing else does',
     for (const path of ['/email/verify?token=forged', '/email/unsubscribe?token=forged']) {
         expect([path, await answer(path), await answer(path, 'POST')]).toEqual([path, 400, 400]);
     }
-    for (const path of ['/', '/defective-code-mark.png', '/email/other', '/settings/email/preview?type=weekly']) {
+    for (const path of ['/', '/defective-code-mark.png', '/email/other']) {
         expect([path, await answer(path)]).toEqual([path, 403]);
     }
 }, 60_000);
