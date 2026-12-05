@@ -1,5 +1,5 @@
 import { RequestError } from '@octokit/request-error';
-import { createHmac } from 'node:crypto';
+import { serializeSignedCookie } from 'better-call';
 import { sessionCookie } from '../app/lib/session';
 import { Runner } from '../app/server/container';
 export { RunnerLog } from '../app/server/runner-log';
@@ -545,9 +545,7 @@ export class LiveCoordinator extends MailCoordinator {
     }
 
     async cookie(id: string) {
-        const token = `token-${id}`;
-        const signature = createHmac('sha256', this.authSecret()).update(token).digest('base64');
-        return `${sessionCookie}=${encodeURIComponent(`${token}.${signature}`)}`;
+        return (await serializeSignedCookie(sessionCookie, `token-${id}`, this.authSecret(), { secure: true, path: '/' })).split(';')[0];
     }
 }
 

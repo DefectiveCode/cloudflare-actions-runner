@@ -4,12 +4,11 @@ import { duePeriods } from '../app/lib/schedule';
 import { liveKeys } from '../app/lib/live/keys';
 import { decodeInvalidation, signedOutMessage } from '../app/lib/live/protocol';
 import { releaseLimits } from '../app/lib/limits';
-import { livePath } from '../app/lib/session';
 import { authorize } from './app';
 import type { LiveCoordinator } from './fixture';
 import { fakeGitHub, privateKey } from './github-api';
 import { repository, webhookSecret, workflowJob, workflowRun } from './payloads';
-import { bundle, coordinator, deliver, start, storage } from './runtime';
+import { bundle, coordinator, deliver, listenLive, start, storage } from './runtime';
 
 const runtimes: Miniflare[] = [];
 const github = fakeGitHub();
@@ -51,13 +50,8 @@ async function installation() {
     const heardByViewers: string[] = [];
 
     async function connect(cookie: string) {
-        const upgrade = await runtime.dispatchFetch(`${base.origin}${livePath}`, {
-            headers: { Upgrade: 'websocket', Origin: base.origin, Cookie: cookie },
-        });
         const messages: string[] = [];
-        const socket = upgrade.webSocket!;
-        socket.addEventListener('message', ({ data }) => messages.push(String(data)));
-        socket.accept();
+        await listenLive(runtime, base, { Origin: base.origin, Cookie: cookie }, (data) => messages.push(data));
         return () =>
             messages.splice(0).flatMap((data) => (data === signedOutMessage ? [data] : decodeInvalidation(data)!.keys.map((key) => key.join('/'))));
     }

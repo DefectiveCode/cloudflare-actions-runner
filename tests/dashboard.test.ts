@@ -7,11 +7,11 @@ import { createLiveRefresh } from '../app/lib/live/client';
 import { liveKeys } from '../app/lib/live/keys';
 import { livePolicy } from '../app/lib/live/policy';
 import { decodeInvalidation, sessionEnded, signedOutMessage, type Invalidation } from '../app/lib/live/protocol';
-import { livePath, sessionCookie } from '../app/lib/session';
+import { sessionCookie } from '../app/lib/session';
 import { auth, authorize, buildApp, call as invoke, claim, deploy, redeem, startManifest, stateIn, visit as open } from './app';
 import { fakeGitHub, replacementSecret, storedSecret } from './github-api';
 import { repository, webhookSecret, workflowJob } from './payloads';
-import { coordinator, deliver, storage } from './runtime';
+import { coordinator, deliver, listenLive, storage, upgradeLive } from './runtime';
 
 let runtime: Miniflare;
 let origin: URL;
@@ -160,28 +160,24 @@ test('a mutation from a foreign origin is refused and changes nothing', async ()
 
 const changed = [liveKeys.snapshot, liveKeys.search, liveKeys.board, liveKeys.history].map((key) => [...key]);
 
-function upgrade(runtime: Miniflare, base: URL, headers: Record<string, string>) {
-    return runtime.dispatchFetch(`${base.origin}${livePath}`, { headers: { Upgrade: 'websocket', ...headers } });
-}
+const written = [...changed, [...liveKeys.runRecordsFor(repository.id, 42)]];
 
 async function connect(runtime: Miniflare, base: URL, headers: Record<string, string>) {
-    const socket = (await upgrade(runtime, base, headers)).webSocket!;
     const messages: unknown[] = [];
     const signals: Invalidation[] = [];
     const signalled = Promise.withResolvers<void>();
     const closed = Promise.withResolvers<number>();
     let arrived = Promise.withResolvers<void>();
-    socket.addEventListener('message', ({ data }) => {
-        const invalidation = decodeInvalidation(String(data));
+    const socket = await listenLive(runtime, base, headers, (data) => {
+        const invalidation = decodeInvalidation(data);
         if (invalidation?.keys[0][0] === liveKeys.runSignals[0]) {
             signals.push(invalidation);
             return signalled.resolve();
         }
-        messages.push(invalidation ? invalidation.keys : String(data));
+        messages.push(invalidation ? invalidation.keys : data);
         arrived.resolve();
     });
     socket.addEventListener('close', ({ code }) => closed.resolve(code));
-    socket.accept();
     const next = async () => {
         await arrived.promise;
         arrived = Promise.withResolvers();
@@ -203,7 +199,7 @@ test.concurrent(
     'the live socket needs a session and the same origin, hears job writes and closes on sign-out',
     async () => {
         const { fresh, base, owner, token, other, session } = await twoSessions();
-        const status = async (headers: Record<string, string>) => (await upgrade(fresh, base, headers)).status;
+        const status = async (headers: Record<string, string>) => (await upgradeLive(fresh, base, headers)).status;
         expect(await status({ Origin: base.origin })).toBe(401);
         expect(await status(session('forged'))).toBe(401);
         expect(await status({ ...session(token), Origin: 'https://attacker.example' })).toBe(403);
@@ -213,15 +209,15 @@ test.concurrent(
         const staying = await connect(fresh, base, session(other));
         await owner.recordJob('live', repository, workflowJob as never);
         await Promise.all([leaving.next(), staying.next()]);
-        expect(leaving.messages).toEqual([changed]);
+        expect(leaving.messages).toEqual([written]);
 
         expect((await auth(base, 'sign-out', { cookie: token })).status).toBe(200);
         await leaving.next();
         await owner.recordJob('after-sign-out', repository, { ...workflowJob, id: 25 } as never);
         await staying.next();
-        expect(staying.messages).toEqual([changed, changed]);
+        expect(staying.messages).toEqual([written, written]);
         expect(await leaving.closed).toBe(sessionEnded);
-        expect(leaving.messages).toEqual([changed, signedOutMessage]);
+        expect(leaving.messages).toEqual([written, signedOutMessage]);
         staying.socket.close();
         await fresh.dispose();
     },
@@ -242,7 +238,7 @@ test.concurrent(
         expect(expiring.messages).toEqual([signedOutMessage]);
         await staying.signalled;
         await Bun.sleep(300);
-        expect(staying.messages).toEqual([changed]);
+        expect(staying.messages).toEqual([written]);
         expect(staying.signals).toHaveLength(1);
         staying.socket.close();
         await fresh.dispose();
@@ -542,7 +538,7 @@ test.concurrent(
         await call('saveTimezone', 'POST', { Cookie: token }, { timezone: 'Europe/Paris', detected: true }, base);
         await owner.recordJob('after-zone', repository, workflowJob as never);
         await Promise.race([staying.next(), Bun.sleep(3000)]);
-        expect(staying.messages).toEqual([[[...liveKeys.session]], changed]);
+        expect(staying.messages).toEqual([[[...liveKeys.session]], written]);
         staying.socket.close();
         await fresh.dispose();
     },
