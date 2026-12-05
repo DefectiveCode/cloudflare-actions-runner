@@ -77,9 +77,9 @@ const press = (element: HTMLElement) => {
     element.click();
 };
 
-const specimenOf = (element: Element) => element.closest('[data-specimen]')?.getAttribute('data-specimen') ?? '';
-const valueOf = (element: Element) =>
-    (element.getAttribute('data-value') ?? element.getAttribute('aria-label') ?? element.textContent ?? '').replace(/\d+/g, '0').slice(0, 60);
+const specimenOf = (element: Element) =>
+    `${element.closest('[data-section]')?.getAttribute('data-section')}/${element.closest('[data-specimen]')?.getAttribute('data-specimen')}`;
+const valueOf = (element: Element) => element.getAttribute('data-value') ?? element.getAttribute('aria-label') ?? element.textContent ?? '';
 const keyOf = (element: Element, owner = specimenOf(element)) => `${owner}|${element.getAttribute('role') ?? element.tagName}|${valueOf(element)}`;
 const isDisabled = (element: Element) => element.matches(':disabled, [aria-disabled=true], [data-disabled]');
 const isHidden = (element: Element) => element.closest('[hidden], [data-state=closed][class*="data-[state=closed]:hidden"]') !== null;
@@ -170,7 +170,7 @@ test('rendering and clicking through the playground calls no server function and
     for (const [id, , Section] of sections) {
         const root = createRoot(host);
         const content = () => (
-            <div id={id}>
+            <div id={id} data-section={id}>
                 <Section />
             </div>
         );
@@ -208,7 +208,7 @@ test('rendering and clicking through the playground calls no server function and
             hiddenControls: [...hidden],
         })
     );
-    for (const role of ['Admin', 'Viewer']) expect([...exercised]).toContain(`Members: admins and a viewer|option|${role}`);
+    for (const role of ['Admin', 'Viewer']) expect([...exercised]).toContain(`team/Members: admins and a viewer|option|${role}`);
     expect(exercised.size).toBeGreaterThan(500);
     expect([...missing]).toEqual([]);
     expect(silentForms).toEqual([]);
