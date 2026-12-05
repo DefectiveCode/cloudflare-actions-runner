@@ -14,7 +14,7 @@ export type Progress =
 
 export function progressOf(elapsed: number, { expectedSeconds, samples }: Estimate): Progress {
     if (expectedSeconds === null) return { kind: 'learning', samples };
-    if (elapsed > expectedSeconds) return { kind: 'over', elapsed, expected: expectedSeconds };
+    if (elapsed >= expectedSeconds) return { kind: 'over', elapsed, expected: expectedSeconds };
     return { kind: 'running', percent: Math.min(runningCap, (elapsed / expectedSeconds) * 100), elapsed, expected: expectedSeconds };
 }
 
