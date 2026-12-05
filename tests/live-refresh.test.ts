@@ -132,3 +132,16 @@ test('the publisher sends each connection only its audience’s keys, once each,
     await Bun.sleep(200);
     expect([received.ada[1], received.vic.length]).toEqual([[[], ['session']], 1]);
 });
+
+test('a signal for a run the tab shows nothing about leaves no trace, and dispose drops a pending refetch', async () => {
+    const { client, live, signal, count } = await page();
+    await signal(99, 1);
+    expect(client.getQueryData(liveKeys.runSignal(5, 99))).toBeUndefined();
+    await signal(42, 2);
+    await signal(42, 3);
+    expect(count('graph')).toBe(1);
+    live.dispose();
+    await Bun.sleep(1200);
+    expect(count('graph')).toBe(1);
+    client.clear();
+});

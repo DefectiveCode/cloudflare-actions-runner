@@ -8,6 +8,7 @@ const reconnectJitterMs = 2000;
 
 type Stamp = {
     minIntervalMs: number;
+    watched: (client: QueryClient, key: LiveKey) => boolean;
     apply: (client: QueryClient, key: LiveKey, at: number) => Promise<unknown>;
     restamp: (client: QueryClient, at: number) => void;
 };
@@ -29,10 +30,11 @@ export async function refreshSession(client: QueryClient, router: Router) {
 }
 
 export function createLiveRefresh(client: QueryClient, router: Router, { keys: liveKeys, stamps = {} }: LivePolicy) {
-    const stamped = new Map<string, { at: number; run: () => void }>();
+    const stamped = new Map<string, { at: number; run: ReturnType<typeof throttle<() => void>> }>();
 
     function stamp(key: LiveKey, at: number) {
-        const { minIntervalMs, apply } = stamps[key[0]];
+        const { minIntervalMs, watched, apply } = stamps[key[0]];
+        if (!watched(client, key)) return;
         const id = JSON.stringify(key);
         let entry = stamped.get(id);
         if (!entry) {
@@ -57,7 +59,11 @@ export function createLiveRefresh(client: QueryClient, router: Router, { keys: l
             clearTimeout(reconnecting);
             reconnecting = setTimeout(() => void router.invalidate().then(() => everything()), Math.random() * reconnectJitterMs);
         },
-        dispose: () => clearTimeout(reconnecting),
+        dispose() {
+            clearTimeout(reconnecting);
+            for (const { run } of stamped.values()) run.cancel();
+            stamped.clear();
+        },
         async message(data: string) {
             const invalidation = decodeInvalidation(data);
             if (!invalidation) return everything();
