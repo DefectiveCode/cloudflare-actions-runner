@@ -193,8 +193,12 @@ export function JobSearch(): ReactNode {
                     )}
                     {found && (
                         <CommandEmpty>
-                            <span className="block font-medium">Nothing matches “{query}”</span>
-                            <span className="text-muted-foreground mt-1 block text-xs">Try a PR number, 4+ characters of a commit, or a branch.</span>
+                            <span className="block font-medium">{query.trim() ? `Nothing matches “${query}”` : 'No jobs yet'}</span>
+                            <span className="text-muted-foreground mt-1 block text-xs">
+                                {query.trim()
+                                    ? 'Try a PR number, 4+ characters of a commit, or a branch.'
+                                    : 'Pull requests, runs and jobs show here once a job arrives.'}
+                            </span>
                         </CommandEmpty>
                     )}
                     {found &&
