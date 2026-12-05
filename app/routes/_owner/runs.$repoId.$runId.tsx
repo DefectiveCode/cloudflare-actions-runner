@@ -70,7 +70,7 @@ function Run(): ReactNode {
                         <Card className="gap-0 overflow-hidden py-0">
                             {data ? <RunHeader graph={data} repoId={repoId} /> : <RunHeaderSkeleton />}
                             {tabbed && (
-                                <TabsList aria-label="Workflows on this commit" className="gap-5 overflow-x-auto border-t px-4 sm:px-5">
+                                <TabsList aria-label="Workflows on this commit" className="relative gap-5 overflow-x-auto border-t px-4 sm:px-5">
                                     {workflows.map((workflow) => {
                                         const state = (workflow.runId === runId && current) || workflow.state;
                                         return (
