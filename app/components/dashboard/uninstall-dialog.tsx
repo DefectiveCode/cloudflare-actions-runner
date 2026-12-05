@@ -71,7 +71,7 @@ export function UninstallDialog({ onUninstalled }: { onUninstalled: (result: Uni
                     </div>
                     {mutation.isError && (
                         <p role="alert" className="text-destructive text-sm wrap-anywhere">
-                            Uninstall did not finish: {mutation.error.message}. No new runners will start. Try again.
+                            Uninstall did not finish: {mutation.error.message.replace(/\.$/, '')}. No new runners will start. Try again.
                         </p>
                     )}
                     <div className="flex flex-wrap justify-end gap-2">
