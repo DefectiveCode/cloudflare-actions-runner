@@ -73,7 +73,9 @@ function Uninstall(): ReactNode {
                 </PageSection>
                 <PageSection className="pt-2 sm:pt-3" heading={<h2 className="section-title">Then finish by hand</h2>}>
                     <UninstallSteps app={app} />
-                    <UninstallDialog onUninstalled={setUninstalled} />
+                    <div>
+                        <UninstallDialog onUninstalled={setUninstalled} />
+                    </div>
                 </PageSection>
             </div>
         </Shell>
