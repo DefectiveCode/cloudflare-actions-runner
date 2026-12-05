@@ -58,7 +58,7 @@ function SearchHitRow({ hit, group }: { hit: SearchHit; group: Group }): ReactNo
                     <span className="truncate font-medium" title={group.title(hit)}>
                         {group.title(hit)}
                     </span>
-                    {note && <span className="text-muted-foreground shrink-0 text-xs">{note}</span>}
+                    {note && <span className="text-muted-foreground max-w-[40%] shrink-0 truncate text-xs">{note}</span>}
                 </span>
                 <span className="text-muted-foreground flex min-w-0 gap-1.5 font-mono text-xs">
                     <span className="truncate">{hit.repository}</span>
