@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { MutationObserver, QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, isRedirect, RouterProvider } from '@tanstack/react-router';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToStaticMarkup, renderToString } from 'react-dom/server';
 import { TooltipProvider } from '../app/components/ui/tooltip';
 import { adminOnly } from '../app/lib/member';
 import { blockedMessage, fixtureClient } from '../app/lib/playground/client';
@@ -15,6 +15,7 @@ mock.module('~/lib/member', () => ({
 }));
 
 const { sections } = await import('../app/components/playground/sections');
+const { Isolated } = await import('../app/components/playground/isolated');
 
 test('every playground section renders its real components from fixtures', async () => {
     for (const [id, title, Section] of sections) {
@@ -29,6 +30,15 @@ test('every playground section renders its real components from fixtures', async
         await router.load();
         expect(renderToStaticMarkup(<RouterProvider router={router} />).length, `${id}: ${title}`).toBeGreaterThan(200);
     }
+});
+
+test('the isolated router is mounted on the client only, so the server and the first client render agree', () => {
+    const context = {
+        member: { id: 'ada', sessionId: 's', role: 'admin' as const, name: 'Ada', image: null, timezone: 'UTC' },
+        resetOwnerEnabled: false,
+        queryClient: new QueryClient(),
+    };
+    expect(renderToString(<Isolated context={context} content={() => <p>specimen</p>} />)).toBe('<div></div>');
 });
 
 test('the playground renders every email and link page', async () => {

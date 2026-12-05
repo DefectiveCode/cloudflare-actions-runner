@@ -1,6 +1,6 @@
 import { useState, type ComponentType, type MouseEvent, type ReactNode } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
-import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router';
+import { ClientOnly, createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { Fixtures } from '~/components/playground/kit';
 import type { Member } from '~/lib/team';
 
@@ -28,7 +28,9 @@ export function Isolated({ context, content }: { context: PlaygroundContext; con
     const [router] = useState(() => isolatedRouter(context, content));
     return (
         <div onClickCapture={stayHere}>
-            <RouterProvider router={router as never} />
+            <ClientOnly>
+                <RouterProvider router={router as never} />
+            </ClientOnly>
         </div>
     );
 }
