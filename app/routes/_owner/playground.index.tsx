@@ -1,5 +1,5 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { useRef, type ReactNode } from 'react';
+import { createFileRoute, Link, useLocation } from '@tanstack/react-router';
 import { z } from 'zod';
 import { Segmented } from '~/components/app/segmented';
 import { Isolated } from '~/components/playground/isolated';
@@ -28,9 +28,18 @@ export const Route = createFileRoute('/_owner/playground/')({ validateSearch: se
 function Playground(): ReactNode {
     const search = Route.useSearch();
     const context = Route.useRouteContext();
-    const [width, setWidth] = useState<Width>(search.width ? (`${search.width}` as Width) : 'fit');
+    const navigate = Route.useNavigate();
+    const hash = useLocation({ select: (location) => location.hash });
+    const width: Width = search.width ? (`${search.width}` as Width) : 'fit';
     const preview = useRef<HTMLIFrameElement>(null);
     const show = (id: string) => (preview.current?.contentDocument ?? document).getElementById(id)?.scrollIntoView();
+    const resize = (next: Width) =>
+        void navigate({
+            search: { width: next === 'fit' ? undefined : (Number(next) as 390 | 768 | 1440) },
+            hash: true,
+            replace: true,
+            resetScroll: false,
+        });
     if (search.frame) {
         return (
             <main className="frame min-w-0 py-6">
@@ -52,6 +61,7 @@ function Playground(): ReactNode {
                         onClick={(event) => {
                             event.preventDefault();
                             show(id);
+                            void navigate({ search: true, hash: id, replace: true, resetScroll: false, hashScrollIntoView: false });
                         }}
                     >
                         {title}
@@ -74,7 +84,7 @@ function Playground(): ReactNode {
                             </Link>
                         </p>
                     </div>
-                    <Segmented label="Preview width" value={width} options={widths} onChange={setWidth} />
+                    <Segmented label="Preview width" value={width} options={widths} onChange={resize} />
                 </header>
                 {width === 'fit' ? (
                     <Isolated context={context} content={Sections} />
@@ -84,7 +94,7 @@ function Playground(): ReactNode {
                             key={width}
                             ref={preview}
                             title={`Components at ${width}px`}
-                            src="/playground?frame=true"
+                            src={`/playground?frame=true#${hash}`}
                             width={width}
                             className="bg-background ring-border mx-auto block h-[calc(100dvh-10rem)] max-w-none ring-1"
                         />
