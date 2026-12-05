@@ -7,7 +7,7 @@ const runRefetchMs = 1000;
 
 type RunKey = ReturnType<typeof liveKeys.runSignal>;
 
-const runGraph = ([, repoId, runId]: RunKey) => ({ queryKey: [...liveKeys.runGraph, repoId, runId], exact: true });
+const runGraph = ([, repoId, runId]: RunKey) => ({ queryKey: liveKeys.runGraphFor(repoId, runId), exact: true });
 
 const runWorkflows = ([, repoId, runId]: RunKey): QueryFilters => ({
     queryKey: liveKeys.runWorkflows,
