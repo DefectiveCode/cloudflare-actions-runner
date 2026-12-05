@@ -143,7 +143,7 @@ export function SetupSection(): ReactNode {
                 ] as const
             ).map(([title, claim]) => (
                 <Specimen key={title} title={`Claim: ${title}`}>
-                    <Fixtures>
+                    <Fixtures fallback={githubLookups}>
                         <div className="rounded-xl border">
                             <ClaimInstallation claim={claim} failure={claim?.github ? 'GitHub sign-in was canceled.' : undefined} />
                         </div>
