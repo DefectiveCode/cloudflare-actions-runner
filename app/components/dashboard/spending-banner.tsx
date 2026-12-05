@@ -14,7 +14,7 @@ export function SpendingBanner({ spending }: { spending: Spending | null }): Rea
     const { cap, spent, resetsAt } = spending;
     const reached = spent >= cap;
     return (
-        <WarningCard role={reached ? 'alert' : 'status'}>
+        <WarningCard role={reached ? 'alert' : 'status'} destructive={reached}>
             {reached ? (
                 <>
                     {`Spending cap reached — new jobs wait until ${dateTime(resetsAt)} or until you `}

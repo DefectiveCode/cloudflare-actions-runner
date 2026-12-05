@@ -23,6 +23,12 @@ test('the banner warns at 80 percent and says when jobs resume once the cap is r
     expect(render(10)).toContain('Spending cap reached — new jobs wait until 01 Jan 2027 00:00:00 UTC or until you raise the cap.');
 });
 
+test('a reached cap reads as danger, and the 80 percent warning does not', () => {
+    expect(render(10)).toContain('bg-danger-surface');
+    expect(render(8)).toContain('bg-warning-surface');
+    expect(render(8)).not.toContain('bg-danger-surface');
+});
+
 test('an admin raises the cap through a link to its field, and a viewer gets the sentence without a link', () => {
     admin = false;
     expect(render(10)).not.toContain('<a ');
