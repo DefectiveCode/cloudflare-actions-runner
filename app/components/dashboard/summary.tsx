@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Help } from '~/components/dashboard/job-field';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { costHelp, money, summarize, type Records } from '~/lib/activity';
+import { formatCount } from '~/lib/jobs';
 import { cn } from '~/lib/utils';
 
 export function Summary({ records, snapshotAt }: { records: Records; snapshotAt: string }): ReactNode {
@@ -9,15 +10,15 @@ export function Summary({ records, snapshotAt }: { records: Records; snapshotAt:
     const metrics = [
         [
             'Jobs run',
-            totals.run,
-            `${totals.canceled} canceled`,
+            formatCount(totals.run),
+            `${formatCount(totals.canceled)} canceled`,
             'Finished jobs in this period, including any canceled before a runner picked them up.',
         ],
-        ['Succeeded', totals.succeeded, null, 'Jobs GitHub recorded as successful.'],
-        ['Job failures', totals.failed, null, 'Jobs where a step failed or timed out while the runner kept working.'],
+        ['Succeeded', formatCount(totals.succeeded), null, 'Jobs GitHub recorded as successful.'],
+        ['Job failures', formatCount(totals.failed), null, 'Jobs where a step failed or timed out while the runner kept working.'],
         [
             'Runner problems',
-            totals.problems,
+            formatCount(totals.problems),
             null,
             'Runners that failed to start, were never claimed, were stopped at the lifetime limit or for a job that did not match, or were lost mid-job. The runner caused these.',
         ],

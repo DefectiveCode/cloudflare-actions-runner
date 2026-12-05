@@ -11,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { profileText } from '~/lib/cloudflare';
 import { lifetimeWarning, progressOf, progressText } from '~/lib/estimate';
-import { branchUrl, duration, elapsedMs, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
+import { branchUrl, duration, elapsedMs, formatCount, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
 import { forks } from '~/lib/limits';
 import { useNow } from '~/lib/live';
 import { useIsAdmin } from '~/lib/member';
@@ -308,13 +308,13 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
                     >
                         <li className="flex items-center gap-1.5">
                             <StatusDot className={dots.running} />
-                            {running} running
+                            {formatCount(running)} running
                         </li>
                         <li className="flex items-center gap-1.5">
                             <StatusDot className={dots.waiting} />
-                            {pending} pending
+                            {formatCount(pending)} pending
                         </li>
-                        <li>limit {limits.concurrent}</li>
+                        <li>limit {formatCount(limits.concurrent)}</li>
                         {idle > 0 && (
                             <li className="flex items-center gap-1">
                                 {quantity(idle, 'idle runner')} holding a slot

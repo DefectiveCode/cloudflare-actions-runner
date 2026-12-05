@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { ChartContainer, type ChartConfig } from '~/components/ui/chart';
 import { money, type Bucket } from '~/lib/activity';
 import { chartPoints } from '~/lib/chart';
-import { quantity } from '~/lib/jobs';
+import { formatCount, quantity } from '~/lib/jobs';
 
 const config = {
     succeeded: { label: 'Succeeded', color: 'var(--chart-succeeded)' },
@@ -88,7 +88,7 @@ export function DailyChart({ series, days, timeZone }: { series: readonly Bucket
                                 <YAxis
                                     width={measure === 'cost' ? 44 : 28}
                                     allowDecimals={measure === 'cost'}
-                                    tickFormatter={(value: number) => (measure === 'cost' ? `$${value.toFixed(2)}` : String(value))}
+                                    tickFormatter={measure === 'cost' ? money : formatCount}
                                     axisLine={false}
                                     tickLine={false}
                                 />
@@ -114,8 +114,8 @@ export function DailyChart({ series, days, timeZone }: { series: readonly Bucket
                         {point.label} · {money(point.cost)}
                     </strong>
                     <span className="text-muted-foreground">
-                        {point.succeeded} succeeded · {quantity(point.failed, 'job failure')} · {quantity(point.problems, 'runner problem')} ·{' '}
-                        {point.canceled} canceled
+                        {formatCount(point.succeeded)} succeeded · {quantity(point.failed, 'job failure')} ·{' '}
+                        {quantity(point.problems, 'runner problem')} · {formatCount(point.canceled)} canceled
                     </span>
                 </div>
             </CardContent>

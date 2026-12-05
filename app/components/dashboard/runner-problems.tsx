@@ -12,7 +12,7 @@ import { Icon } from '~/components/ui/icon';
 import { cost, costHelp, isProblem, money, problemReasons, totalCost, type ProblemLaunch, type ProblemReason, type Records } from '~/lib/activity';
 import { instanceSpec, profileText } from '~/lib/cloudflare';
 import { useDates } from '~/lib/dates';
-import { duration, secondsBetween } from '~/lib/jobs';
+import { duration, formatCount, secondsBetween } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 import { isUpdating } from '~/lib/updating';
 import { runnerOutputQuery } from '~/lib/snapshot';
@@ -127,7 +127,7 @@ export function RunnerProblems({ records, jobs, snapshotAt }: { records: Records
                         return (
                             <div key={key} className="bg-muted flex flex-col justify-between rounded-lg p-2.5 last:col-span-2">
                                 <dt className="text-muted-foreground text-xs">{problemReasons[key].label}</dt>
-                                <dd className="mt-1 text-xl font-semibold tabular-nums">{matching.length}</dd>
+                                <dd className="mt-1 text-xl font-semibold tabular-nums">{formatCount(matching.length)}</dd>
                                 <dd className="text-muted-foreground text-xs tabular-nums">{money(totalCost(matching, snapshotAt))}</dd>
                             </div>
                         );
