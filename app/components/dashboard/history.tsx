@@ -297,7 +297,7 @@ function JobTable({ rows, days, ...card }: JobTableProps): ReactNode {
         <TableCard
             title="Recent jobs"
             none={`No finished jobs ${periodPhrase(days)}.`}
-            unmatched="No jobs match these filters in this period."
+            unmatched={`No jobs match these filters ${periodPhrase(days)}.`}
             noun="job"
             data={rows?.jobs}
             columns={columns}
@@ -378,7 +378,7 @@ export function History({ view, onViewChange, rows, days, ...card }: HistoryProp
             key={view}
             title="Recent pull requests"
             none={`No pull requests ${periodPhrase(days)}.`}
-            unmatched="No pull requests match these filters in this period."
+            unmatched={`No pull requests match these filters ${periodPhrase(days)}.`}
             noun="row"
             data={rows?.changes}
             columns={columns}

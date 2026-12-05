@@ -162,8 +162,8 @@ test('an empty history says whether a filter emptied it, and only rows get a pag
     const none: HistoryRows = { view: 'pulls', snapshotAt: '2026-12-01T12:00:00Z', changes: [], jobs: [] };
     expect(show(none, 'pulls')).toContain('No pull requests in the last 7 days.');
     expect(show(none, 'jobs')).toContain('No finished jobs in the last 7 days.');
-    expect(show(none, 'pulls', 'Failed', 1)).toContain('No pull requests match these filters in this period.');
-    expect(show(none, 'jobs', 'Canceled')).toContain('No jobs match these filters in this period.');
+    expect(show(none, 'pulls', 'Failed', 1)).toContain('No pull requests match these filters today.');
+    expect(show(none, 'jobs', 'Canceled')).toContain('No jobs match these filters in the last 7 days.');
     expect(show(none, 'jobs', undefined, 1)).toContain('No finished jobs today.');
     for (const markup of [show(none, 'pulls'), show(undefined, 'pulls')]) expect(markup).not.toContain('History pages');
     expect(render('jobs')).toContain('History pages');
