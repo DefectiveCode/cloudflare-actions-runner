@@ -363,3 +363,12 @@ test('deleting a repository removes its jobs from the index', async () => {
     expect([await indexed('narwhal'), await indexed('tusk polish'), (await indexed('acme/widgets')) > 0]).toEqual([0, 0, true]);
     await sql.exec('DELETE FROM jobs WHERE repo_id = 99');
 });
+
+test('a hash number ranks that exact pull request ahead of a newer longer one', async () => {
+    await seed(3200, { pr: 432, title: 'Older', branch: 'a' });
+    await seed(3201, { pr: 4321, title: 'Newer', branch: 'b' });
+    const { pullRequests, runs } = await search('#432');
+    expect(pullRequests.map(({ prNumber }) => prNumber)).toEqual([432, 4321]);
+    expect(runIds(runs)).toEqual([3200, 3201]);
+    await unseed();
+});
