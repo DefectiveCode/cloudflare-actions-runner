@@ -11,9 +11,8 @@ const themes = [
 
 type Theme = (typeof themes)[number][0];
 
-const forced = { light: '@media not all', dark: '@media all' };
-
-export const themed = (html: string, theme: Theme) => html.replaceAll('@media (prefers-color-scheme: dark)', forced[theme]);
+export const themed = (html: string, theme: Theme) =>
+    html.replaceAll('@media (prefers-color-scheme: dark)', theme === 'dark' ? '@media all' : '@media not all');
 
 export function EmailsSection(): ReactNode {
     const [theme, setTheme] = useState<Theme>('light');
