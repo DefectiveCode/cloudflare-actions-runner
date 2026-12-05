@@ -31,6 +31,7 @@ export function DailyChart({ series, days, timeZone }: { series: readonly Bucket
     const index = found === -1 ? points.length - 1 : found;
     const point = points[index];
     const title = days === 1 ? 'Hour by hour' : 'Day by day';
+    const idle = points.every(({ run, problems, cost }) => !run && !problems && !cost);
     const select = ({ activeTooltipIndex }: MouseHandlerDataParam) => {
         if (activeTooltipIndex != null) setSelected(points[Number(activeTooltipIndex)].at);
     };
@@ -86,7 +87,7 @@ export function DailyChart({ series, days, timeZone }: { series: readonly Bucket
                                     minTickGap={12}
                                 />
                                 <YAxis
-                                    width={measure === 'cost' ? 44 : 28}
+                                    width="auto"
                                     allowDecimals={measure === 'cost'}
                                     tickFormatter={measure === 'cost' ? money : formatCount}
                                     axisLine={false}
