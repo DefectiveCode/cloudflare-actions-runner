@@ -1,6 +1,6 @@
 import { redirect } from '@tanstack/react-router';
 import { installedPath, manifestCallbackPath, webhookPath } from '../lib/github-app';
-import { emailPaths, reportTypes, type LinkPurpose } from '../lib/email';
+import { emailPaths, type LinkPurpose } from '../lib/email';
 import { artifactPattern } from '../lib/graph';
 import { authPath, livePath, signInPath } from '../lib/session';
 import { accessRefusal } from './access';
@@ -26,21 +26,6 @@ async function artifact(request: Request, env: Env, [, repoId, artifactId]: RegE
     const location = source && (await artifactLocation(await connectGitHub(source.credentials).octokit(), source.repository, Number(artifactId)));
     if (!location) return refuse('That artifact is not available. It may have expired.', 404);
     return new Response(null, { status: 302, headers: { Location: location, 'Cache-Control': 'no-store' } });
-}
-
-async function emailPreview(request: Request, env: Env) {
-    const { origin, searchParams } = new URL(request.url);
-    const viewer = await member(request, env);
-    if (!viewer) return seeOther(signInPath);
-    if (viewer.role !== 'admin') return refuse('Only an admin can preview emails.', 403);
-    const type = reportTypes.find((name) => name === searchParams.get('type'));
-    if (!type) return refuse(`Choose a type: ${reportTypes.join(', ')}.`, 404);
-    const { renderPreview } = await import('./email-preview');
-    const preview = await renderPreview(type, origin);
-    const plain = searchParams.get('format') === 'text';
-    return new Response(plain ? `Subject: ${preview.subject}\n\n${preview.text}` : preview.html, {
-        headers: { 'Content-Type': `text/${plain ? 'plain' : 'html'}; charset=utf-8`, 'Cache-Control': 'no-store' },
-    });
 }
 
 const linkPurposes: Record<string, LinkPurpose> = { [emailPaths.verify]: 'verify', [emailPaths.unsubscribe]: 'unsubscribe' };
@@ -93,7 +78,6 @@ export async function route(request: Request, env: Env, fallback: (request: Requ
     const refusal = await accessRefusal(request, env);
     if (refusal) return refuse(refusal, 403);
     if ((pathname === manifestCallbackPath || pathname === installedPath) && request.method === 'GET') return github(request, env);
-    if (pathname === emailPaths.preview && request.method === 'GET') return emailPreview(request, env);
     if (pathname.startsWith(`${authPath}/`)) return request.method === 'GET' ? installation(env).fetch(request) : fromThisOrigin(request, env);
     if (pathname === livePath && request.headers.get('Upgrade') === 'websocket') return fromThisOrigin(request, env);
     const download = request.method === 'GET' && pathname.match(artifactPattern);

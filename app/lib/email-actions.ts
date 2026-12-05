@@ -12,7 +12,13 @@ const address = z.string().trim().pipe(z.email('Enter an email address.'));
 
 export const addressSchema = z.object({ address });
 
-const domain = z.string().trim().toLowerCase().regex(z.regexes.domain, 'Enter a domain, such as runners.example.com.');
+const domainMessage = 'Enter a domain, such as runners.example.com.';
+
+const domain = z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(z.hostname(domainMessage).refine((host) => host.includes('.') && !host.endsWith('.'), domainMessage));
 
 export const senderSchema = z.object({ domain, timeZone: z.string().refine(isTimeZone, 'Unknown time zone.') });
 

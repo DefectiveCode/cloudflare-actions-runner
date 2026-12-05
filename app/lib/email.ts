@@ -22,7 +22,6 @@ export const emailPaths = {
     verify: '/email/verify',
     unsubscribe: '/email/unsubscribe',
     logo: '/email/mark.png',
-    preview: '/settings/email/preview',
 } as const;
 
 export type LinkPurpose = 'verify' | 'unsubscribe';
