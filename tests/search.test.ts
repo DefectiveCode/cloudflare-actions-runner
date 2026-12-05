@@ -303,12 +303,11 @@ test('any three characters of a branch, title, name or actor are found through t
     await unseed();
 });
 
-test('within a match tier the closer text ranks first, and equal text ranks newest first', async () => {
+test('a better match tier ranks first, and within a tier the newest does, however close its text', async () => {
     await seed(3110, { name: 'quokka', branch: 'b1' });
-    await seed(3111, { name: 'run the very long quokka compatibility matrix across every supported platform', branch: 'b2' });
-    await seed(3112, { name: 'a quokka', branch: 'b3' });
-    await seed(3113, { name: 'a quokka', branch: 'b4' });
-    expect(jobIds((await search('quokka')).jobs)).toEqual([3110, 3113, 3112, 3111]);
+    await seed(3111, { name: 'a quokka', branch: 'b2' });
+    await seed(3112, { name: 'run the very long quokka compatibility matrix across every supported platform', branch: 'b3' });
+    expect(jobIds((await search('quokka')).jobs)).toEqual([3110, 3112, 3111]);
     await unseed();
 });
 

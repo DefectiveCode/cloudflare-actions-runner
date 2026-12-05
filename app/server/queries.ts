@@ -625,20 +625,20 @@ function ranked(kind: SearchKind) {
             WHERE score IS NOT NULL
         )
         WHERE position = 1
-        ORDER BY score, relevance, queuedAt DESC, runId DESC, jobId DESC
+        ORDER BY score, queuedAt DESC, runId DESC, jobId DESC
         LIMIT ${searchLimits[kind]}
     )`;
 }
 
 const matched = `hits AS MATERIALIZED (
-        SELECT rowid AS id, bm25(job_search) AS relevance FROM job_search WHERE job_search MATCH ?3
+        SELECT rowid AS id FROM job_search WHERE job_search MATCH ?3
     ), `;
 
 const searchStatement = (folds: number[][], indexed: boolean) => `WITH ${indexed ? matched : ''}eligible AS (
         SELECT jobs.repo_id AS repoId, jobs.run_id AS runId, jobs.job_id AS jobId, jobs.queued_at AS queuedAt,
             repositories.full_name AS repository, COALESCE(${branch}, '') AS branch, COALESCE(${commit}, '') AS sha,
             COALESCE(jobs.workflow_name, '') AS workflow, COALESCE(jobs.name, '') AS name, COALESCE(runs.title, '') AS title,
-            COALESCE(runs.actor, '') AS actor, runs.pr_number AS prNumber, ${indexed ? 'hits.relevance' : '0'} AS relevance
+            COALESCE(runs.actor, '') AS actor, runs.pr_number AS prNumber
         FROM ${indexed ? 'hits CROSS JOIN jobs ON jobs.rowid = hits.id' : 'jobs'}
         ${jobJoins}
         WHERE (jobs.job_id, jobs.attempt) NOT IN (SELECT value ->> 0, value ->> 1 FROM json_each(?2)) AND ${notSkipped}
