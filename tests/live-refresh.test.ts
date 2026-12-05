@@ -22,7 +22,7 @@ async function page() {
             },
         }).subscribe(() => {});
     observe('graph', [...liveKeys.runGraph, 5, 42], {});
-    observe('records', [...liveKeys.runRecords], {});
+    observe('records', [...liveKeys.runRecordsFor(5, 42)], {});
     observe('workflows', [...liveKeys.runWorkflows, 5, 42], [{ runId: 42 }, { runId: 43 }]);
     await Bun.sleep(5);
     started.length = 0;
@@ -57,6 +57,10 @@ test('signals for other runs and coordinator changes fetch nothing on the run pa
     await Bun.sleep(1100);
     await signal(42, 4);
     expect([count('graph'), count('records'), count('workflows')]).toEqual([1, 0, 2]);
+    await live.message(encodeInvalidation([liveKeys.runRecordsFor(5, 99)], 5));
+    expect(count('records')).toBe(0);
+    await live.message(encodeInvalidation([liveKeys.runRecordsFor(5, 42)], 6));
+    expect(count('records')).toBe(1);
     client.clear();
 });
 

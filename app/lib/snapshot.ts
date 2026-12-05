@@ -123,9 +123,10 @@ export const searchQuery = (query: string) =>
         placeholderData: keepPreviousData,
     });
 
-export const runRecordsQuery = () =>
+export const runRecordsQuery = (repoId: number, runId: number) =>
     queryOptions({
-        queryKey: liveKeys.runRecords,
+        queryKey: liveKeys.runRecordsFor(repoId, runId),
         queryFn: () => getSnapshot({ data: { days: historyPeriod } }),
         refetchInterval: fallbackRefetchMs,
+        placeholderData: keepPreviousData,
     });

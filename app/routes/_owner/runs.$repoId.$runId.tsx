@@ -39,7 +39,7 @@ const tab =
 function Run(): ReactNode {
     const { repoId, runId } = Route.useParams();
     const { data, error } = useQuery(runGraphQuery(repoId, runId));
-    const { data: snapshot } = useQuery(runRecordsQuery());
+    const { data: snapshot } = useQuery(runRecordsQuery(repoId, runId));
     const { data: workflows } = useQuery(runWorkflowsQuery(repoId, runId));
     const navigate = Route.useNavigate();
     const current = data && displayState(runState(data.run, jobsOf(data)));

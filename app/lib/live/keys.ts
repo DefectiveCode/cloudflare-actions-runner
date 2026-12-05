@@ -8,6 +8,7 @@ export const liveKeys = {
     board: ['board'],
     limits: ['limits'],
     runRecords: ['run-records'],
+    runRecordsFor: (repoId: number, runId: number) => ['run-records', repoId, runId] as const,
     runGraph: ['run-graph'],
     runWorkflows: ['run-workflows'],
     runSignals: ['run-signal'],

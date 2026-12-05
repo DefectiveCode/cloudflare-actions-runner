@@ -461,7 +461,10 @@ export class Coordinator extends DurableObject<Env> {
             const headSha = readRunCommit(this.ctx.storage.sql, repository.id, job.run_id);
             if (headSha) noteCommit(this.ctx.storage, repository.id, headSha);
         });
-        if (recorded) this.changed();
+        if (recorded) {
+            this.changed();
+            this.publishRecords(repository.id, job.run_id);
+        }
         await this.closeAll(mismatched);
         await this.reconcile();
     }
@@ -476,7 +479,10 @@ export class Coordinator extends DurableObject<Env> {
             const completed = run.status === 'completed' ? { runId: run.id, attempt: run.run_attempt } : undefined;
             noteCommit(this.ctx.storage, repository.id, run.head_sha, completed);
         });
-        if (recorded) this.changed();
+        if (recorded) {
+            this.changed();
+            this.publishRecords(repository.id, run.id);
+        }
         this.signalRun(repository.id, run.id);
         await this.closeAll(blocked);
         await this.reconcile();
@@ -744,6 +750,22 @@ export class Coordinator extends DurableObject<Env> {
     protected publishApp() {
         this.publishLive(appKeys, 'everyone');
         this.publishLive(appAdminKeys, 'admins');
+    }
+
+    protected publishRecords(repoId: number, runId: number) {
+        this.publishLive([liveKeys.runRecordsFor(repoId, runId)], 'everyone');
+    }
+
+    protected publishClaimedRecords(name: string) {
+        const claimed = this.ctx.storage.sql
+            .exec<{ repo_id: number; run_id: number }>(
+                `SELECT DISTINCT jobs.repo_id, jobs.run_id FROM launches
+                JOIN jobs ON jobs.repo_id = launches.repo_id AND jobs.runner_id = launches.runner_id
+                WHERE launches.name = ? AND launches.claimed_at IS NOT NULL`,
+                name
+            )
+            .toArray();
+        for (const { repo_id, run_id } of claimed) this.publishRecords(repo_id, run_id);
     }
 
     protected signalRun(repoId: number, runId: number) {
@@ -1165,6 +1187,7 @@ export class Coordinator extends DurableObject<Env> {
         });
         this.changed();
         this.publishLive([liveKeys.runnerOutput], 'everyone');
+        this.publishClaimedRecords(name);
     }
 
     protected countFailure({ repo_id, label, runner_id, launched_at, claimed_at, stop_reason, cleanup }: ClosedLaunch) {

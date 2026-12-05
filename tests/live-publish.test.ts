@@ -166,6 +166,7 @@ test('email changes reach their owner, sender changes everyone, and send problem
 test('limits, webhooks, runner reports, alarm passes and app changes publish what they write', async () => {
     const { runtime, base, owner, sql, heard, heardByViewers } = await installation();
     const run = `run-signal/${repository.id}/42`;
+    const records = `run-records/${repository.id}/42`;
     const done = {
         ...workflowJob,
         status: 'completed',
@@ -180,10 +181,10 @@ test('limits, webhooks, runner reports, alarm passes and app changes publish wha
     );
     expect(await heard(() => owner.saveLimits('session-vic', releaseLimits))).toEqual(quiet);
     expect(await heard(() => webhook('workflow_job', 'job', { action: 'completed', workflow_job: done }), 1300)).toEqual(
-        everyone(...[...activity, run].sort())
+        everyone(...[...activity, records, run].sort())
     );
     expect(await heard(() => webhook('workflow_run', 'run', { action: 'requested', workflow_run: workflowRun }), 1300)).toEqual(
-        everyone(...[...activity, run].sort())
+        everyone(...[...activity, records, run].sort())
     );
     expect(
         await heard(
@@ -218,11 +219,12 @@ test('limits, webhooks, runner reports, alarm passes and app changes publish wha
 
     await owner.idle();
     await insert('runner-b', 6);
-    await sql.exec("UPDATE launches SET stop_by = 1 WHERE name = 'runner-b'");
+    await sql.exec("UPDATE launches SET stop_by = 1, claimed_at = 1 WHERE name = 'runner-b'");
+    await sql.exec('UPDATE jobs SET runner_id = 6 WHERE job_id = 24');
     await owner.makeTickDue();
     await heard(() => {}, 1300);
     const pass = await heard(() => owner.tick(), 1300);
-    expect(pass.viewer.filter((key) => !key.startsWith('run-signal'))).toEqual([...activity, 'runner-output'].sort());
+    expect(pass.viewer.filter((key) => !key.startsWith('run-signal'))).toEqual([...activity, records, 'runner-output'].sort());
     expect(pass.other).toEqual(pass.viewer);
 
     await sql.exec('UPDATE app SET installation_id = 99, private_key = ?', privateKey('pkcs8'));
