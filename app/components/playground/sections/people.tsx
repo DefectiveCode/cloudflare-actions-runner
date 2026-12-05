@@ -81,7 +81,7 @@ export function SearchSection(): ReactNode {
 export function ChromeSection(): ReactNode {
     return (
         <Fixtures>
-            <Specimen title="Header and footer pieces" note="The account menu shows from 768px up, the mobile menu below it. Sign out here is real.">
+            <Specimen title="Header and footer pieces" note="The account menu shows from 768px up, the mobile menu below it.">
                 <div className="bg-card flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
                     <Brand />
                     <div className="flex items-center gap-2">

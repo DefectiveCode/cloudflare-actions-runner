@@ -49,6 +49,7 @@ const { QueryClient } = await import('@tanstack/react-query');
 const { TooltipProvider } = await import('../app/components/ui/tooltip');
 const { Isolated } = await import('../app/components/playground/isolated');
 const { sections } = await import('../app/components/playground/sections');
+const { authClient } = await import('../app/lib/auth-client');
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -60,8 +61,6 @@ const press = (element: HTMLElement) => {
     }
     element.click();
 };
-
-const signOut = (element: Element) => element.textContent?.trim() === 'Sign out';
 
 test('rendering and clicking through the playground calls no server function and sends no request', async () => {
     const host = document.body.appendChild(document.createElement('div'));
@@ -91,7 +90,7 @@ test('rendering and clicking through the playground calls no server function and
     };
     const use = async (element: HTMLElement) => {
         const key = kind(element);
-        if (seen.has(key) || !element.isConnected || signOut(element)) return false;
+        if (seen.has(key) || !element.isConnected) return false;
         seen.add(key);
         press(element);
         await settle();
@@ -148,16 +147,6 @@ test('rendering and clicking through the playground calls no server function and
     expect(requests).toEqual([]);
     expect(followed).toEqual([]);
 
-    createRoot(host).render(
-        <TooltipProvider>
-            <Isolated context={context} content={sections.find(([id]) => id === 'chrome')![2]} />
-        </TooltipProvider>
-    );
-    while (!host.querySelector('[aria-label="Account menu"]')) await settle();
-    const account = host.querySelector<HTMLElement>('[aria-label="Account menu"]')!;
-    press(account);
-    await settle();
-    press([...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find(signOut)!);
-    while (!requests.length) await settle();
+    await authClient.signOut();
     expect(requests).toEqual([expect.stringContaining('/api/auth/sign-out')]);
 }, 600_000);

@@ -41,7 +41,7 @@ export function AccountMenu(): ReactNode {
                 <DropdownMenuItem asChild className="min-h-10">
                     <Link to={pages.settings.to}>{pages.settings.title}</Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem className="min-h-10" onSelect={() => void leave()}>
+                <DropdownMenuItem className="min-h-10" onSelect={() => leave()}>
                     Sign out
                 </DropdownMenuItem>
             </DropdownMenuContent>
