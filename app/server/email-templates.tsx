@@ -145,7 +145,9 @@ const Action = ({ href, children }: { href: string; children: ReactNode }): Reac
     </Button>
 );
 
-function DataTable({ columns, rows }: { columns: readonly string[]; rows: readonly (readonly ReactNode[])[] }): ReactNode {
+type DataTableProps = { columns: readonly string[]; rows: readonly (readonly ReactNode[])[]; breakFirst?: boolean };
+
+function DataTable({ columns, rows, breakFirst = true }: DataTableProps): ReactNode {
     return (
         <table data-text-format="dataTable" width="100%" cellPadding={0} cellSpacing={0} style={{ borderCollapse: 'collapse' }}>
             <thead>
@@ -161,7 +163,11 @@ function DataTable({ columns, rows }: { columns: readonly string[]; rows: readon
                 {rows.map((row, index) => (
                     <tr key={index}>
                         {row.map((value, column) => (
-                            <td key={columns[column]} className="ink rule" style={column ? cell : { ...cell, wordBreak: 'break-word' }}>
+                            <td
+                                key={columns[column]}
+                                className="ink rule"
+                                style={column || !breakFirst ? cell : { ...cell, wordBreak: 'break-word' }}
+                            >
                                 {value}
                             </td>
                         ))}
@@ -240,6 +246,7 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
                 {headline(current)}.
             </Text>
             <DataTable
+                breakFirst={false}
                 columns={['', `This ${unit}`, `Previous ${unit}`, 'Change']}
                 rows={metrics(current, previous).map(([label, value, before, change]) => [
                     label,
