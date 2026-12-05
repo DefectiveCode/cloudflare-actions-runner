@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { pages } from '../app/lib/pages';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import type { Miniflare } from 'miniflare';
@@ -278,8 +279,10 @@ test('viewers read everything and every mutation refuses them on the server', as
     for (const path of ['/', '/health', '/builder']) expect([path, (await page(path, viewer))[0]]).toEqual([path, 200]);
     expect((await server('getSnapshot', viewer, 'GET', { days: 7 })).status).toBe(200);
     expect((await server('getLimits', viewer, 'GET')).status).toBe(200);
-    expect((await page('/settings/limits', viewer)).slice(0, 2)).toEqual([307, '/']);
-    expect((await page('/settings/limits', admin))[0]).toBe(200);
+    for (const { to, admin: adminPage } of Object.values(pages)) {
+        expect([to, (await page(to, viewer))[0]]).toEqual([to, adminPage ? 307 : 200]);
+        expect([to, (await page(to, admin))[0]]).toEqual([to, 200]);
+    }
 }, 90_000);
 
 test('the last admin stays, and removing a member revokes their sessions and socket', async () => {

@@ -8,6 +8,7 @@ import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { Logo } from '~/components/ui/logo';
 import { productName } from '~/lib/brand';
+import { pages } from '~/lib/pages';
 
 export function Brand(): ReactNode {
     return (
@@ -30,7 +31,7 @@ function Actions(): ReactNode {
     return (
         <>
             <Button asChild variant="outline" className="hidden min-h-10 md:inline-flex">
-                <Link to="/builder">Workflow builder</Link>
+                <Link to={pages.builder.to}>{pages.builder.title}</Link>
             </Button>
             <JobSearch />
             <AccountMenu />
