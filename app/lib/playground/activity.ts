@@ -1,11 +1,11 @@
 import type { Bucket, Change, Health, Installation, Spending } from '../activity';
-import type { Limits } from '../limits';
+import { releaseLimits } from '../limits';
 import type { ProductUpdate } from '../product';
 import type { HistoryRows } from '../search';
 import { job, launch, longJob, pullRequest } from './jobs';
 import { day, iso, longBranch, longRepository, longTitle, now, sha } from './names';
 
-export const limits: Limits = { concurrent: 2, unclaimed: 5, lifetime: 60, retries: 3, forks: false, spendingCap: null };
+export const limits = releaseLimits;
 
 export const timeZone = 'America/Argentina/ComodRivadavia';
 

@@ -1,8 +1,9 @@
 import { defaultBoardQuery, type Board, type BoardCard, type BoardRow, type PullRequest, type Snapshot } from '../activity';
+import { releaseLimits } from '../limits';
 import { finishedRow, longJob, pullRequest, queuedRow, runningRow, usual } from './jobs';
 import { longBranch, longTitle, unbroken } from './names';
 
-export const boardLimits: Snapshot['limits'] = { concurrent: 5, unclaimed: 5, lifetime: 60, retries: 3, forks: false, spendingCap: 25 };
+export const boardLimits: Snapshot['limits'] = { ...releaseLimits, concurrent: 5, spendingCap: 25 };
 
 const card = (key: string, rows: readonly BoardRow[], pull: PullRequest | null = pullRequest): BoardCard => ({
     key,
