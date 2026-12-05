@@ -5,6 +5,7 @@ import { useIsAdmin } from '~/lib/member';
 
 const pages = [
     ['/settings', 'Your settings'],
+    ['/settings/limits', 'Limits'],
     ['/settings/installation', 'Installation'],
 ] as const;
 

@@ -64,6 +64,8 @@ Install the app on the repositories that may use these runners. You can change t
 
 ## Set runner limits
 
+Admins change these under **Settings → Limits** (`/settings/limits`). The setup guide shows the same form.
+
 | Limit              | Default | Minimum | What it means                                                                                         |
 | ------------------ | ------- | ------- | ----------------------------------------------------------------------------------------------------- |
 | Concurrent runners | 2       | 1       | Runner containers that can exist at the same time. Other jobs wait in the queue.                      |

@@ -278,8 +278,8 @@ test('viewers read everything and every mutation refuses them on the server', as
     for (const path of ['/', '/health', '/builder']) expect([path, (await page(path, viewer))[0]]).toEqual([path, 200]);
     expect((await server('getSnapshot', viewer, 'GET', { days: 7 })).status).toBe(200);
     expect((await server('getLimits', viewer, 'GET')).status).toBe(200);
-    expect((await page('/', viewer))[2]).not.toContain('Runner limits');
-    expect((await page('/', admin))[2]).toContain('Runner limits');
+    expect((await page('/settings/limits', viewer)).slice(0, 2)).toEqual([307, '/']);
+    expect((await page('/settings/limits', admin))[0]).toBe(200);
 }, 90_000);
 
 test('the last admin stays, and removing a member revokes their sessions and socket', async () => {

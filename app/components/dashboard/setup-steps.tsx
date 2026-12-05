@@ -16,7 +16,7 @@ import { appEvents, appInstallUrl, appPermissions } from '~/lib/github-app';
 import { quantity } from '~/lib/jobs';
 import { startInstallation } from '~/lib/snapshot';
 import type { Installation } from '~/lib/activity';
-import { limitsIntro, type Limits } from '~/lib/limits';
+import { forks, limitsIntro, type Limits } from '~/lib/limits';
 import type { Onboarding } from '~/lib/onboarding';
 
 const details: Record<string, string> = {
@@ -143,8 +143,11 @@ export function RepositoriesStep({
                 <InstallButton />
             )}
             <p className="text-muted-foreground border-t pt-4 text-xs">
-                Jobs from forked pull requests get no runner unless you allow them under runner limits. Contributor approval stays in GitHub, under
-                each repository's Settings → Actions → General.
+                Jobs from forked pull requests get no runner unless you allow them under{' '}
+                <Link to="/settings/limits" hash={`limit-${forks.name}`} className="underline underline-offset-4">
+                    runner limits
+                </Link>
+                . Contributor approval stays in GitHub, under each repository's Settings → Actions → General.
             </p>
         </>
     );
