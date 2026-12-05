@@ -10,6 +10,7 @@ import { Skeleton } from '~/components/ui/skeleton';
 import { useDates } from '~/lib/dates';
 import { useIsAdmin } from '~/lib/member';
 import { matchingPages } from '~/lib/pages';
+import { preselected } from '~/lib/preselection';
 import { searchSchema, type SearchHit, type SearchResults } from '~/lib/search';
 import { searchQuery } from '~/lib/snapshot';
 import { cn } from '~/lib/utils';
@@ -84,9 +85,11 @@ export function JobSearch(): ReactNode {
     const matched = matchingPages(query, useIsAdmin());
     const apple = useSyncExternalStore(subscribe, isApple, () => true);
     const { data: found, isPending, isError, isPlaceholderData } = useQuery({ ...searchQuery(query), enabled: open });
-    const firstPage = matched[0]?.to;
-    const firstHit = found && searchGroups.flatMap((group) => found[group.key].map((hit) => hitKey(group, hit)))[0];
-    const first = firstPage ?? (isPlaceholderData ? undefined : firstHit);
+    const hits =
+        found && !isPlaceholderData
+            ? searchGroups.flatMap((group) => found[group.key].map((hit) => ({ ...hit, key: hitKey(group, hit) })))
+            : undefined;
+    const first = preselected(query, matched, hits);
     useEffect(() => {
         if (first) setSelected(first);
     }, [first, query]);
