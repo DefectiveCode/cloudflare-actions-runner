@@ -21,8 +21,6 @@ function collapsed(keys: readonly LiveKey[]) {
     return [everyKey, ...keys.filter(([head]) => head === sessionKey[0])];
 }
 
-export const noPublish = (_reason: string) => {};
-
 export function createPublisher<Key extends LiveKey>({ recipients, windows = {} }: Options) {
     const pending = new Map<string, Key[]>();
 

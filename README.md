@@ -52,7 +52,7 @@ To make a new page live:
 
 The audience is `'everyone'`, `'admins'` or `{ users: [userId] }`. It must not be wider than who may read the query, and a key may carry only ids that audience can already see. For data that belongs to one person, send the bare key to `{ users: [userId] }`. When a write changes what someone may see, such as their role, also publish `liveKeys.session` to them; their page reloads its route context.
 
-A write no query reads says so with `noPublish('why')`. Data that changes with time alone, such as accruing cost, keeps a `refetchInterval`. Cover a new publish in `tests/live-publish.test.ts`, which asserts what an admin, a viewer and another member each receive.
+Data that changes with time alone, such as accruing cost, keeps a `refetchInterval`. Cover a new publish in `tests/live-publish.test.ts`, which asserts what an admin, a viewer and another member each receive.
 
 `app/lib/live/client.ts`, `use-live-socket.ts`, `protocol.ts` and `app/server/live.ts` know nothing about this app's features; keep it that way.
 

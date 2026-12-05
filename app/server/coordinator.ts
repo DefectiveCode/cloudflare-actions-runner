@@ -26,7 +26,7 @@ import { invite, rateLimit, session, user, verification } from './auth-schema';
 import { noteCommit, pruneChecks, publishChecks } from './checks';
 import { convertStoredSender, Mailer } from './email';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, rateLimitDelay, type GitHubClient } from './github';
-import { createPublisher, noPublish, type Recipient } from './live';
+import { createPublisher, type Recipient } from './live';
 import { latestFork, readEstimates, readRunCommit, readRunnerOutput, readSnapshot, readSpending, readWorkflows, searchRecords } from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
 import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
@@ -202,10 +202,7 @@ export class Coordinator extends DurableObject<Env> {
         const auth = this.authFor(origin);
         if (pathname.startsWith(`${authPath}/`)) {
             const response = await auth.handler(request);
-            if (request.method !== 'GET') {
-                this.liveSockets();
-                noPublish('Signing out and revoking sessions close the affected sockets');
-            }
+            if (request.method !== 'GET') this.liveSockets();
             return response;
         }
         const found = await auth.api.getSession({ headers: request.headers });
@@ -252,7 +249,6 @@ export class Coordinator extends DurableObject<Env> {
         const claim = this.ctx.storage.transactionSync(() => (isClaimed(this.db) ? null : startClaim(this.db, code)));
         if (!claim) return { error: 'refused' };
         this.ctx.storage.sql.exec('DELETE FROM attempts WHERE key = ?', key);
-        noPublish('Setup codes and claims are read only by signed-out pages, which have no socket');
         return claim;
     }
 
@@ -374,7 +370,6 @@ export class Coordinator extends DurableObject<Env> {
             purpose,
             now + githubStateMs
         );
-        noPublish('GitHub setup states are read only by the callback that consumes them');
         return state;
     }
 
@@ -572,7 +567,6 @@ export class Coordinator extends DurableObject<Env> {
 
     async saveRunnerLog(name: string, log: string) {
         this.ctx.storage.sql.exec('UPDATE launches SET log = ? WHERE name = ? AND stopped_at IS NULL', log, name);
-        noPublish('A running launch’s log is not shown; closing the launch publishes it');
     }
 
     async recordDownload(name: string, version: string, downloaded: boolean) {
@@ -815,7 +809,6 @@ export class Coordinator extends DurableObject<Env> {
         }
         const uninstalled = await this.registeredApp();
         this.closeSockets(this.ctx.getWebSockets());
-        noPublish('Uninstalling signs every socket out');
         await this.ctx.storage.deleteAlarm();
         await this.ctx.storage.deleteAll();
         this.migrateStorage();
@@ -838,7 +831,6 @@ export class Coordinator extends DurableObject<Env> {
         this.ctx.storage.sql.exec(
             "UPDATE launches SET log = NULL, exit_detail = NULL WHERE stop_reason = 'completed' AND (log IS NOT NULL OR exit_detail IS NOT NULL)"
         );
-        noPublish('Pruned check records and completed launches’ output are never shown');
         if (tickDue) this.checkReleases();
         if (tickDue) await this.redeliverMissed().catch((error) => console.error('Missed webhooks were not redelivered', error));
         if (tickDue)
@@ -875,7 +867,6 @@ export class Coordinator extends DurableObject<Env> {
             );
         }
         kv.put('deliveries', progress);
-        noPublish('Redelivery progress is internal; redelivered webhooks publish themselves');
     }
 
     protected checkReleases() {
