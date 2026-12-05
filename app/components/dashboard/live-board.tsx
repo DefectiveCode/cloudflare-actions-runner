@@ -13,7 +13,7 @@ import { profileText } from '~/lib/cloudflare';
 import { lifetimeWarning, progressOf, progressText } from '~/lib/estimate';
 import { branchUrl, duration, elapsedMs, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
 import { forks } from '~/lib/limits';
-import { useNow } from '~/lib/use-now';
+import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
 import {
     boardGroups,

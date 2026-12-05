@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { RunnerVersionStatus } from '~/components/dashboard/runner-version-status';
 import { Card } from '~/components/ui/card';
 import { ago, quantity } from '~/lib/jobs';
-import { useNow } from '~/lib/use-now';
+import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
 import type { Health, Installation } from '~/lib/activity';
 

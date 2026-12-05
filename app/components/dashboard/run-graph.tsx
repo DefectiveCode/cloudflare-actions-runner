@@ -26,7 +26,7 @@ import {
 import { combinedProgress } from '~/lib/estimate';
 import { openingViewport } from '~/lib/graph-viewport';
 import { duration, quantity, secondsBetween } from '~/lib/jobs';
-import { useNow } from '~/lib/use-now';
+import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
 
 const size = { width: 240, height: 76 };
