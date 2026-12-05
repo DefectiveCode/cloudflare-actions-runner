@@ -38,7 +38,11 @@ export function createLiveRefresh(client: QueryClient, router: Router, { keys: l
         const id = JSON.stringify(key);
         let entry = stamped.get(id);
         if (!entry) {
-            const run = throttle(() => void apply(client, key, stamped.get(id)!.at), minIntervalMs);
+            const run = throttle(() => {
+                if (watched(client, key)) return void apply(client, key, stamped.get(id)!.at);
+                run.cancel();
+                stamped.delete(id);
+            }, minIntervalMs);
             stamped.set(id, (entry = { at, run }));
         }
         entry.at = at;
@@ -53,13 +57,20 @@ export function createLiveRefresh(client: QueryClient, router: Router, { keys: l
     }
 
     let reconnecting: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
+
+    async function resync() {
+        await router.invalidate();
+        if (!disposed) await everything();
+    }
 
     return {
         reopened() {
             clearTimeout(reconnecting);
-            reconnecting = setTimeout(() => void router.invalidate().then(() => everything()), Math.random() * reconnectJitterMs);
+            reconnecting = setTimeout(() => void resync(), Math.random() * reconnectJitterMs);
         },
         dispose() {
+            disposed = true;
             clearTimeout(reconnecting);
             for (const { run } of stamped.values()) run.cancel();
             stamped.clear();
