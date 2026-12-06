@@ -57,12 +57,6 @@ const inline = (text: string) => text.replace(/\s+/g, ' ').replace(/[\\`*_[\]<>|
 const workflowLabel = ({ runId, jobs: [{ workflowName, workflowPath }] }: CheckRun) =>
     (workflowName || workflowPath).split('@')[0].replace(/^\.github\/workflows\//, '') || `Run ${runId}`;
 
-const explanations = {
-    success: 'Our runners did their part. Whether the workflows passed is reported by GitHub’s own checks.',
-    failure: 'A Cloudflare runner problem affected this commit. Failures in your own workflows are reported by GitHub’s own checks, not here.',
-    pending: 'This check follows our runners only. Whether the workflows pass is reported by GitHub’s own checks.',
-};
-
 const counted: Partial<Record<ReturnType<typeof outcomes>[number], string>> = {
     'Job failed': 'failed',
     'Runner problem': 'lost to a runner problem',
@@ -96,7 +90,7 @@ export function checkOutput({ runs, now, url }: CheckSource, { status, conclusio
     const heading = (run: CheckRun) => `${inline(workflowLabel(run))}${events.size > 1 && run.event ? ` (${inline(run.event)})` : ''}`;
     const groups = Object.values(groupBy(runs, heading));
     const page = `${url}/${checkRunId(runs)}`;
-    let summary = `## ${headline(runs, { status, conclusion }, again)}\n\n**[Open in ${productName} →](${page})**\n\n${explanations[conclusion ?? 'pending']}`;
+    let summary = `## ${headline(runs, { status, conclusion }, again)}\n\n**[Open in ${productName} →](${page})**`;
     const append = <T>(items: readonly T[], line: (item: T) => string, rest: (left: number) => string) => {
         for (const [index, item] of items.entries()) {
             const next = line(item);
