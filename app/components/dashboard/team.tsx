@@ -60,7 +60,7 @@ export function InviteForm({ app }: { app: Uninstalled['app'] }): ReactNode {
 
     return (
         <form noValidate onSubmit={send} className="space-y-3">
-            <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,20rem)_auto_auto] sm:justify-start">
+            <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto]">
                 <Field name="login" label="GitHub username" error={error} autoCapitalize="none" spellCheck={false} className="bg-card font-mono" />
                 <div className="space-y-1.5">
                     <p aria-hidden="true" className="text-sm leading-none font-medium">
@@ -68,7 +68,7 @@ export function InviteForm({ app }: { app: Uninstalled['app'] }): ReactNode {
                     </p>
                     <Segmented label="Role" value={role} options={roleOptions} onChange={setRole} className="h-11 *:grow" />
                 </div>
-                <Button type="submit" disabled={invite.isPending} className="h-11 px-6 sm:mt-5">
+                <Button type="submit" disabled={invite.isPending} className="h-11 px-6 md:mt-5">
                     Invite
                 </Button>
             </div>

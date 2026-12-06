@@ -96,6 +96,7 @@ function Repositories({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const [open, setOpen] = useState(false);
     const shown = repositories.slice(0, visibleRepositories);
     const rest = repositories.slice(visibleRepositories);
+    if (open && rest.length === 0) setOpen(false);
     return (
         <Card>
             <CardHeader className="flex-row items-baseline justify-between gap-3">
@@ -108,20 +109,22 @@ function Repositories({ snapshot }: { snapshot: Snapshot }): ReactNode {
                 <p className="text-muted-foreground text-sm">The repositories the GitHub App can run jobs for.</p>
                 {repositories.length > 0 && (
                     <Collapsible open={open} onOpenChange={setOpen} className="space-y-2">
-                        <ul aria-label="Repositories" className="divide-y rounded-lg border">
-                            {shown.map((repository) => (
-                                <RepositoryRow key={repository} repository={repository} snapshot={snapshot} />
-                            ))}
-                            <CollapsibleContent asChild>
-                                <li className="p-0">
-                                    <ul className="divide-y border-t">
+                        <div className="divide-y rounded-lg border">
+                            <ul aria-label="Repositories" className="divide-y">
+                                {shown.map((repository) => (
+                                    <RepositoryRow key={repository} repository={repository} snapshot={snapshot} />
+                                ))}
+                            </ul>
+                            {rest.length > 0 && (
+                                <CollapsibleContent forceMount className="data-[state=closed]:hidden">
+                                    <ul aria-label="More repositories" className="divide-y">
                                         {rest.map((repository) => (
                                             <RepositoryRow key={repository} repository={repository} snapshot={snapshot} />
                                         ))}
                                     </ul>
-                                </li>
-                            </CollapsibleContent>
-                        </ul>
+                                </CollapsibleContent>
+                            )}
+                        </div>
                         {rest.length > 0 && (
                             <CollapsibleTrigger asChild>
                                 <Button variant="link" className="h-auto min-h-11 px-0">

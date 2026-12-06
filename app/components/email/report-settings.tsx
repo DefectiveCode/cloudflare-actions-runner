@@ -86,7 +86,7 @@ export function ReportAddress({ settings }: { settings: EmailSettings }): ReactN
                     mutation.reset();
                     (event.target as HTMLInputElement).setCustomValidity('');
                 }}
-                className="max-w-sm space-y-3"
+                className="space-y-3"
             >
                 <Field
                     key={settings.address ?? settings.suggested}

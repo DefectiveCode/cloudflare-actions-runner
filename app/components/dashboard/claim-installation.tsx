@@ -18,7 +18,6 @@ function ClaimFrame({ description, children }: { description: ReactNode; childre
     return (
         <Shell signedIn={false}>
             <PageSection
-                className="max-w-2xl"
                 heading={
                     <div>
                         <h1 className="page-title">Claim this installation</h1>

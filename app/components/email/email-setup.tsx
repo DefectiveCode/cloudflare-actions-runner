@@ -150,7 +150,7 @@ function Sender({ settings, recipient }: { settings: EmailSettings; recipient: b
     }
     return (
         <>
-            <form onSubmit={submit} onInput={(event) => (event.target as HTMLInputElement).setCustomValidity('')} className="max-w-sm space-y-3">
+            <form onSubmit={submit} onInput={(event) => (event.target as HTMLInputElement).setCustomValidity('')} className="space-y-3">
                 <input type="hidden" name="timeZone" value={timeZone} />
                 <Field
                     name="domain"
@@ -273,9 +273,7 @@ export function EmailSetup(): ReactNode {
                     </Badge>
                 </p>
             )}
-            <div className="max-w-2xl">
-                <EmailSetupFlow query={query} />
-            </div>
+            <EmailSetupFlow query={query} />
         </SectionCard>
     );
 }

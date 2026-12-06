@@ -20,7 +20,7 @@ export function TimezonePicker({ value, label = 'Time zone', disabled, onChange 
                     aria-expanded={open}
                     aria-label={label}
                     disabled={disabled}
-                    className="min-h-11 w-full max-w-sm justify-between"
+                    className="min-h-11 w-full justify-between"
                 >
                     <span className="truncate">{value}</span>
                     <Icon name="chevron-down" size={12} />

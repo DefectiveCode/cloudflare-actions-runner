@@ -74,6 +74,17 @@ test('what is out of date comes first, then what is broken, then status, and the
 
 const named = (count: number) => Array.from({ length: count }, (_, index) => `acme/repo-${index + 1}`);
 
+test('the button follows the whole list, and the id it controls resolves while the rest is folded away', () => {
+    const many = render({ installation: installation({ repositories: named(8) }) });
+    expect(many.indexOf('acme/repo-8')).toBeGreaterThan(-1);
+    expect(many.indexOf('acme/repo-8')).toBeLessThan(many.indexOf('Show 3 more'));
+    const controls = many.match(/aria-controls="([^"]+)"/)![1];
+    expect(many).toMatch(new RegExp(`data-state="closed" id="${controls}" data-slot="collapsible-content" class="data-\\[state=closed\\]:hidden"`));
+    const few = render({ installation: installation({ repositories: named(5) }) });
+    expect(few).not.toContain('aria-controls');
+    expect(few).not.toContain('data-slot="collapsible-content"');
+});
+
 test('the first five repositories are always listed, and the rest sit behind a button that counts them', () => {
     const few = render({ installation: installation({ repositories: named(5) }) });
     for (const repository of named(5)) expect(few).toContain(repository);
