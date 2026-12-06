@@ -14,13 +14,13 @@ export function Field({
     className,
     ...props
 }: { name: string; label: string; hint?: ReactNode; error?: string; help?: ReactNode; status?: ReactNode } & ComponentProps<'input'>): ReactNode {
-    const described = [hint && `${name}-hint`, error && `${name}-error`].filter(Boolean).join(' ');
+    const described = [status && `${name}-status`, hint && `${name}-hint`, error && `${name}-error`].filter(Boolean).join(' ');
     return (
         <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <Label htmlFor={name}>{label}</Label>
                 {help && <Help field={label}>{help}</Help>}
-                {status}
+                {status && <span id={`${name}-status`}>{status}</span>}
             </div>
             <Input
                 id={name}

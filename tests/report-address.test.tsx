@@ -48,3 +48,13 @@ test('while email is off the badge waits but no link was sent, so there is no Re
     expect(markup).toContain('The test email includes your confirmation link.');
     expect(markup).not.toContain('Resend');
 });
+
+test('the input is described by the confirmation badge, so the state is announced on focus', () => {
+    const markup = render({ verified: false });
+    const described = /<input[^>]*aria-describedby="([^"]+)"/.exec(markup)![1].split(' ');
+    const id = described.find((value) => value.endsWith('-status'))!;
+    expect(id).toBeDefined();
+    expect(markup).toMatch(new RegExp(`id="${id}"[^>]*>(<[^>]+>)*Waiting for confirmation`));
+    expect(/<input[^>]*aria-describedby/.test(render({ address: null }))).toBe(true);
+    expect(render({ address: null })).not.toContain('-status"');
+});
