@@ -21,12 +21,6 @@ export const pages = {
             'billing',
         ],
     },
-    health: {
-        to: '/health',
-        title: 'Health',
-        admin: false,
-        keywords: ['status', 'logs', 'incidents', 'troubleshooting', 'events', 'repositories', 'version', 'releases', 'app permissions'],
-    },
     builder: {
         to: '/builder',
         title: 'Workflow builder',
@@ -101,6 +95,30 @@ export const pages = {
         tab: 'Installation',
         admin: true,
         keywords: ['settings', 'github app', 'integrations', 'webhooks', 'email setup', 'sending domain', 'dns', 'dkim', 'spf', 'sender'],
+    },
+    health: {
+        to: '/settings/health',
+        title: 'System health',
+        tab: 'System health',
+        admin: true,
+        keywords: [
+            'health',
+            'status',
+            'logs',
+            'incidents',
+            'troubleshooting',
+            'events',
+            'repositories',
+            'version',
+            'releases',
+            'app permissions',
+            'permissions',
+            'webhooks',
+            'webhook delivery',
+            'email status',
+            'capacity',
+            'updates',
+        ],
     },
 } as const;
 

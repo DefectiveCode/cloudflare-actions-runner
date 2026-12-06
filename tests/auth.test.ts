@@ -255,7 +255,8 @@ test('viewers read everything and every mutation refuses them on the server', as
     for (const path of ['/github/created?code=second-code&state=x', '/github/installed?installation_id=99']) {
         expect([path, (await page(path, viewer))[0]]).toEqual([path, 403]);
     }
-    for (const path of ['/setup', '/team', '/uninstall']) expect([path, ...(await page(path, viewer)).slice(0, 2)]).toEqual([path, 307, '/']);
+    for (const path of ['/setup', '/team', '/health', '/settings/health', '/uninstall'])
+        expect([path, ...(await page(path, viewer)).slice(0, 2)]).toEqual([path, 307, '/']);
     for (const [path, method] of [
         ['update-user', 'POST'],
         ['update-session', 'POST'],
@@ -276,7 +277,7 @@ test('viewers read everything and every mutation refuses them on the server', as
     }
     expect(await state()).toEqual(before);
 
-    for (const path of ['/', '/health', '/builder']) expect([path, (await page(path, viewer))[0]]).toEqual([path, 200]);
+    for (const path of ['/', '/builder']) expect([path, (await page(path, viewer))[0]]).toEqual([path, 200]);
     expect((await server('getSnapshot', viewer, 'GET', { days: 7 })).status).toBe(200);
     expect((await server('getLimits', viewer, 'GET')).status).toBe(200);
     for (const { to, admin: adminPage } of Object.values(pages)) {

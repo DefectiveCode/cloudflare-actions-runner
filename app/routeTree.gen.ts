@@ -21,6 +21,7 @@ import { Route as OwnerTeamRouteImport } from './routes/_owner/team'
 import { Route as OwnerPlaygroundIndexRouteImport } from './routes/_owner/playground.index'
 import { Route as OwnerPlaygroundGraphRouteImport } from './routes/_owner/playground.graph'
 import { Route as OwnerSettingsIndexRouteImport } from './routes/_owner/settings/index'
+import { Route as OwnerSettingsHealthRouteImport } from './routes/_owner/settings/health'
 import { Route as OwnerSettingsInstallationRouteImport } from './routes/_owner/settings/installation'
 import { Route as OwnerSettingsLimitsRouteImport } from './routes/_owner/settings/limits'
 import { Route as OwnerSettingsTeamRouteImport } from './routes/_owner/settings/team'
@@ -85,6 +86,11 @@ const OwnerSettingsIndexRoute = OwnerSettingsIndexRouteImport.update({
   path: '/settings/',
   getParentRoute: () => OwnerRoute,
 } as any)
+const OwnerSettingsHealthRoute = OwnerSettingsHealthRouteImport.update({
+  id: '/settings/health',
+  path: '/settings/health',
+  getParentRoute: () => OwnerRoute,
+} as any)
 const OwnerSettingsInstallationRoute =
   OwnerSettingsInstallationRouteImport.update({
     id: '/settings/installation',
@@ -117,6 +123,7 @@ export interface FileRoutesByFullPath {
   '/setup': typeof OwnerSetupRoute
   '/team': typeof OwnerTeamRoute
   '/playground/graph': typeof OwnerPlaygroundGraphRoute
+  '/settings/health': typeof OwnerSettingsHealthRoute
   '/settings/installation': typeof OwnerSettingsInstallationRoute
   '/settings/limits': typeof OwnerSettingsLimitsRoute
   '/settings/team': typeof OwnerSettingsTeamRoute
@@ -133,6 +140,7 @@ export interface FileRoutesByTo {
   '/team': typeof OwnerTeamRoute
   '/': typeof OwnerIndexRoute
   '/playground/graph': typeof OwnerPlaygroundGraphRoute
+  '/settings/health': typeof OwnerSettingsHealthRoute
   '/settings/installation': typeof OwnerSettingsInstallationRoute
   '/settings/limits': typeof OwnerSettingsLimitsRoute
   '/settings/team': typeof OwnerSettingsTeamRoute
@@ -152,6 +160,7 @@ export interface FileRoutesById {
   '/_owner/team': typeof OwnerTeamRoute
   '/_owner/': typeof OwnerIndexRoute
   '/_owner/playground/graph': typeof OwnerPlaygroundGraphRoute
+  '/_owner/settings/health': typeof OwnerSettingsHealthRoute
   '/_owner/settings/installation': typeof OwnerSettingsInstallationRoute
   '/_owner/settings/limits': typeof OwnerSettingsLimitsRoute
   '/_owner/settings/team': typeof OwnerSettingsTeamRoute
@@ -171,6 +180,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/team'
     | '/playground/graph'
+    | '/settings/health'
     | '/settings/installation'
     | '/settings/limits'
     | '/settings/team'
@@ -187,6 +197,7 @@ export interface FileRouteTypes {
     | '/team'
     | '/'
     | '/playground/graph'
+    | '/settings/health'
     | '/settings/installation'
     | '/settings/limits'
     | '/settings/team'
@@ -205,6 +216,7 @@ export interface FileRouteTypes {
     | '/_owner/team'
     | '/_owner/'
     | '/_owner/playground/graph'
+    | '/_owner/settings/health'
     | '/_owner/settings/installation'
     | '/_owner/settings/limits'
     | '/_owner/settings/team'
@@ -305,6 +317,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OwnerSettingsIndexRouteImport
       parentRoute: typeof OwnerRoute
     }
+    '/_owner/settings/health': {
+      id: '/_owner/settings/health'
+      path: '/settings/health'
+      fullPath: '/settings/health'
+      preLoaderRoute: typeof OwnerSettingsHealthRouteImport
+      parentRoute: typeof OwnerRoute
+    }
     '/_owner/settings/installation': {
       id: '/_owner/settings/installation'
       path: '/settings/installation'
@@ -357,6 +376,7 @@ interface OwnerRouteChildren {
   OwnerSetupRoute: typeof OwnerSetupRoute
   OwnerTeamRoute: typeof OwnerTeamRoute
   OwnerIndexRoute: typeof OwnerIndexRoute
+  OwnerSettingsHealthRoute: typeof OwnerSettingsHealthRoute
   OwnerSettingsInstallationRoute: typeof OwnerSettingsInstallationRoute
   OwnerSettingsLimitsRoute: typeof OwnerSettingsLimitsRoute
   OwnerSettingsTeamRoute: typeof OwnerSettingsTeamRoute
@@ -371,6 +391,7 @@ const OwnerRouteChildren: OwnerRouteChildren = {
   OwnerSetupRoute: OwnerSetupRoute,
   OwnerTeamRoute: OwnerTeamRoute,
   OwnerIndexRoute: OwnerIndexRoute,
+  OwnerSettingsHealthRoute: OwnerSettingsHealthRoute,
   OwnerSettingsInstallationRoute: OwnerSettingsInstallationRoute,
   OwnerSettingsLimitsRoute: OwnerSettingsLimitsRoute,
   OwnerSettingsTeamRoute: OwnerSettingsTeamRoute,

@@ -40,7 +40,7 @@ test('the built Worker enables email through the send binding and splits persona
     for (const field of ['id="limit-concurrent"', 'id="limit-forks"', 'id="spendingCap"', 'aria-label="About Monthly spending cap (USD)"']) {
         expect(limitsHtml).toContain(field);
     }
-    const settingsTabs = ['/settings', '/settings/limits', '/settings/team', '/settings/installation'];
+    const settingsTabs = ['/settings', '/settings/limits', '/settings/team', '/settings/health', '/settings/installation'];
     for (const current of settingsTabs) {
         const [, , html] = await visit(base, current, cookie);
         const tabs = [...html.match(/<nav aria-label="Settings".*?<\/nav>/s)![0].matchAll(/<a\s[^>]*>/g)].map(([tag]) => [

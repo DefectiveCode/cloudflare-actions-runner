@@ -4,7 +4,7 @@ import { buttonVariants } from '~/components/ui/button';
 import { useIsAdmin } from '~/lib/member';
 import { pages } from '~/lib/pages';
 
-const tabs = [pages.settings, pages.limits, pages.team, pages.installation];
+const tabs = [pages.settings, pages.limits, pages.team, pages.health, pages.installation];
 
 const tab = (variant: 'default' | 'outline') => ({ className: buttonVariants({ variant, className: 'min-h-11' }) });
 
