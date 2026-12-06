@@ -1,6 +1,7 @@
 @import 'tailwindcss' source(none);
 @import '@fontsource-variable/inter';
 @source '../';
+@custom-variant dark (&:where(.dark *));
 
 :root {
     --background: #e8edf3;
