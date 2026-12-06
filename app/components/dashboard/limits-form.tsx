@@ -39,6 +39,7 @@ export function LimitsForm({
     }
     return (
         <form
+            key={Object.values(limits).join('-')}
             onSubmit={save}
             onInput={(event) => {
                 mutation.reset();

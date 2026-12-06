@@ -27,7 +27,7 @@ function LimitsSettingsPage(): ReactNode {
             <PageSection heading={<SettingsHeader />}>
                 <SectionCard title="Runner limits">
                     <p className="text-muted-foreground text-sm">{limitsIntro}</p>
-                    <LimitsForm key={Object.values(limits).join('-')} limits={limits} onSaved={() => {}} submitLabel="Save limits" />
+                    <LimitsForm limits={limits} onSaved={() => {}} submitLabel="Save limits" />
                 </SectionCard>
             </PageSection>
         </Shell>

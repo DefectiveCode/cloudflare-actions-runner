@@ -175,7 +175,7 @@ export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () =>
     return (
         <>
             <p className="text-sm">{limitsIntro}</p>
-            <LimitsForm key={Object.values(limits).join('-')} limits={limits} onSaved={onSaved} submitLabel="Save and continue" variant="brand" />
+            <LimitsForm limits={limits} onSaved={onSaved} submitLabel="Save and continue" variant="brand" />
         </>
     );
 }

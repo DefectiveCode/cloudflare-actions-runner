@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from '@tanstack/react-router';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { Onboarding } from '../app/lib/onboarding';
 import type { MemberSignIn } from '../app/lib/team';
 
 mock.module('cloudflare:workers', () => ({ env: {}, DurableObject: class {}, WorkerEntrypoint: class {}, RpcTarget: class {} }));
@@ -20,11 +21,7 @@ const onboardings = {
     first: { githubApp: 'registered', repositories: 2, limitsConfirmed: false, firstJob: 'none' },
 } as const;
 
-const render = (
-    onboarding: (typeof onboardings)[keyof typeof onboardings],
-    granted: typeof access.ok | 'checking' = access.ok,
-    signIn: MemberSignIn = signIns.viewer
-) => {
+const render = (onboarding: Onboarding, granted: typeof access.ok | 'checking' = access.ok, signIn: MemberSignIn = signIns.viewer) => {
     const data = snapshot({ onboarding: { ...onboarding }, installation: installation(), health: health.verified });
     return renderToStaticMarkup(
         <RouterContextProvider router={router}>
