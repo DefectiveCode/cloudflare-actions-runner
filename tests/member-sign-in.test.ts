@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
 import { appPermissions } from '../app/lib/github-app';
+import { signedOutMessage } from '../app/lib/live/protocol';
 import type { Team } from '../app/lib/team';
 import { authorize, buildApp, call, claim, deploy } from './app';
 import { fakeGitHub } from './github-api';
@@ -180,4 +181,42 @@ test('the daily review checks the current GitHub login of the linked account, an
     github.state.organizationMembers = [];
     expect(await owner.reviewMembers(nextDay())).toBe(1);
     expect(await roleOf('hubot')).toBeUndefined();
+});
+
+const total = async (table: string, where = '1') =>
+    ((await (await storage(runtime)).exec(`SELECT COUNT(*) AS total FROM ${table} WHERE ${where}`)) as { total: number }[])[0].total;
+
+test('a refused sign-in leaves no user, account or session behind', async () => {
+    github.state.organizationMembers = [];
+    await enable('viewer');
+    expect((await authorize(base, 'hubot')).cookie).toBeUndefined();
+    expect(await total('user', "name = 'hubot'")).toBe(0);
+    expect(await total('account', "account_id = '480938'")).toBe(0);
+    expect(await total('session', "user_id NOT IN (SELECT id FROM user WHERE name = 'owner')")).toBe(0);
+});
+
+test('a departed member is removed only if that same user is still auto-admitted when the check returns', async () => {
+    await enable('viewer');
+    expect((await authorize(base, 'hubot')).cookie).toBeDefined();
+    github.state.organizationMembers = [];
+    github.state.beforeMembership = async () => {
+        github.state.beforeMembership = undefined;
+        (await storage(runtime)).exec("UPDATE user SET auto_admitted = 0 WHERE name = 'hubot'");
+    };
+    expect((await authorize(base, 'hubot')).cookie).toBeUndefined();
+    expect(await roleOf('hubot')).toBe('viewer');
+});
+
+test('the daily review deletes the removed member’s sessions and ends their live connection', async () => {
+    await enable('viewer');
+    github.state.organizationMembers = ['hubot'];
+    const leaving = (await authorize(base, 'hubot')).cookie!;
+    const heard: string[] = [];
+    await listenLive(runtime, base, { Cookie: leaving, Origin: base.origin }, (data) => heard.push(data));
+    expect(await total('session', "user_id IN (SELECT id FROM user WHERE name = 'hubot')")).toBe(1);
+    github.state.organizationMembers = [];
+    expect(await (await coordinator(runtime)).reviewMembers(nextDay())).toBe(1);
+    expect(await total('session', "user_id IN (SELECT id FROM user WHERE name = 'hubot')")).toBe(0);
+    for (let attempt = 0; attempt < 40 && !heard.includes(signedOutMessage); attempt++) await Bun.sleep(50);
+    expect(heard).toContain(signedOutMessage);
 });
