@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { AppPermissions } from '~/components/dashboard/app-permissions';
+import { PermissionProblem } from '~/components/dashboard/permission-fix';
 import { GitHubAppSettings } from '~/components/dashboard/github-app-settings';
 import { HealthDetails } from '~/components/dashboard/health-details';
 import { HealthStrip } from '~/components/dashboard/health-strip';
@@ -77,6 +78,7 @@ export function HealthSection(): ReactNode {
                     ['all granted', access.ok],
                     ['pending acceptance', access.pending],
                     ['missing', access.missing],
+                    ['Actions write not requested by the app', access.appWithoutActionsWrite],
                     ['loading', undefined],
                     ['error', new Error('Resource not accessible by integration')],
                 ] as const
@@ -84,6 +86,19 @@ export function HealthSection(): ReactNode {
                 <Specimen key={title} title={`App permissions: ${title}`}>
                     <Fixtures answers={[[['app-access'], value]]}>
                         <AppPermissions />
+                    </Fixtures>
+                </Specimen>
+            ))}
+            {(
+                [
+                    ['Dashboard banner: Actions write not requested', undefined, access.appWithoutActionsWrite],
+                    ['Dashboard banner: waiting to be accepted', undefined, access.pending],
+                    ['Run page: workflow file refused', ['contents'], access.missing],
+                ] as const
+            ).map(([title, only, value]) => (
+                <Specimen key={title} title={title}>
+                    <Fixtures answers={[[['app-access'], value]]}>
+                        <PermissionProblem card={!only} only={only} />
                     </Fixtures>
                 </Specimen>
             ))}

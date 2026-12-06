@@ -10,7 +10,7 @@ import { parseLabel, retryableReasons, runnerVersion, type Profile, type StopRea
 import type { LinkPurpose, Subscriptions } from '../lib/email';
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
 import { jobStatuses } from '../lib/jobs';
-import { appEvents, appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
+import { appEvents, appInstallUrl, appPermissionsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { historyRows, type HistoryQuery } from '../lib/search';
 import { liveKeys, publishWindows, type AppLiveKey } from '../lib/live/keys';
@@ -397,7 +397,7 @@ export class Coordinator extends DurableObject<Env> {
         const app = this.app();
         if (!app?.installation_id) return null;
         const access = await this.within(this.storedClient().access());
-        return { ...access, permissionsUrl: `${appSettingsUrl({ ...app, personal: app.personal === 1 })}/permissions` };
+        return { ...access, permissionsUrl: appPermissionsUrl({ ...app, personal: app.personal === 1 }) };
     }
 
     async registerApp(sessionId: string, code: string, state: string) {

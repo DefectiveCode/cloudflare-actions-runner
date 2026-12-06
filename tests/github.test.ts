@@ -102,7 +102,13 @@ test('app access separates granted, awaiting acceptance and never requested', as
         ['Workflow run events', 'missing'],
     ]);
     github.state.granted = { permissions: { administration: 'read' }, events: [] };
-    expect((await access()).checks[0]).toEqual({ name: 'Administration', needs: 'write', state: 'pending' });
+    expect((await access()).checks[0]).toMatchObject({
+        key: 'administration',
+        name: 'Administration',
+        needs: 'write',
+        has: 'read',
+        state: 'pending',
+    });
 });
 
 test('a check run is created, then updated, and only a missing permission is reported as refused', async () => {

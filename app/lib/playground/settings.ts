@@ -36,12 +36,17 @@ export const sendFailures: readonly SendFailure[] = [
 const permissions = Object.fromEntries(appPermissions.map(({ permission, access }) => [permission, access]));
 const events = appEvents.map(({ event }) => event);
 const granted = { permissions, events };
-const urls = { installationUrl: 'https://github.com/settings/installations', permissionsUrl: 'https://github.com/settings/apps' };
+const urls = {
+    installationUrl: 'https://github.com/organizations/acme/settings/installations/12345678',
+    permissionsUrl: 'https://github.com/organizations/acme/settings/apps/acme-runners/permissions',
+};
+const appWithoutActionsWrite = { permissions: { ...permissions, actions: 'read' }, events };
 
-export const access: Record<'ok' | 'pending' | 'missing', AppAccess> = {
+export const access: Record<'ok' | 'pending' | 'missing' | 'appWithoutActionsWrite', AppAccess> = {
     ok: { checks: compareAccess(granted, granted), ...urls },
     pending: { checks: compareAccess(granted, { permissions: { metadata: 'read' }, events: [] }), ...urls },
     missing: { checks: compareAccess({}, {}), ...urls },
+    appWithoutActionsWrite: { checks: compareAccess(appWithoutActionsWrite, appWithoutActionsWrite), ...urls },
 };
 
 export const registeredApp = { app: { owner: 'acme', slug: 'acme-runners', personal: false } };

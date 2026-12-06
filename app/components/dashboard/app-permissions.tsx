@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { GitHubLink } from '~/components/app/github-link';
 import { SectionCard } from '~/components/app/section-card';
+import { Help } from '~/components/dashboard/job-field';
+import { PermissionFix } from '~/components/dashboard/permission-fix';
 import { Badge } from '~/components/ui/badge';
 import { Skeleton } from '~/components/ui/skeleton';
 import { appEvents, appPermissions, type AccessState } from '~/lib/github-app';
@@ -14,12 +16,11 @@ const states: Record<AccessState, { label: string; tone: string }> = {
     missing: { label: 'Missing', tone: 'bg-danger-surface text-destructive' },
 };
 
-export function AppPermissions(): ReactNode {
+export function PermissionCheck({ fallback = null }: { fallback?: ReactNode }): ReactNode {
     const { data, error } = useQuery(appAccessQuery());
-    if (data === null) return null;
-    const found = (state: AccessState) => data?.checks.some((check) => check.state === state);
+    if (data === null) return fallback;
     return (
-        <SectionCard title="GitHub App permissions">
+        <>
             {error ? (
                 <p role="status" className="text-destructive text-sm wrap-anywhere">
                     GitHub could not be checked: {error.message}
@@ -27,10 +28,11 @@ export function AppPermissions(): ReactNode {
             ) : (
                 <ul aria-label="Permissions and events" className="divide-y rounded-lg border">
                     {data
-                        ? data.checks.map(({ name, needs, state }) => (
-                              <li key={name} className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2 text-sm">
-                                  <span>
+                        ? data.checks.map(({ key, name, needs, reason, state }) => (
+                              <li key={key} className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2 text-sm">
+                                  <span className="flex items-center gap-1">
                                       {name} <span className="text-muted-foreground text-xs">{needs}</span>
+                                      <Help field={name}>{reason}</Help>
                                   </span>
                                   <Badge variant="secondary" className={cn('px-2.5 py-1', states[state].tone)}>
                                       {states[state].label}
@@ -44,23 +46,22 @@ export function AppPermissions(): ReactNode {
                           ))}
                 </ul>
             )}
-            {found('pending') && (
-                <p className="text-sm">
-                    GitHub is waiting for the account or organization owner to accept the new permissions.{' '}
-                    <GitHubLink href={data!.installationUrl}>Review them in the installation's settings</GitHubLink>
-                </p>
-            )}
-            {found('missing') && (
-                <p className="text-sm">
-                    The app does not request everything it needs. Add what is missing, then accept it on the installation.{' '}
-                    <GitHubLink href={data!.permissionsUrl}>Edit the app's permissions</GitHubLink>
-                </p>
-            )}
+            {data && <PermissionFix access={data} />}
             {data && (
                 <p className="text-sm">
                     <GitHubLink href={data.installationUrl}>Installation settings</GitHubLink>
                 </p>
             )}
+        </>
+    );
+}
+
+export function AppPermissions(): ReactNode {
+    const { data } = useQuery(appAccessQuery());
+    if (data === null) return null;
+    return (
+        <SectionCard title="GitHub App permissions">
+            <PermissionCheck />
         </SectionCard>
     );
 }

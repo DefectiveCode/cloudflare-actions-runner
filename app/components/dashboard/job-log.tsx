@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Anser from 'anser';
+import { PermissionProblem } from '~/components/dashboard/permission-fix';
 import { LogSkeleton } from '~/components/dashboard/skeletons';
 import { Button } from '~/components/ui/button';
 import { useDates } from '~/lib/dates';
@@ -59,11 +60,14 @@ export default function JobLog({ repoId, jobId, failed }: { repoId: number; jobI
     if (content === null) {
         if (isFetching || !error) return <LogSkeleton />;
         return (
-            <div role="status" className="text-muted-foreground flex flex-wrap items-center gap-3 text-sm">
-                {error.message}
-                <Button variant="outline" size="sm" onClick={() => void refetch()}>
-                    Try again
-                </Button>
+            <div className="space-y-3">
+                <div role="status" className="text-muted-foreground flex flex-wrap items-center gap-3 text-sm">
+                    {error.message}
+                    <Button variant="outline" size="sm" onClick={() => void refetch()}>
+                        Try again
+                    </Button>
+                </div>
+                <PermissionProblem only={['actions']} />
             </div>
         );
     }
