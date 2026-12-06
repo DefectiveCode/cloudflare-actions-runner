@@ -926,6 +926,7 @@ export class Coordinator extends DurableObject<Env> {
         const now = Date.now();
         const horizon = now - redeliveryHorizonMs;
         const { since, resume, failed } = kv.get<DeliveryProgress>('deliveries') ?? { since: 0, resume: undefined, failed: {} };
+        const waiting = Object.keys(failed).length;
         const from = Math.max(since, horizon);
         const { deliveries, next } = await this.within(this.github.webhookDeliveries(from, resume?.cursor));
         const succeeded = new Set(deliveries.filter(({ status_code }) => status_code >= 200 && status_code < 300).map(({ guid }) => guid));
@@ -947,7 +948,7 @@ export class Coordinator extends DurableObject<Env> {
             );
         }
         kv.put('deliveries', progress);
-        this.publishLive([liveKeys.systemHealth], 'admins');
+        if (Object.keys(failed).length !== waiting) this.publishLive([liveKeys.systemHealth], 'admins');
     }
 
     protected checkReleases() {
