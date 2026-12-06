@@ -5,9 +5,9 @@ const runId = '${{ github.run_id }}';
 export type CustomInput = Record<keyof CustomSize, string>;
 
 export const customFields = [
-    { key: 'cpu', label: 'CPU', unit: 'vCPU', step: 0.5 },
-    { key: 'ram', label: 'RAM', unit: 'GiB', step: 1 },
-    { key: 'disk', label: 'Disk', unit: 'GB', step: 1 },
+    { key: 'cpu', label: 'CPU', unit: 'vCPU' },
+    { key: 'ram', label: 'RAM', unit: 'GiB' },
+    { key: 'disk', label: 'Disk', unit: 'GB' },
 ] as const;
 
 export function builtLabel(size: InstanceType | CustomInput) {
@@ -15,15 +15,11 @@ export function builtLabel(size: InstanceType | CustomInput) {
     return parseLabel(label.replace(runId, '1')) ? label : undefined;
 }
 
+export const minimumText = (key: keyof CustomSize, unit: string) => `At least ${customMinimums[key]} ${unit}.`;
+
 export function fieldError(key: keyof CustomSize, value: string, unit: string) {
     if (!/^\d+(\.\d+)?$/.test(value)) return 'Enter a number.';
-    if (Number(value) < customMinimums[key]) return `At least ${customMinimums[key]} ${unit}.`;
-}
-
-export function stepped(key: keyof CustomSize, value: string, step: number, direction: 1 | -1) {
-    const current = Number(value) || 0;
-    const next = direction > 0 ? Math.floor(current / step) + 1 : Math.ceil(current / step) - 1;
-    return `${Math.max(customMinimums[key], next * step)}`;
+    if (Number(value) < customMinimums[key]) return minimumText(key, unit);
 }
 
 export const exampleWorkflow = (label: string) => `name: Runner test

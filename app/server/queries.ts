@@ -10,7 +10,7 @@ import {
     type Workflow,
 } from '../lib/activity';
 import { groupBy, sortBy, uniqBy } from 'es-toolkit';
-import { claimedProblemReasons, runnerVersion } from '../lib/cloudflare';
+import { parseLabel, claimedProblemReasons, runnerVersion } from '../lib/cloudflare';
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
 import type { Job } from '../lib/proof';
@@ -41,9 +41,11 @@ END`;
 
 const outcomeValues = [JSON.stringify(claimedProblemReasons), JSON.stringify(claimedProblemReasons), JSON.stringify(conclusions)];
 
+const jobRuns = 'LEFT JOIN runs ON runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.attempt = jobs.attempt';
+
 const jobSource = `jobs
     JOIN repositories ON repositories.repo_id = jobs.repo_id
-    LEFT JOIN runs ON runs.repo_id = jobs.repo_id AND runs.run_id = jobs.run_id AND runs.attempt = jobs.attempt
+    ${jobRuns}
     LEFT JOIN launches ON ${assigned}`;
 
 const notSkipped = "jobs.conclusion IS NOT 'skipped'";
@@ -94,6 +96,51 @@ function launchRecords(sql: SqlStorage, where: string, ...values: SqlStorageValu
         .toArray() as unknown as Snapshot['launches'][number][];
 }
 
+export function readLaunchedRuns(sql: SqlStorage, since: number) {
+    const launched = sql
+        .exec<{ repoId: number; repository: string; label: string; latest: number }>(
+            `SELECT launches.repo_id AS repoId, repositories.full_name AS repository, launches.label, MAX(launches.launched_at) AS latest
+            FROM launches JOIN repositories ON repositories.repo_id = launches.repo_id
+            WHERE launches.launched_at >= ? GROUP BY launches.repo_id, launches.label`,
+            since
+        )
+        .toArray()
+        .map(({ label, ...launch }) => ({ ...launch, runId: Number(parseLabel(label)!.runId) }));
+    const commits = new Map(
+        sql
+            .exec<{ repoId: number; runId: number; headSha: string }>(
+                `SELECT jobs.repo_id AS repoId, jobs.run_id AS runId, MAX(${commit}) AS headSha FROM jobs ${jobRuns}
+                WHERE jobs.run_id IN (SELECT value FROM json_each(?)) AND ${commit} IS NOT NULL GROUP BY jobs.repo_id, jobs.run_id`,
+                JSON.stringify(launched.map(({ runId }) => runId))
+            )
+            .toArray()
+            .map(({ repoId, runId, headSha }) => [`${repoId}:${runId}`, headSha])
+    );
+    return launched.flatMap((launch) => {
+        const headSha = commits.get(`${launch.repoId}:${launch.runId}`);
+        return headSha ? [{ ...launch, headSha }] : [];
+    });
+}
+
+export const readCommitRunIds = (sql: SqlStorage, repoId: number, headSha: string) =>
+    sql
+        .exec<{ runId: number }>(
+            `SELECT DISTINCT jobs.run_id AS runId FROM jobs ${jobRuns} WHERE jobs.repo_id = ? AND ${commit} = ? ORDER BY jobs.run_id`,
+            repoId,
+            headSha
+        )
+        .toArray()
+        .map(({ runId }) => runId);
+
+export const readRunCommit = (sql: SqlStorage, repoId: number, runId: number) =>
+    sql
+        .exec<{ headSha: string | null }>(
+            `SELECT ${commit} AS headSha FROM jobs ${jobRuns} WHERE jobs.repo_id = ? AND jobs.run_id = ? ORDER BY jobs.attempt DESC LIMIT 1`,
+            repoId,
+            runId
+        )
+        .toArray()[0]?.headSha;
+
 export function readRunCheck(sql: SqlStorage, repoId: number, runId: number, retries: number) {
     const latest = 'jobs.attempt = (SELECT MAX(attempt) FROM jobs AS other WHERE other.repo_id = jobs.repo_id AND other.run_id = jobs.run_id)';
     const { jobs } = records(sql, `jobs.repo_id = ? AND jobs.run_id = ? AND ${latest}`, repoId, runId);
@@ -107,7 +154,6 @@ export function readRunCheck(sql: SqlStorage, repoId: number, runId: number, ret
         label,
         Math.min(...jobs.map((job) => Date.parse(job.createdAt)))
     );
-    if (!launches.length) return null;
     const givenUp = sql
         .exec<{ id: number }>(
             `SELECT jobs.job_id AS id FROM jobs LEFT JOIN labels ON labels.repo_id = jobs.repo_id AND labels.label = jobs.label
@@ -118,7 +164,8 @@ export function readRunCheck(sql: SqlStorage, repoId: number, runId: number, ret
             retries
         )
         .toArray();
-    return { jobs, launches, givenUp: new Set(givenUp.map(({ id }) => id)), attempt: jobs[0].attempt, headSha: jobs[0].headSha };
+    const { attempt, event } = jobs[0];
+    return { runId, attempt, event, jobs, launches, givenUp: new Set(givenUp.map(({ id }) => id)) };
 }
 
 type ChangeJob = {

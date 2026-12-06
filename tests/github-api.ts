@@ -38,9 +38,12 @@ export function fakeGitHub() {
     const state: {
         deleted: boolean;
         checks?: number;
+        checkRejects?: 'status' | 'everything';
         requested?: object;
         granted?: object;
         uninstalled?: boolean;
+        demoMissing?: boolean;
+        dispatch?: number;
         failing?: string;
         beforeRepositories?: () => Promise<unknown>;
         beforeUser?: () => Promise<unknown>;
@@ -98,6 +101,9 @@ export function fakeGitHub() {
         if (pathname.includes('/check-runs')) {
             if (state.checks === 403) return Response.json({ message: 'Resource not accessible by integration' }, { status: 403 });
             if (state.checks) return Response.json({ message: 'You have exceeded a secondary rate limit' }, { status: state.checks });
+            if (state.checkRejects === 'everything' || (state.checkRejects === 'status' && JSON.parse(text).status === 'in_progress')) {
+                return Response.json({ message: 'Validation Failed' }, { status: 422 });
+            }
             return Response.json({ id: 88 }, { status: request.method === 'POST' ? 201 : 200 });
         }
         if (request.method === 'DELETE' && pathname === '/app/installations/99') {
@@ -114,6 +120,16 @@ export function fakeGitHub() {
         if (state.failing && pathname.startsWith(`/repos/${state.failing}/`)) return Response.json({ message: 'broken' }, { status: 500 });
         if (pathname === '/installation/repositories') await state.beforeRepositories?.();
         if (pathname === '/installation/repositories') return Response.json({ total_count: installed.length, repositories: installed });
+        if (request.method === 'GET' && pathname === `/repos/${repository.full_name}`)
+            return Response.json({ ...repository, default_branch: 'main' });
+        if (pathname.endsWith('/contents/.github%2Fworkflows%2Fdefective-runners-demo.yml')) {
+            return state.demoMissing ? Response.json({ message: 'Not Found' }, { status: 404 }) : Response.json({ type: 'file' });
+        }
+        if (pathname.endsWith('/actions/workflows/defective-runners-demo.yml/dispatches')) {
+            if (state.dispatch === 403) return Response.json({ message: 'Resource not accessible by integration' }, { status: 403 });
+            if (state.dispatch) return Response.json({ message: 'Not Found' }, { status: state.dispatch });
+            return Response.json({ workflow_run_id: 4242, html_url: `https://github.com/${repository.full_name}/actions/runs/4242` });
+        }
         if (pathname.endsWith('/actions/runners/generate-jitconfig')) {
             return Response.json({ runner: { id: 31 }, encoded_jit_config: 'encoded-jit' }, { status: 201 });
         }

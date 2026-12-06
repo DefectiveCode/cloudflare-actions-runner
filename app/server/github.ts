@@ -201,18 +201,32 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
         queuedJobs,
         async publishCheck({ owner, repo, checkRunId, headSha, ...fields }: CheckRequest) {
             const client = await octokit();
-            const sent =
-                checkRunId === undefined
-                    ? client.request('POST /repos/{owner}/{repo}/check-runs', { owner, repo, head_sha: headSha, ...fields })
-                    : client.request('PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}', { owner, repo, check_run_id: checkRunId, ...fields });
-            return sent.then(
-                ({ data }) => Number(data.id),
-                (error) => {
-                    if (error instanceof RequestError && error.status === 403 && /not accessible by integration/i.test(error.message))
-                        return undefined;
-                    throw error;
-                }
-            );
+            const create = async () => {
+                const { data } = await client.request('POST /repos/{owner}/{repo}/check-runs', { owner, repo, head_sha: headSha, ...fields });
+                return Number(data.id);
+            };
+            const invalid = (otherwise: (error: RequestError) => Promise<number>) => (error: unknown) => {
+                if (error instanceof RequestError && error.status === 422) return otherwise(error);
+                throw error;
+            };
+            const update = (check_run_id: number) => {
+                const patch = async (changes: Partial<typeof fields>) => {
+                    await client.request('PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}', { owner, repo, check_run_id, ...changes });
+                    return check_run_id;
+                };
+                const rejected = async (error: RequestError) => {
+                    console.error(`GitHub rejected the update to check ${check_run_id}`, error.message);
+                    return check_run_id;
+                };
+                const { status, ...unchanged } = fields;
+                return patch(fields)
+                    .catch(invalid((error) => (status === 'completed' ? rejected(error) : patch(unchanged))))
+                    .catch(invalid(rejected));
+            };
+            return (checkRunId === undefined ? create() : update(checkRunId)).catch((error) => {
+                if (error instanceof RequestError && error.status === 403 && /not accessible by integration/i.test(error.message)) return undefined;
+                throw error;
+            });
         },
         async access(): Promise<InstalledAccess> {
             const [{ data: own }, { data: installation }] = await Promise.all([

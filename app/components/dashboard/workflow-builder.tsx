@@ -1,76 +1,75 @@
 import { useState, type ReactNode } from 'react';
-import { CopyCommand } from '~/components/app/copy-command';
+import { CodeBlock } from '~/components/app/code-block';
 import { Segmented } from '~/components/app/segmented';
-import { External } from '~/components/dashboard/external';
-import { Button } from '~/components/ui/button';
-import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '~/components/ui/command';
 import { Icon } from '~/components/ui/icon';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { instanceNames, sizeText, type InstanceType } from '~/lib/cloudflare';
-import { builtLabel, customFields, exampleWorkflow, fieldError, stepped, type CustomInput } from '~/lib/workflow-builder';
+import { instanceNames, instanceTypes, type InstanceType } from '~/lib/cloudflare';
+import { builtLabel, customFields, exampleWorkflow, fieldError, minimumText, type CustomInput } from '~/lib/workflow-builder';
 import { cn } from '~/lib/utils';
 
-const sizes = [...instanceNames, 'custom'] as const;
+type Size = InstanceType | 'custom';
 
-const sizeOptions = sizes.map(
-    (size) =>
-        [
-            size,
-            <span className="flex flex-col items-start py-1.5 text-left">
-                <span>{size === 'custom' ? 'Custom' : size}</span>
-                <span className="text-[11px] font-normal">{size === 'custom' ? 'Your own CPU, RAM, disk' : sizeText(size)}</span>
-            </span>,
-        ] as const
-);
+function SizeCard({ name, children }: { name: string; children: ReactNode }): ReactNode {
+    return (
+        <>
+            <span className="flex w-full items-center justify-between gap-1">
+                <span className="text-sm font-semibold">{name}</span>
+                <span className="bg-primary text-primary-foreground invisible grid size-4 shrink-0 place-items-center rounded-full group-data-[state=checked]:visible">
+                    <Icon name="check" size={9} />
+                </span>
+            </span>
+            <span className="text-muted-foreground text-xs leading-5">{children}</span>
+        </>
+    );
+}
+
+const sizeOptions: readonly (readonly [Size, ReactNode])[] = [
+    ...instanceNames.map(
+        (name) =>
+            [
+                name,
+                <SizeCard name={name}>
+                    <span className="block">{instanceTypes[name].vcpu} vCPU</span>
+                    <span className="block">{instanceTypes[name].memoryGib} GiB RAM</span>
+                    <span className="block">{instanceTypes[name].diskGb} GB disk</span>
+                </SizeCard>,
+            ] as const
+    ),
+    ['custom', <SizeCard name="Custom">Set the CPU, RAM and disk yourself.</SizeCard>],
+];
 
 function CustomFields({ value, onChange }: { value: CustomInput; onChange: (value: CustomInput) => void }): ReactNode {
     return (
-        <div className="grid gap-4 sm:grid-cols-3">
-            {customFields.map(({ key, label, unit, step }) => {
+        <div className="bg-muted/50 grid gap-4 rounded-lg border p-3 sm:grid-cols-3">
+            {customFields.map(({ key, label, unit }) => {
                 const error = fieldError(key, value[key], unit);
-                const set = (next: string) => onChange({ ...value, [key]: next });
                 return (
                     <div key={key} className="space-y-1.5">
-                        <Label htmlFor={`size-${key}`}>
-                            {label} ({unit})
-                        </Label>
-                        <div className="flex gap-1">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className="size-11 shrink-0"
-                                aria-label={`Less ${label}`}
-                                onClick={() => set(stepped(key, value[key], step, -1))}
-                            >
-                                −
-                            </Button>
+                        <Label htmlFor={`size-${key}`}>{label}</Label>
+                        <div className="relative">
                             <Input
                                 id={`size-${key}`}
                                 type="number"
                                 step="any"
                                 inputMode="decimal"
                                 value={value[key]}
-                                onChange={(event) => set(event.target.value)}
+                                onChange={(event) => onChange({ ...value, [key]: event.target.value })}
                                 aria-invalid={!!error}
-                                aria-describedby={error && `size-${key}-error`}
-                                className="h-11 [appearance:textfield] text-center font-mono [&::-webkit-inner-spin-button]:appearance-none"
+                                aria-describedby={`size-${key}-hint`}
+                                className="bg-card h-11 [appearance:textfield] pe-14 font-mono [&::-webkit-inner-spin-button]:appearance-none"
                             />
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className="size-11 shrink-0"
-                                aria-label={`More ${label}`}
-                                onClick={() => set(stepped(key, value[key], step, 1))}
-                            >
-                                +
-                            </Button>
+                            <span className="text-muted-foreground pointer-events-none absolute inset-y-0 end-3 flex items-center text-xs">
+                                {unit}
+                            </span>
                         </div>
-                        {error && (
-                            <p id={`size-${key}-error`} role="alert" className="text-destructive text-xs">
-                                {error}
-                            </p>
-                        )}
+                        <p
+                            id={`size-${key}-hint`}
+                            role={error && 'alert'}
+                            className={cn('text-xs', error ? 'text-destructive' : 'text-muted-foreground')}
+                        >
+                            {error ?? minimumText(key, unit)}
+                        </p>
                     </div>
                 );
             })}
@@ -78,60 +77,51 @@ function CustomFields({ value, onChange }: { value: CustomInput; onChange: (valu
     );
 }
 
-function RepositoryPicker({ repositories }: { repositories: readonly string[] }): ReactNode {
-    const [repository, setRepository] = useState<string>();
-    return (
-        <div className="space-y-2">
-            <p className="text-sm font-medium">Run it</p>
-            <Command label="Repository" className="h-auto rounded-lg border">
-                <CommandInput placeholder="Choose a repository…" />
-                <CommandList className="max-h-40">
-                    <CommandEmpty>No repository matches.</CommandEmpty>
-                    {repositories.map((name) => (
-                        <CommandItem key={name} value={name} onSelect={() => setRepository(name)} className="min-h-10 cursor-pointer">
-                            <Icon name="check" size={12} className={cn(repository !== name && 'invisible')} />
-                            <span className="wrap-anywhere">{name}</span>
-                        </CommandItem>
-                    ))}
-                </CommandList>
-            </Command>
-            <div className="min-h-11">
-                {repository && <External href={`https://github.com/${repository}/actions`}>Open Actions for {repository}</External>}
-            </div>
-        </div>
-    );
-}
-
-export function WorkflowBuilder({ repositories }: { repositories: readonly string[] }): ReactNode {
-    const [size, setSize] = useState<InstanceType | 'custom'>('standard-2');
+export function WorkflowBuilder(): ReactNode {
+    const [size, setSize] = useState<Size>('standard-2');
     const [custom, setCustom] = useState<CustomInput>({ cpu: '2', ram: '8', disk: '16' });
     const label = builtLabel(size === 'custom' ? custom : size);
     return (
-        <div className="space-y-5">
-            <div className="space-y-2">
-                <p className="text-sm font-medium">Size</p>
-                <Segmented label="Size" value={size} options={sizeOptions} onChange={setSize} className="flex-wrap" />
-            </div>
-            {size === 'custom' && <CustomFields value={custom} onChange={setCustom} />}
+        <div className="space-y-6">
+            <section className="@container space-y-2">
+                <h3 className="text-sm font-semibold">Size</h3>
+                <Segmented
+                    label="Size"
+                    value={size}
+                    options={sizeOptions}
+                    onChange={setSize}
+                    className="grid grid-cols-2 gap-2 border-0 bg-transparent p-0 *:last:col-span-2 @xl:grid-cols-4"
+                    itemClassName="group bg-card text-foreground data-[state=checked]:bg-card data-[state=checked]:text-foreground data-[state=checked]:border-primary data-[state=checked]:ring-primary flex w-full flex-col items-start justify-start gap-1 rounded-lg border border-border p-3 text-left font-normal data-[state=checked]:ring-1"
+                />
+                {size === 'custom' && <CustomFields value={custom} onChange={setCustom} />}
+            </section>
             {label ? (
                 <>
-                    <div className="space-y-2">
-                        <p className="text-sm font-medium">The line to use</p>
-                        <CopyCommand value={`runs-on: ${label}`} />
-                    </div>
-                    <div className="space-y-2">
-                        <p className="text-sm font-medium">
-                            A complete workflow, for <code className="font-mono">.github/workflows/runner-test.yml</code>
+                    <section className="space-y-2">
+                        <h3 className="text-sm font-semibold">The runs-on line</h3>
+                        <p className="text-muted-foreground text-sm">
+                            Replace a job’s <code className="font-mono">runs-on</code> with this line to run it on Cloudflare.
                         </p>
-                        <CopyCommand value={exampleWorkflow(label)} />
-                    </div>
+                        <CodeBlock lang="yaml" code={`runs-on: ${label}`} />
+                        <p className="text-muted-foreground text-sm">
+                            The value is the runner label. GitHub fills in <code className="font-mono wrap-anywhere">{'${{ github.run_id }}'}</code>,
+                            so each run gets its own runners. The rest sets the size.
+                        </p>
+                    </section>
+                    <section className="space-y-2">
+                        <h3 className="text-sm font-semibold">Example workflow</h3>
+                        <p className="text-muted-foreground text-sm">
+                            To try it from scratch, save this file in a repository. It runs on every push, and you can start it from the Actions tab
+                            once it is on the default branch.
+                        </p>
+                        <CodeBlock lang="yaml" title=".github/workflows/runner-test.yml" code={exampleWorkflow(label)} />
+                    </section>
                 </>
             ) : (
                 <p role="status" className="text-muted-foreground text-sm">
-                    Fix the values above to get the line.
+                    Fix the values above to get the runs-on line.
                 </p>
             )}
-            {repositories.length > 0 && <RepositoryPicker repositories={repositories} />}
         </div>
     );
 }

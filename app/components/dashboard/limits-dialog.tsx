@@ -3,7 +3,7 @@ import { LimitsForm } from '~/components/dashboard/limits-form';
 import { Button } from '~/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
-import type { Limits } from '~/lib/limits';
+import { limitsIntro, type Limits } from '~/lib/limits';
 
 export function LimitsDialog({ limits }: { limits: Limits }): ReactNode {
     const [open, setOpen] = useState(false);
@@ -17,9 +17,8 @@ export function LimitsDialog({ limits }: { limits: Limits }): ReactNode {
             </DialogTrigger>
             <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain">
                 <header className="space-y-1.5 pr-10">
-                    <p className="eyebrow">Installation</p>
                     <DialogTitle className="text-2xl leading-tight">Runner limits</DialogTitle>
-                    <DialogDescription>Applies to new runners on this installation.</DialogDescription>
+                    <DialogDescription>{limitsIntro}</DialogDescription>
                 </header>
                 <LimitsForm limits={limits} onSaved={() => setOpen(false)}>
                     <DialogClose asChild>

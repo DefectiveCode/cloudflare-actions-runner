@@ -46,7 +46,7 @@ export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSa
                         className="h-11 font-mono"
                     />
                     <p id={`hint-${name}`} className="text-muted-foreground text-xs">
-                        {hint} Minimum: {min}.
+                        {hint} Minimum {min}.
                     </p>
                 </div>
             ))}

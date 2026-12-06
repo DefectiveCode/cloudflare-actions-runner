@@ -15,9 +15,9 @@ import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
 import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { invite, rateLimit, session, user, verification } from './auth-schema';
-import { finishCheck, pruneChecks, publishChecks } from './checks';
+import { noteCommit, pruneChecks, publishChecks } from './checks';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
-import { readEstimates, readSnapshot, readWorkflows, searchRecords } from './queries';
+import { readEstimates, readRunCommit, readSnapshot, readWorkflows, searchRecords } from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
 import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
 import type { Env } from './env';
@@ -352,6 +352,8 @@ export class Coordinator extends DurableObject<Env> {
         const recorded = this.once(delivery, () => {
             this.upsertRepository(repository);
             this.applyJob(repository.id, job);
+            const headSha = readRunCommit(this.ctx.storage.sql, repository.id, job.run_id);
+            if (headSha) noteCommit(this.ctx.storage, repository.id, headSha);
         });
         if (recorded) this.changed();
         await this.reconcile();
@@ -359,10 +361,11 @@ export class Coordinator extends DurableObject<Env> {
 
     async recordRun(delivery: string, repository: Repository, run: WorkflowRun, origin?: string) {
         if (origin) this.ctx.storage.kv.put('origin', origin);
-        if (run.status === 'completed') finishCheck(this.ctx.storage, repository.id, run.id, run.run_attempt);
         const recorded = this.once(delivery, () => {
             this.upsertRepository(repository);
             this.upsertRun(repository.id, run);
+            const completed = run.status === 'completed' ? { runId: run.id, attempt: run.run_attempt } : undefined;
+            noteCommit(this.ctx.storage, repository.id, run.head_sha, completed);
         });
         if (recorded) this.changed();
         this.signalRun(repository.id, run.id);
@@ -384,15 +387,18 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async repositorySource(repoId: number) {
-        const app = this.app();
+        const credentials = await this.installationCredentials();
         const [repository] = this.ctx.storage.sql
             .exec<{ full_name: string }>('SELECT full_name FROM repositories WHERE repo_id = ?', repoId)
             .toArray();
-        if (!app?.installation_id || !repository) return null;
-        return {
-            repository: repository.full_name,
-            credentials: { appId: app.app_id, privateKey: app.private_key, installationId: app.installation_id },
-        };
+        if (!credentials || !repository) return null;
+        return { repository: repository.full_name, credentials };
+    }
+
+    async installationCredentials() {
+        const app = this.app();
+        if (!app?.installation_id) return null;
+        return { appId: app.app_id, privateKey: app.private_key, installationId: app.installation_id };
     }
 
     async runSource(repoId: number, runId: number) {
@@ -514,6 +520,7 @@ export class Coordinator extends DurableObject<Env> {
             .toArray();
         if (!adopted.length) return false;
         this.ctx.storage.kv.put('installed_repositories', repositories.map(({ full_name }) => full_name).sort());
+        for (const repository of repositories) this.upsertRepository(repository);
         this.github = client;
         this.ctx.storage.kv.put('tick_at', Date.now());
         this.changed();

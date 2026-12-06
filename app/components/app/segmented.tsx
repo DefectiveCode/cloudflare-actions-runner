@@ -11,12 +11,14 @@ export function Segmented<T extends string>({
     options,
     onChange,
     className,
+    itemClassName,
 }: {
     label: string;
     value: T;
     options: readonly (readonly [T, ReactNode])[];
     onChange: (value: T) => void;
     className?: string;
+    itemClassName?: string;
 }): ReactNode {
     return (
         <RadioGroup
@@ -30,7 +32,10 @@ export function Segmented<T extends string>({
                 <RadioGroupItem
                     key={option}
                     value={option}
-                    className="text-muted-foreground hover:bg-muted data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground aspect-auto h-auto min-h-9 w-auto rounded-md border-0 px-3 text-xs font-semibold shadow-none focus-visible:ring-[3px]"
+                    className={cn(
+                        'text-muted-foreground hover:bg-muted data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground aspect-auto h-auto min-h-9 w-auto rounded-md border-0 px-3 text-xs font-semibold shadow-none focus-visible:ring-[3px]',
+                        itemClassName
+                    )}
                 >
                     {text}
                 </RadioGroupItem>

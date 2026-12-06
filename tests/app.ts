@@ -79,8 +79,8 @@ const cookieNamed = (response: Response, name: string) =>
         .find((cookie) => cookie.startsWith(`${name}=`) && !cookie.includes('Max-Age=0'))
         ?.split(';')[0];
 
-export async function startGitHubSignIn(base: URL, login: string, cookie?: string) {
-    const started = await auth(base, 'sign-in/social', { cookie, body: { provider: 'github', callbackURL: '/', errorCallbackURL: '/sign-in' } });
+export async function startGitHubSignIn(base: URL, login: string, cookie?: string, callbackURL = '/') {
+    const started = await auth(base, 'sign-in/social', { cookie, body: { provider: 'github', callbackURL, errorCallbackURL: '/sign-in' } });
     const url = new URL(((await started.json()) as { url: string }).url);
     const state = url.searchParams.get('state')!;
     const jar = [cookie, cookiesOf(started)].filter(Boolean).join('; ');
