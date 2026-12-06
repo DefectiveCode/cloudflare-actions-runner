@@ -61,3 +61,12 @@ export function removeMember(db: Database, userId: string): TeamRefusal | null {
         return refusal;
     });
 }
+
+export function removeAutoAdmittedMember(db: Database, userId: string): boolean {
+    const [still] = db
+        .select({ id: user.id })
+        .from(user)
+        .where(and(eq(user.id, userId), eq(user.autoAdmitted, true)))
+        .all();
+    return still !== undefined && removeMember(db, userId) === null;
+}

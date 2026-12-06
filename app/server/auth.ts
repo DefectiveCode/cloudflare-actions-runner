@@ -10,7 +10,7 @@ import type { MemberSignIn, Role } from '../lib/team';
 import * as schema from './auth-schema';
 import { claimId, takeClaim } from './claim';
 import { readSignedInUser, type Membership } from './github';
-import { isClaimed, removeMember } from './team';
+import { isClaimed, removeAutoAdmittedMember } from './team';
 
 const sessionSeconds = 7 * 24 * 60 * 60;
 const placeholderDomain = '@github.invalid';
@@ -82,19 +82,10 @@ async function vet(db: Database, organization: Organization, { id, login }: { id
     const verdict = await organization.membership(login);
     if (member) {
         if (verdict === 'member') return;
-        if (verdict === 'not_member') removeIfAutoAdmitted(db, member.id);
+        if (verdict === 'not_member') removeAutoAdmittedMember(db, member.id);
         throw notInvited();
     }
     (await verdicts.get()).set(githubId, verdict);
-}
-
-function removeIfAutoAdmitted(db: Database, userId: string) {
-    const [still] = db
-        .select({ id: schema.user.id })
-        .from(schema.user)
-        .where(and(eq(schema.user.id, userId), eq(schema.user.autoAdmitted, true)))
-        .all();
-    if (still) removeMember(db, userId);
 }
 
 async function admit(db: Database, organization: Organization, { accountId, userId }: { accountId: string; userId: string }, claimToken: string) {
