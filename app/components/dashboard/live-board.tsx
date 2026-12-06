@@ -292,8 +292,8 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
         element.current?.scrollTo({ left: 0, behavior: 'instant' });
     }, [element, page, query.show, query.group]);
     return (
-        <Card role="region" aria-labelledby="live-title" className="min-w-0 gap-3 py-4 sm:py-5">
-            <CardHeader className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 px-4 sm:px-5">
+        <Card role="region" aria-labelledby="live-title" className="min-w-0">
+            <CardHeader className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
                 <div className="min-w-0">
                     <p className="eyebrow">Right now</p>
                     <CardTitle className="section-title mt-2">
@@ -341,7 +341,7 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
                     <ScrollArrows edges={edges} onScroll={scroll} />
                 </div>
             </CardHeader>
-            <CardContent className="px-4 sm:px-5">
+            <CardContent>
                 {cards.length === 0 && <p className="text-muted-foreground py-6 text-sm">{empty[query.show]}</p>}
                 <MotionConfig reducedMotion="user">
                     <ul

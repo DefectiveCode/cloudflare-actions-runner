@@ -102,8 +102,8 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                 </TabsList>
                 {setupSteps.map((step, index) => (
                     <TabsContent key={step.id} value={step.id}>
-                        <Card className="max-w-2xl gap-4 py-5">
-                            <CardHeader className="px-4 sm:px-5">
+                        <Card className="max-w-2xl">
+                            <CardHeader>
                                 <p className="eyebrow">
                                     Step {index + 1} of {setupSteps.length}
                                     {step.optional && ' · Optional'}
@@ -112,7 +112,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                                     <h2>{step.title}</h2>
                                 </CardTitle>
                             </CardHeader>
-                            <CardContent className="space-y-4 px-4 sm:px-5">{panels[step.id]}</CardContent>
+                            <CardContent className="space-y-4">{panels[step.id]}</CardContent>
                         </Card>
                     </TabsContent>
                 ))}

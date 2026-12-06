@@ -110,8 +110,8 @@ function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job
 export function RunnerProblems({ records, jobs, snapshotAt }: { records: Records; jobs: readonly Job[]; snapshotAt: string }): ReactNode {
     const problems = records.launches.filter(isProblem).reverse();
     return (
-        <Card role="region" aria-labelledby="problems-title" className="min-w-0 gap-3 py-4 sm:py-5">
-            <CardHeader className="px-4 sm:px-5">
+        <Card role="region" aria-labelledby="problems-title" className="min-w-0">
+            <CardHeader>
                 <CardTitle className="section-title">
                     <h2 id="problems-title">Runner problems</h2>
                 </CardTitle>
@@ -121,7 +121,7 @@ export function RunnerProblems({ records, jobs, snapshotAt }: { records: Records
                     <Help field="cost of runner problems">{problemCostHelp}</Help>
                 </p>
             </CardHeader>
-            <CardContent className="px-4 sm:px-5">
+            <CardContent>
                 <dl className="grid grid-cols-2 gap-2">
                     {(Object.keys(problemReasons) as ProblemReason[]).map((key) => {
                         const matching = problems.filter((launch) => launch.stopReason === key);

@@ -76,8 +76,8 @@ function EmailStepFixture(): ReactNode {
 
 function Panel({ children }: { children: ReactNode }): ReactNode {
     return (
-        <Card className="max-w-2xl py-5">
-            <CardContent className="space-y-4 px-4 sm:px-5">{children}</CardContent>
+        <Card className="max-w-2xl">
+            <CardContent className="space-y-4">{children}</CardContent>
         </Card>
     );
 }

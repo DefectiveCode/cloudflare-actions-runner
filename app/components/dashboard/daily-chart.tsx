@@ -40,8 +40,8 @@ export function DailyChart({ series, days, timeZone }: { series: readonly Bucket
         if (offset) setSelected(points[Math.min(Math.max(index + offset, 0), points.length - 1)].at);
     };
     return (
-        <Card role="region" aria-labelledby="chart-title" className="min-w-0 gap-3 py-4 sm:py-5">
-            <CardHeader className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 sm:px-5">
+        <Card role="region" aria-labelledby="chart-title" className="min-w-0">
+            <CardHeader className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
                 <div className="min-w-0 flex-1">
                     <p className="eyebrow wrap-anywhere">Activity · {timeZone}</p>
                     <CardTitle className="section-title mt-2">
@@ -58,7 +58,7 @@ export function DailyChart({ series, days, timeZone }: { series: readonly Bucket
                     onChange={setMeasure}
                 />
             </CardHeader>
-            <CardContent className="flex flex-1 flex-col px-4 sm:px-5">
+            <CardContent className="flex flex-1 flex-col">
                 <div className="text-muted-foreground mb-2 flex flex-wrap gap-3 text-xs">
                     {measures[measure].map((key) => (
                         <span key={key} className="inline-flex items-center gap-1.5">

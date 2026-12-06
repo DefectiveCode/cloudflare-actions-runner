@@ -27,7 +27,7 @@ export function Summary({ records, snapshotAt }: { records: Records; snapshotAt:
     return (
         <section aria-label="Activity summary" className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
             {metrics.map(([label, value, note, help], index) => (
-                <Card key={label} className={cn('gap-2 py-4', index === metrics.length - 1 && 'col-span-2 lg:col-span-1')}>
+                <Card key={label} className={cn('justify-between gap-2 py-4', index === metrics.length - 1 && 'col-span-2 lg:col-span-1')}>
                     <CardHeader className="px-4 max-sm:px-3">
                         <CardTitle className="text-muted-foreground flex items-center gap-1 text-[13px] font-medium sm:text-sm">
                             {label}
