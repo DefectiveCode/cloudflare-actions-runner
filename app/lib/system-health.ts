@@ -10,7 +10,7 @@ import {
     type Spending,
 } from './activity';
 import type { SendFailure } from './email';
-import type { AppAccess } from './github-app';
+import { failingChecks, type AppAccess } from './github-app';
 import { versionState } from './runner-version-state';
 import type { EmailSettings } from './email';
 
@@ -76,7 +76,7 @@ const unknown = ({ isError }: { isError: boolean }): Row => (isError ? { level: 
 export function assess(snapshot: Snapshot, { access, failures, email, system }: Checks) {
     const outdated = outdatedItems(snapshot);
     const { health, installation, spending } = snapshot;
-    const permissionsBroken = access.data ? access.data.checks.some(({ state, optional }) => state !== 'ok' && !optional) : false;
+    const permissionsBroken = access.data ? failingChecks(access.data).length > 0 : false;
     const failedDeliveries = system.data?.failedDeliveries ?? 0;
     const failedEmails = failures.data?.length ?? 0;
     const emailKnown = email.isSuccess && failures.isSuccess;
@@ -111,3 +111,6 @@ export function assess(snapshot: Snapshot, { access, failures, email, system }: 
         clear: known && outdated.length === 0 && Object.values(rows).every(({ level }) => level === 'ok'),
     };
 }
+
+export const lastSend = (system: Check<SystemHealthData>): 'checking' | 'unavailable' | { at: string | null } =>
+    system.isSuccess ? { at: system.data!.lastEmailSentAt } : system.isError ? 'unavailable' : 'checking';

@@ -178,3 +178,11 @@ test('the strip’s link labels use plain text, and the repository heading stays
     expect(heading).toBeLessThan(trigger);
     expect(page.slice(page.lastIndexOf('<button', trigger), trigger + 400)).not.toContain('<h2>');
 });
+
+test('the last send reads Checking while System health is pending, and nothing sent yet only when it succeeded empty', () => {
+    const send = (system: unknown) => row(render({}, { system }), 'Email');
+    expect(send(undefined)).toContain('Last successful send: Checking…');
+    expect(send(undefined)).not.toContain('nothing sent yet');
+    expect(send({ ...quiet, lastEmailSentAt: null })).toContain('nothing sent yet');
+    expect(send(quiet)).toContain('3 days ago');
+});

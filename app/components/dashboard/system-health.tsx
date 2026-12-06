@@ -23,7 +23,7 @@ import { pages } from '~/lib/pages';
 import { runnerPolicyUrl, runnerReleaseUrl } from '~/lib/runner-version';
 import { versionState } from '~/lib/runner-version-state';
 import { appAccessQuery } from '~/lib/snapshot';
-import { assess, capacity, recentProblems, spendingState, type Level, type Row } from '~/lib/system-health';
+import { assess, capacity, lastSend, recentProblems, spendingState, type Level, type Row } from '~/lib/system-health';
 import { systemHealthQuery } from '~/lib/system-health-actions';
 import { cn } from '~/lib/utils';
 
@@ -125,6 +125,7 @@ export function SystemHealth({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const assessment = assess(snapshot, { access, failures, email, system });
     const { outdated, rows, permissionsBroken, deliveryBroken, failedDeliveries, failedEmails } = assessment;
     const status = statuses[health.status];
+    const send = lastSend(system);
     const problems = recentProblems(snapshot);
     const held = spendingState(spending);
     const slots = capacity(snapshot);
@@ -198,8 +199,12 @@ export function SystemHealth({ snapshot }: { snapshot: Snapshot }): ReactNode {
                                 <p>Sending from {email.data.domain}.</p>
                                 <p>
                                     Last successful send:{' '}
-                                    {system.data?.lastEmailSentAt ? (
-                                        <RelativeTime value={system.data.lastEmailSentAt} since={snapshotAt} />
+                                    {send === 'checking' ? (
+                                        'Checking…'
+                                    ) : send === 'unavailable' ? (
+                                        'Unavailable'
+                                    ) : send.at ? (
+                                        <RelativeTime value={send.at} since={snapshotAt} />
                                     ) : (
                                         'nothing sent yet'
                                     )}

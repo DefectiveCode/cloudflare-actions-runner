@@ -4,7 +4,7 @@ import { health, installation, spending, versions } from '../app/lib/playground/
 import { problemRecords } from '../app/lib/playground/jobs';
 import { snapshot } from '../app/lib/playground/run';
 import { releaseLimits } from '../app/lib/limits';
-import { assess, capacity, outdatedItems, recentProblems, spendingState } from '../app/lib/system-health';
+import { assess, capacity, lastSend, outdatedItems, recentProblems, spendingState } from '../app/lib/system-health';
 import { job } from '../app/lib/playground/jobs';
 import { iso } from '../app/lib/playground/names';
 
@@ -66,5 +66,14 @@ test('the assessment is clear only when every check succeeded and every row is o
     expect(assess(base({ launches: [], installation: installation({ runnerSupport: null }) }), checks).rows.runner).toEqual({
         level: 'warning',
         label: 'Not checked',
+    });
+});
+
+test('the last send is checking while pending, unavailable if the check failed, and empty only when it succeeded without one', () => {
+    expect(lastSend({ isSuccess: false, isError: false, data: undefined })).toBe('checking');
+    expect(lastSend({ isSuccess: false, isError: true, data: undefined })).toBe('unavailable');
+    expect(lastSend({ isSuccess: true, isError: false, data: { failedDeliveries: 0, lastEmailSentAt: null } })).toEqual({ at: null });
+    expect(lastSend({ isSuccess: true, isError: false, data: { failedDeliveries: 0, lastEmailSentAt: '2026-12-01T00:00:00Z' } })).toEqual({
+        at: '2026-12-01T00:00:00Z',
     });
 });
