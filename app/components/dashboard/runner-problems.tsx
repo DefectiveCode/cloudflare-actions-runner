@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { RepositoryLink } from '~/components/app/github-link';
+import { GitHubLink, RepositoryLink } from '~/components/app/github-link';
 import { DetailDialog, Section } from '~/components/dashboard/detail-dialog';
 import { Field, Help, Truncated } from '~/components/dashboard/job-field';
 import { RunnerOutputView } from '~/components/dashboard/runner-output';
 import { LogSkeleton } from '~/components/dashboard/skeletons';
 import { Button } from '~/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
 import { cost, costHelp, isProblem, problemReasons, totalCost, type ProblemLaunch, type ProblemReason, type Records } from '~/lib/activity';
@@ -14,6 +14,7 @@ import { instanceSpec, profileText } from '~/lib/cloudflare';
 import { useDates } from '~/lib/dates';
 import { secondsBetween } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
+import { futureRunnerTroubleshootingDocsUrl } from '~/lib/pages';
 import { isUpdating } from '~/lib/updating';
 import { runnerOutputQuery } from '~/lib/snapshot';
 import { duration, formatCount, money } from '~/lib/format';
@@ -120,6 +121,11 @@ export function RunnerProblems({ records, jobs, snapshotAt }: { records: Records
                     <strong className="text-foreground font-semibold tabular-nums">{money(totalCost(problems, snapshotAt))}</strong>
                     <Help field="cost of runner problems">{problemCostHelp}</Help>
                 </p>
+                <CardAction>
+                    <GitHubLink href={futureRunnerTroubleshootingDocsUrl} className="text-xs">
+                        How to fix runner problems
+                    </GitHubLink>
+                </CardAction>
             </CardHeader>
             <CardContent>
                 <dl className="grid grid-cols-2 gap-2">

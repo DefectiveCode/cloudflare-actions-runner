@@ -103,6 +103,8 @@ export const pages = {
     },
 } as const;
 
+export const futureRunnerTroubleshootingDocsUrl = 'https://defectivecode.com/docs/runners/troubleshooting';
+
 const minimumScore = 0.5;
 
 export type Page = (typeof pages)[keyof typeof pages];
