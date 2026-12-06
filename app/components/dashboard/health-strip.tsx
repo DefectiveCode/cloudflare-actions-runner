@@ -8,7 +8,8 @@ import type { Health, Installation } from '~/lib/activity';
 import { pages } from '~/lib/pages';
 import type { Level } from '~/lib/system-health';
 import { useIsAdmin } from '~/lib/member';
-import { quantity } from '~/lib/format';
+import { quantity, relativeTime } from '~/lib/format';
+import { useDates } from '~/lib/dates';
 
 export const statuses = {
     needs_setup: {
@@ -57,11 +58,21 @@ function Opens({ admin, className, label, children }: { admin: boolean; classNam
 export function HealthStrip({ health, installation, snapshotAt }: HealthStripProps): ReactNode {
     const status = statuses[health.status];
     const admin = useIsAdmin();
+    const { timeZone } = useDates();
     const facts = [
-        ['Last GitHub event', health.lastEventAt ? <RelativeTime value={health.lastEventAt} since={snapshotAt} /> : 'No jobs yet'],
-        ['GitHub App access', quantity(installation.repositories.length, 'repository', 'repositories')],
+        [
+            'Last GitHub event',
+            health.lastEventAt ? <RelativeTime value={health.lastEventAt} since={snapshotAt} /> : 'No jobs yet',
+            health.lastEventAt ? relativeTime(health.lastEventAt, snapshotAt, timeZone) : 'No jobs yet',
+        ],
+        [
+            'GitHub App access',
+            quantity(installation.repositories.length, 'repository', 'repositories'),
+            quantity(installation.repositories.length, 'repository', 'repositories'),
+        ],
         [
             'Runner version',
+            installation.runnerVersion,
             installation.runnerVersion,
             installation.runnerSupport && <RunnerVersionStatus support={installation.runnerSupport} reported={installation.runnerDownload} />,
         ],
@@ -81,11 +92,11 @@ export function HealthStrip({ health, installation, snapshotAt }: HealthStripPro
                         </Opens>
                     </dd>
                 </div>
-                {facts.map(([label, value, indicator]) => (
+                {facts.map(([label, value, text, indicator]) => (
                     <div key={label} className="flex min-w-0 flex-col items-start gap-0.5 sm:px-6">
                         <dt className="text-muted-foreground text-[13px]">{label}</dt>
                         <dd className="flex max-w-full items-center gap-1 text-sm font-medium">
-                            <Opens admin={admin} className={opens} label={`${label}: ${value}, open system health`}>
+                            <Opens admin={admin} className={opens} label={`${label}: ${text}, open system health`}>
                                 {value}
                             </Opens>
                             {indicator}
