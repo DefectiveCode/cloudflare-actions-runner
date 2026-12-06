@@ -58,6 +58,7 @@ export function MemberSignIn({ signIn }: { signIn: Setting }): ReactNode {
                             label="Role for members who sign in without an invite"
                             value={shown.role}
                             options={roleOptions}
+                            className="w-fit"
                             onChange={(role) => mutation.mutate({ enabled: signIn.enabled, role })}
                         />
                         <p className="text-muted-foreground text-xs">
