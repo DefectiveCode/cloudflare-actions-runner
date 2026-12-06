@@ -78,7 +78,19 @@ const wizard = [
     ],
     ['Step 3: runner limits', { githubApp: 'registered', repositories: 2, limitsConfirmed: false, firstJob: 'none' }, installation(), false],
     ['Step 4: run a test', { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'running' }, installation(), false],
-    ['Step 4: verified', { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'succeeded' }, installation(), false],
+    [
+        'Setup complete: status view',
+        { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'succeeded' },
+        installation(),
+        false,
+    ],
+    [
+        'Setup complete: Actions permission missing',
+        { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'succeeded' },
+        installation(),
+        false,
+        access.appWithoutActionsWrite,
+    ],
 ] as const satisfies readonly (readonly [string, object, object, boolean, AppAccess?])[];
 
 const demoRun = { state: 'started', repoId: 1, runId: 900, url: 'https://github.com/acme/widgets/actions/runs/900' } as const;
@@ -134,9 +146,18 @@ export function SetupSection(): ReactNode {
             data: snapshot({ onboarding: { ...onboarding }, installation: own, health: health[onboardingHealth(onboarding)] }),
         }))
     );
+    const [completed] = useState(() =>
+        snapshot({
+            onboarding: { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'succeeded' },
+            installation: installation(),
+            health: health.verified,
+        })
+    );
     const base: Answers = [
         [['email-settings'], emailSettings()],
         [['demo-repositories'], demoRepositories],
+        [['team'], { members: members.slice(0, 1), invites: [] }],
+        [['registered-app'], registeredApp],
     ];
     return (
         <>
@@ -159,6 +180,19 @@ export function SetupSection(): ReactNode {
                     </Fixtures>
                 </Specimen>
             ))}
+            <Specimen title="Setup complete: team invited and email on">
+                <Fixtures
+                    answers={[
+                        ...base,
+                        [['team'], { members, invites }],
+                        [['email-settings'], emailDone],
+                        [['app-deleted', completed.installation.appSlug], false],
+                        [['app-access'], access.ok],
+                    ]}
+                >
+                    <SetupWizard snapshot={completed} />
+                </Fixtures>
+            </Specimen>
             {(
                 [
                     ['only you', { members: members.slice(0, 1), invites: [] }],

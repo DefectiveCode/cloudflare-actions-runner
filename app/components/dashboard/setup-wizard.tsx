@@ -3,13 +3,14 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { PageSection } from '~/components/app/page-section';
 import { HealthStrip } from '~/components/dashboard/health-strip';
+import { SetupStatus } from '~/components/dashboard/setup-status';
 import { EmailStep, GitHubStep, LimitsStep, RepositoriesStep, TeamStep, TestStep } from '~/components/dashboard/setup-steps';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { emailSettingsQuery } from '~/lib/email-actions';
-import { currentStep, nextStep, reachableStep, setupSteps, type Onboarding, type StepId } from '~/lib/onboarding';
+import { currentStep, nextStep, reachableStep, setupComplete, setupSteps, type Onboarding, type StepId } from '~/lib/onboarding';
 import { appAccessQuery, appDeletedQuery } from '~/lib/snapshot';
 import { teamQuery } from '~/lib/team-actions';
 import { cn } from '~/lib/utils';
@@ -29,6 +30,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
         permissionsMissing: access?.checks.some(({ state }) => state !== 'ok') ?? false,
     };
     const [selected, setSelected] = useState<StepId | null>(null);
+    const [revisit] = useState(() => setupComplete(snapshot.onboarding));
     const current = currentStep(onboarding);
     const reachable = reachableStep(onboarding);
     const active = selected ?? setupSteps[current].id;
@@ -51,6 +53,36 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
         email: <EmailStep query={email} onContinue={advance('email')} />,
         test: <TestStep firstJob={onboarding.firstJob} />,
     };
+
+    if (revisit && !deleted) {
+        return (
+            <PageSection
+                heading={
+                    <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
+                        <div>
+                            <h1 className="page-title">Setup</h1>
+                            <p className="text-muted-foreground mt-2 text-sm">
+                                Everything below was set up. Each row links to where you change it now.
+                            </p>
+                        </div>
+                        <Button asChild variant="outline" className="min-h-11">
+                            <Link to="/">Go to dashboard</Link>
+                        </Button>
+                    </div>
+                }
+            >
+                <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
+                <SetupStatus
+                    installation={installation}
+                    limits={snapshot.limits}
+                    onboarding={onboarding}
+                    team={team}
+                    email={email.data}
+                    permissionsMissing={onboarding.permissionsMissing === true}
+                />
+            </PageSection>
+        );
+    }
 
     return (
         <PageSection
