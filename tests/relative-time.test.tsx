@@ -1,7 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-mock.module('~/lib/now', () => ({ useNow: (snapshotAt: string) => snapshotAt }));
 mock.module('~/lib/member', () => ({ useMember: () => ({ timezone: 'Asia/Tokyo' }), useIsAdmin: () => true }));
 
 const { RelativeTime } = await import('../app/components/app/relative-time');

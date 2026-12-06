@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-test.each(['playground', 'playground-clicks', 'limits-saved'])(
+test.each(['playground', 'playground-clicks', 'limits-saved', 'live-board'])(
     '%s passes in its own process, away from other files’ module mocks',
     async (name) => {
         const run = Bun.spawn([process.execPath, 'test', `./tests/${name}.isolated.tsx`], { stdout: 'ignore', stderr: 'pipe' });
