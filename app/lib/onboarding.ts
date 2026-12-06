@@ -7,7 +7,7 @@ export type Onboarding = {
     firstJob: 'none' | 'queued' | 'running' | 'succeeded';
     emailOn?: boolean;
     teamInvited?: boolean;
-    permissionsMissing?: boolean;
+    permissions?: 'ok' | 'missing' | 'unknown';
 };
 
 export const setupSteps = [
@@ -15,7 +15,7 @@ export const setupSteps = [
         id: 'github',
         title: 'Connect GitHub',
         optional: false,
-        done: (state: Onboarding) => state.githubApp === 'registered' && !state.permissionsMissing,
+        done: (state: Onboarding) => state.githubApp === 'registered' && (state.permissions ?? 'ok') === 'ok',
     },
     { id: 'repositories', title: 'Choose repositories', optional: false, done: (state: Onboarding) => state.repositories > 0 },
     { id: 'limits', title: 'Runner limits', optional: false, done: (state: Onboarding) => state.limitsConfirmed },
@@ -33,7 +33,12 @@ export function currentStep(onboarding: Onboarding): number {
     return unfinished === -1 ? setupSteps.length - 1 : unfinished;
 }
 
-export const reachableStep = (onboarding: Onboarding) => currentStep({ ...onboarding, permissionsMissing: false });
+export const reachableStep = (onboarding: Onboarding) => currentStep({ ...onboarding, permissions: 'ok' });
+
+export const isReachable = (id: StepId, onboarding: Onboarding) => {
+    const index = setupSteps.findIndex((step) => step.id === id);
+    return setupSteps[index].optional || index <= reachableStep(onboarding);
+};
 
 export const setupComplete = (onboarding: Onboarding) => setupSteps.every((step) => step.optional || step.done(onboarding));
 

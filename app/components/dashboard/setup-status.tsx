@@ -21,7 +21,6 @@ type SetupStatusProps = {
     onboarding: Onboarding;
     team: Team | undefined;
     email: EmailSettings | undefined;
-    permissionsMissing: boolean;
 };
 
 type RowProps = {
@@ -66,10 +65,10 @@ const go = (to: string, label: string) => (
     </Button>
 );
 
-export function SetupStatus({ installation, limits, onboarding, team, email, permissionsMissing }: SetupStatusProps): ReactNode {
+export function SetupStatus({ installation, limits, onboarding, team, email }: SetupStatusProps): ReactNode {
     const [rerunning, setRerunning] = useState(false);
     const registered = onboarding.githubApp === 'registered';
-    const invited = team ? team.members.length - 1 + team.invites.length : 0;
+    const permissions = onboarding.permissions ?? 'ok';
     const orgSignIn = team?.signIn.available
         ? team.signIn.enabled
             ? `Org members can sign in as ${roleNames[team.signIn.role]}`
@@ -87,12 +86,14 @@ export function SetupStatus({ installation, limits, onboarding, team, email, per
                 <ul aria-label="Setup steps" className="divide-y">
                     <Row
                         title="GitHub connection and permissions"
-                        state={registered && !permissionsMissing ? 'done' : 'attention'}
+                        state={!registered || permissions === 'missing' ? 'attention' : permissions === 'unknown' ? 'optional' : 'done'}
                         detail={
                             registered
-                                ? permissionsMissing
+                                ? permissions === 'missing'
                                     ? 'The GitHub App is missing a permission it needs.'
-                                    : 'The GitHub App is connected and has every permission it needs.'
+                                    : permissions === 'unknown'
+                                      ? 'Checking the GitHub App’s permissions…'
+                                      : 'The GitHub App is connected and has every permission it needs.'
                                 : 'No GitHub App is connected.'
                         }
                         action={go(pages.installation.to, 'Installation settings')}
@@ -117,7 +118,7 @@ export function SetupStatus({ installation, limits, onboarding, team, email, per
                     />
                     <Row
                         title="Team"
-                        state={invited > 0 || team?.signIn.enabled ? 'done' : 'optional'}
+                        state={onboarding.teamInvited ? 'done' : 'optional'}
                         detail={
                             team
                                 ? [

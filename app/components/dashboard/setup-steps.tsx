@@ -180,10 +180,9 @@ export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () =>
     );
 }
 
-export function TeamStep({ onContinue }: { onContinue: () => void }): ReactNode {
+export function TeamStep({ done, onContinue }: { done: boolean; onContinue: () => void }): ReactNode {
     const { data: team } = useQuery(teamQuery());
     const { data: registered } = useQuery(registeredAppQuery());
-    const invited = (team?.members.length ?? 1) > 1 || (team?.invites.length ?? 0) > 0 || team?.signIn.enabled === true;
     return (
         <>
             <p className="text-sm">
@@ -210,7 +209,7 @@ export function TeamStep({ onContinue }: { onContinue: () => void }): ReactNode 
                 </section>
             )}
             <div className="flex flex-wrap gap-2">
-                {invited && (
+                {done && (
                     <Button variant="brand" className="min-h-11" onClick={onContinue}>
                         Continue
                     </Button>

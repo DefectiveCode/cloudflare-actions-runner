@@ -30,6 +30,9 @@ export type MemberSignIn = Readonly<{ available: boolean; organization: string; 
 
 export type Team = Readonly<{ members: TeamMember[]; invites: Invite[]; signIn: MemberSignIn }>;
 
+export const teamStarted = (team: Team | undefined) =>
+    team !== undefined && (team.members.length > 1 || team.invites.length > 0 || team.signIn.enabled);
+
 export type TeamRefusal =
     'last_admin' | 'already_member' | 'unknown_user' | 'missing' | 'not_admin' | 'uninstalling' | 'not_organization' | 'permission_missing';
 

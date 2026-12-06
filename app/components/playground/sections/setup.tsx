@@ -213,7 +213,7 @@ export function SetupSection(): ReactNode {
                         ]}
                     >
                         <Panel>
-                            <TeamStep onContinue={() => {}} />
+                            <TeamStep done={team.members.length > 1} onContinue={() => {}} />
                         </Panel>
                     </Fixtures>
                 </Specimen>

@@ -20,14 +20,18 @@ const onboardings = {
     first: { githubApp: 'registered', repositories: 2, limitsConfirmed: false, firstJob: 'none' },
 } as const;
 
-const render = (onboarding: (typeof onboardings)[keyof typeof onboardings], granted = access.ok, signIn: MemberSignIn = signIns.viewer) => {
+const render = (
+    onboarding: (typeof onboardings)[keyof typeof onboardings],
+    granted: typeof access.ok | 'checking' = access.ok,
+    signIn: MemberSignIn = signIns.viewer
+) => {
     const data = snapshot({ onboarding: { ...onboarding }, installation: installation(), health: health.verified });
     return renderToStaticMarkup(
         <RouterContextProvider router={router}>
             <TooltipProvider>
                 <Fixtures
                     answers={[
-                        [['app-access'], granted],
+                        [['app-access'], granted === 'checking' ? undefined : granted],
                         [['app-deleted', data.installation.appSlug], false],
                         [['email-settings'], emailSettings()],
                         [['team'], teamOf(signIn, members)],
@@ -74,4 +78,13 @@ test('the Team row says whether organization members can sign in without an invi
     expect(render(onboardings.complete, access.ok, signIns.admin)).toContain('Org members can sign in as Admin');
     expect(render(onboardings.complete, access.ok, signIns.off)).toContain('Invite only');
     expect(render(onboardings.complete, access.ok, signIns.personal)).not.toContain('Invite only');
+});
+
+test('while the permission check has not answered, setup is never reported as all granted', () => {
+    const status = render(onboardings.complete, 'checking');
+    expect(status).toContain('Checking the GitHub App’s permissions');
+    expect(status).not.toContain('has every permission it needs');
+    const wizard = render({ ...onboardings.first, limitsConfirmed: true, firstJob: 'none' }, 'checking');
+    expect(wizard).not.toContain('GitHub App created');
+    expect(wizard).toContain(', current');
 });

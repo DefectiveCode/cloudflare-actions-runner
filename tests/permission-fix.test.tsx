@@ -50,9 +50,10 @@ test('a permission the app already requests only needs accepting on the installa
 
 test('the Connect GitHub step is not done while a permission is missing, yet later steps stay reachable', () => {
     const connected: Onboarding = { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'none' };
-    const flagged = { ...connected, permissionsMissing: true };
+    const flagged = { ...connected, permissions: 'missing' as const };
     expect(setupSteps[0].done(connected)).toBe(true);
     expect(setupSteps[0].done(flagged)).toBe(false);
     expect(setupSteps[currentStep(flagged)].id).toBe('github');
     expect(setupSteps[reachableStep(flagged)].id).toBe('test');
+    expect(setupSteps[0].done({ ...connected, permissions: 'unknown' })).toBe(false);
 });

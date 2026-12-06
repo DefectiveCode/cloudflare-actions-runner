@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { PageSection } from '~/components/app/page-section';
 import { HealthStrip } from '~/components/dashboard/health-strip';
+import { failingChecks } from '~/components/dashboard/permission-fix';
 import { SetupStatus } from '~/components/dashboard/setup-status';
 import { EmailStep, GitHubStep, LimitsStep, RepositoriesStep, TeamStep, TestStep } from '~/components/dashboard/setup-steps';
 import { Button } from '~/components/ui/button';
@@ -10,8 +11,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { emailSettingsQuery } from '~/lib/email-actions';
-import { currentStep, nextStep, reachableStep, setupComplete, setupSteps, type Onboarding, type StepId } from '~/lib/onboarding';
+import { currentStep, isReachable, nextStep, reachableStep, setupComplete, setupSteps, type Onboarding, type StepId } from '~/lib/onboarding';
 import { appAccessQuery, appDeletedQuery } from '~/lib/snapshot';
+import { teamStarted } from '~/lib/team';
 import { teamQuery } from '~/lib/team-actions';
 import { cn } from '~/lib/utils';
 import type { Snapshot } from '~/lib/activity';
@@ -22,20 +24,26 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const { data: access } = useQuery({ ...appAccessQuery(), enabled: installation.appSlug !== null && !deleted });
     const email = useQuery(emailSettingsQuery());
     const { data: team } = useQuery(teamQuery());
+    const checkable = installation.appSlug !== null && !deleted;
+    const permissions: Onboarding['permissions'] =
+        !checkable || access === null ? 'ok' : access === undefined ? 'unknown' : failingChecks(access).length ? 'missing' : 'ok';
     const onboarding: Onboarding = {
         ...snapshot.onboarding,
         ...(deleted && { githubApp: 'none', repositories: 0 }),
         emailOn: email.data?.enabled,
-        teamInvited: (team?.members.length ?? 1) > 1 || (team?.invites.length ?? 0) > 0 || team?.signIn.enabled === true,
-        permissionsMissing: access?.checks.some(({ state }) => state !== 'ok') ?? false,
+        teamInvited: teamStarted(team),
+        permissions,
     };
     const [selected, setSelected] = useState<StepId | null>(null);
     const [revisit] = useState(() => setupComplete(snapshot.onboarding));
     const current = currentStep(onboarding);
     const reachable = reachableStep(onboarding);
-    const active = selected ?? setupSteps[current].id;
+    const active = selected && isReachable(selected, onboarding) ? selected : setupSteps[current].id;
 
-    const advance = (id: StepId) => () => setSelected(nextStep(id));
+    const advance = (id: StepId) => () => {
+        const next = nextStep(id);
+        setSelected(isReachable(next, onboarding) ? next : null);
+    };
 
     const panels: Record<StepId, ReactNode> = {
         github: (
@@ -49,7 +57,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
         ),
         repositories: <RepositoriesStep installation={installation} done={onboarding.repositories > 0} onContinue={advance('repositories')} />,
         limits: <LimitsStep limits={snapshot.limits} onSaved={advance('limits')} />,
-        team: <TeamStep onContinue={advance('team')} />,
+        team: <TeamStep done={onboarding.teamInvited === true} onContinue={advance('team')} />,
         email: <EmailStep query={email} onContinue={advance('email')} />,
         test: <TestStep firstJob={onboarding.firstJob} />,
     };
@@ -72,14 +80,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                 }
             >
                 <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
-                <SetupStatus
-                    installation={installation}
-                    limits={snapshot.limits}
-                    onboarding={onboarding}
-                    team={team}
-                    email={email.data}
-                    permissionsMissing={onboarding.permissionsMissing === true}
-                />
+                <SetupStatus installation={installation} limits={snapshot.limits} onboarding={onboarding} team={team} email={email.data} />
             </PageSection>
         );
     }
