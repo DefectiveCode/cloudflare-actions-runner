@@ -7,7 +7,7 @@ import { SectionCard } from '~/components/app/section-card';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { reportHelp, reportNames, reportTypes, type EmailSettings, type Subscriptions } from '~/lib/email';
-import { addressSchema, emailSettingsQuery, saveReportAddress, saveReportSubscriptions } from '~/lib/email-actions';
+import { addressSchema, emailSettingsQuery, resendReportConfirmation, saveReportAddress, saveReportSubscriptions } from '~/lib/email-actions';
 import { validatedForm } from '~/lib/form';
 import { useNotifiedMutation } from '~/lib/notify';
 import { useIsAdmin } from '~/lib/member';
@@ -59,13 +59,14 @@ export function ReportAddress({ settings }: { settings: EmailSettings }): ReactN
     const admin = useIsAdmin();
     const queryClient = useQueryClient();
     const submit = useServerFn(saveReportAddress);
+    const send = useServerFn(resendReportConfirmation);
     const mutation = useNotifiedMutation({
         mutationFn: (data: { address: string }) => submit({ data }),
         success: 'Email address saved.',
         onSettled: () => queryClient.invalidateQueries(emailSettingsQuery()),
     });
     const resend = useNotifiedMutation({
-        mutationFn: (data: { address: string }) => submit({ data }),
+        mutationFn: () => send(),
         success: 'Confirmation email sent.',
         onSettled: () => queryClient.invalidateQueries(emailSettingsQuery()),
     });
@@ -74,6 +75,7 @@ export function ReportAddress({ settings }: { settings: EmailSettings }): ReactN
         const data = validatedForm(addressSchema, event.currentTarget);
         if (data) mutation.mutate(data);
     }
+    const busy = mutation.isPending || resend.isPending;
     const waiting = settings.address && !settings.verified;
     return (
         <form
@@ -101,8 +103,8 @@ export function ReportAddress({ settings }: { settings: EmailSettings }): ReactN
                                     type="button"
                                     variant="link"
                                     className="h-auto p-0 text-xs underline"
-                                    disabled={resend.isPending}
-                                    onClick={() => resend.mutate({ address: settings.address! })}
+                                    disabled={busy}
+                                    onClick={() => resend.mutate()}
                                 >
                                     Resend
                                 </Button>
@@ -121,7 +123,7 @@ export function ReportAddress({ settings }: { settings: EmailSettings }): ReactN
                 defaultValue={settings.address ?? settings.suggested ?? ''}
             />
             <FormFooter>
-                <Button type="submit" className="min-h-11" disabled={mutation.isPending}>
+                <Button type="submit" className="min-h-11" disabled={busy}>
                     Save
                 </Button>
             </FormFooter>

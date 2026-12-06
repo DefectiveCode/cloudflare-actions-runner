@@ -44,6 +44,10 @@ export const saveReportAddress = createServerFn({ method: 'POST' })
     .validator(addressSchema)
     .handler(async ({ data, context }) => accept(await coordinator().saveReportAddress(context.member.id, data.address, getRequestUrl().origin)));
 
+export const resendReportConfirmation = createServerFn({ method: 'POST' })
+    .middleware([requireMember])
+    .handler(async ({ context }) => accept(await coordinator().resendReportConfirmation(context.member.id, getRequestUrl().origin)));
+
 export const saveReportSubscriptions = createServerFn({ method: 'POST' })
     .middleware([requireMember])
     .validator(subscriptionsSchema)

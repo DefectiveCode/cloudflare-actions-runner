@@ -379,6 +379,11 @@ export class Coordinator extends DurableObject<Env> {
         return refusal;
     }
 
+    async resendReportConfirmation(userId: string, origin: string) {
+        if (!this.attempt(`email:${userId}`)) return 'Too many attempts. Try again in 15 minutes.';
+        return this.mailer().sendConfirmation(userId, origin);
+    }
+
     async saveReportSubscriptions(userId: string, subscriptions: Subscriptions) {
         this.mailer().subscribe(userId, subscriptions);
         this.publishLive([liveKeys.emailSettings], { users: [userId] });
