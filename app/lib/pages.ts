@@ -40,8 +40,9 @@ export const pages = {
         keywords: ['getting started', 'onboarding', 'install', 'connect github', 'choose repositories', 'demo', 'test run'],
     },
     team: {
-        to: '/team',
+        to: '/settings/team',
         title: 'Team',
+        tab: 'Team',
         admin: true,
         keywords: ['members', 'users', 'people', 'invites', 'roles', 'access', 'permissions', 'admins', 'viewers', 'collaborators'],
     },

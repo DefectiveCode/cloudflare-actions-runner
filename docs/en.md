@@ -149,7 +149,7 @@ They count from container launch to stop and assume full CPU. They leave out you
 
 ## Team
 
-Everyone signs in with GitHub. Invite others by GitHub username on the **Team** page.
+Everyone signs in with GitHub. Invite others by GitHub username on the **Team** tab under **Settings**.
 
 | Role   | Can                                                                       |
 | ------ | ------------------------------------------------------------------------- |

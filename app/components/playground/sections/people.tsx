@@ -3,7 +3,9 @@ import { AccountMenu } from '~/components/app/account-menu';
 import { MobileMenu } from '~/components/app/mobile-menu';
 import { SectionCard } from '~/components/app/section-card';
 import { Brand, FooterLogo } from '~/components/app/shell';
+import { SettingsHeader } from '~/components/app/settings-header';
 import { InviteForm, Invites, Members } from '~/components/dashboard/team';
+import { TeamSections } from '~/components/dashboard/team-sections';
 import { JobSearch } from '~/components/dashboard/job-search';
 import { Button } from '~/components/ui/button';
 import { Fixtures, Specimen } from '~/components/playground/kit';
@@ -39,6 +41,19 @@ export function TeamSection(): ReactNode {
                     </SectionCard>
                 </Specimen>
             ))}
+            <Specimen title="Settings → Team tab" note="The same sections the Team tab renders, under the settings tabs.">
+                <Fixtures
+                    answers={[
+                        [['team'], { members, invites }],
+                        [['registered-app'], registeredApp],
+                    ]}
+                >
+                    <div className="space-y-4 sm:space-y-5">
+                        <SettingsHeader />
+                        <TeamSections />
+                    </div>
+                </Fixtures>
+            </Specimen>
             <Specimen title="Pending invites">
                 <SectionCard title="Pending invites">
                     <Invites invites={invites} />
