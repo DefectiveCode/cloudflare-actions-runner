@@ -2,11 +2,10 @@ import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { GitHubLink } from '~/components/app/github-link';
 import { SectionCard } from '~/components/app/section-card';
-import { accessLevelNames, permissionRequestUrl, type AccessCheck, type AppAccess } from '~/lib/github-app';
+import { accessLevelNames, failingChecks, permissionRequestUrl, type AccessCheck, type AppAccess } from '~/lib/github-app';
 import { appAccessQuery } from '~/lib/snapshot';
 
-export const failingChecks = ({ checks }: AppAccess, only?: readonly string[]) =>
-    checks.filter(({ key, state, optional }) => state !== 'ok' && (only ? only.includes(key) : !optional));
+export { failingChecks };
 
 const levelName = (level: string) => accessLevelNames[level] ?? level;
 
