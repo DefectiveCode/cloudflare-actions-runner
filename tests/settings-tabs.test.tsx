@@ -17,13 +17,14 @@ const render = () =>
         </RouterContextProvider>
     );
 
-test('an admin sees the Team tab between Limits and Installation, and a viewer sees no tabs at all', () => {
+test('an admin sees the Team and System health tabs between Limits and Installation, and a viewer sees no tabs at all', () => {
     admin = true;
     const tabs = [...render().matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map(([, href, label]) => [href, label]);
     expect(tabs).toEqual([
         ['/settings', 'Your settings'],
         ['/settings/limits', 'Limits'],
         ['/settings/team', 'Team'],
+        ['/settings/health', 'System health'],
         ['/settings/installation', 'Installation'],
     ]);
     admin = false;
