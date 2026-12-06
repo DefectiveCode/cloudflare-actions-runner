@@ -274,7 +274,7 @@ export class AdmissionCoordinator extends TestCoordinator {
     async stored() {
         const tables = this.ctx.storage.sql
             .exec<{ name: string }>(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '[_]cf*' AND name NOT GLOB 'sqlite*' AND name <> '__drizzle_migrations'"
+                "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type IN ('table', 'virtual') AND name NOT GLOB '[_]cf*' AND name NOT GLOB 'sqlite*' AND name <> '__drizzle_migrations'"
             )
             .toArray();
         const rows = tables.reduce(

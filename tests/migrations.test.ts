@@ -47,7 +47,7 @@ test('the latest committed snapshot is exactly what drizzle-kit builds from the 
     expect(byEntity(await committedDdl())).toEqual(byEntity(built.ddl as Entity[]));
 });
 
-test('drizzle-kit finds no difference between a migrated database and the schema', async () => {
+test('drizzle-kit finds only the full-text search objects it cannot model beyond the schema', async () => {
     const { sql } = await migrated('drift');
     const readOnly = {
         query: async <T>(query: string, parameters: unknown[] = []) => {
@@ -64,7 +64,7 @@ test('drizzle-kit finds no difference between a migrated database and the schema
 
     const { sqlStatements } = await pushSchema({ ...schema, ...authSchema }, readOnly as never);
 
-    expect(sqlStatements).toEqual([]);
+    expect(sqlStatements).toEqual(['DROP TABLE `job_search`;', 'DROP VIEW `job_search_rows`;']);
 });
 
 test('no migrated primary key accepts NULL', async () => {
