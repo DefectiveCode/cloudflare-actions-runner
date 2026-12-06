@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { DemoProgress } from '~/components/dashboard/demo-progress';
 import { failingChecks, PermissionFix, PermissionProblem } from '~/components/dashboard/permission-fix';
@@ -10,6 +10,7 @@ import { demoWorkflowPath, type DemoRepository, type DemoRun } from '~/lib/demo'
 import type { AppAccess } from '~/lib/github-app';
 import { demoRepositoriesQuery, runDemo } from '~/lib/demo-actions';
 import { liveKeys } from '~/lib/live/keys';
+import { useNotifiedMutation } from '~/lib/notify';
 
 function Problem({ children }: { children: ReactNode }): ReactNode {
     return (
@@ -47,8 +48,9 @@ function Dispatch({ repositories }: { repositories: readonly DemoRepository[] })
     const [repoId, setRepoId] = useState(repositories[0].repoId);
     const submit = useServerFn(runDemo);
     const queryClient = useQueryClient();
-    const run = useMutation({
+    const run = useNotifiedMutation({
         mutationFn: () => submit({ data: { repoId } }),
+        success: (result) => (result.state === 'started' ? 'Demo started.' : undefined),
         onSuccess: (result) => {
             if (result.state === 'forbidden') queryClient.setQueryData(liveKeys.appAccess, result.access);
         },

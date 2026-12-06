@@ -1,5 +1,5 @@
 import type { FormEvent, ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { Field } from '~/components/app/field';
 import { FormFooter } from '~/components/app/form-footer';
@@ -9,6 +9,7 @@ import { Button } from '~/components/ui/button';
 import { reportHelp, reportNames, reportTypes, type EmailSettings, type Subscriptions } from '~/lib/email';
 import { addressSchema, emailSettingsQuery, saveReportAddress, saveReportSubscriptions } from '~/lib/email-actions';
 import { validatedForm } from '~/lib/form';
+import { useNotifiedMutation } from '~/lib/notify';
 import { useIsAdmin } from '~/lib/member';
 import { cn } from '~/lib/utils';
 
@@ -34,8 +35,9 @@ function Reports({ subscriptions }: { subscriptions: Subscriptions }): ReactNode
     const admin = useIsAdmin();
     const queryClient = useQueryClient();
     const submit = useServerFn(saveReportSubscriptions);
-    const mutation = useMutation({
+    const mutation = useNotifiedMutation({
         mutationFn: (data: Subscriptions) => submit({ data }),
+        success: 'Email preferences saved.',
         onSuccess: () => queryClient.invalidateQueries(emailSettingsQuery()),
     });
     const shown = mutation.isPending ? mutation.variables : subscriptions;
@@ -59,11 +61,6 @@ function Reports({ subscriptions }: { subscriptions: Subscriptions }): ReactNode
                         </span>
                     </label>
                 ))}
-            {mutation.error && (
-                <p role="alert" className="text-destructive text-sm">
-                    {mutation.error.message}
-                </p>
-            )}
         </fieldset>
     );
 }
@@ -71,8 +68,9 @@ function Reports({ subscriptions }: { subscriptions: Subscriptions }): ReactNode
 export function ReportAddress({ settings }: { settings: EmailSettings }): ReactNode {
     const queryClient = useQueryClient();
     const submit = useServerFn(saveReportAddress);
-    const mutation = useMutation({
+    const mutation = useNotifiedMutation({
         mutationFn: (data: { address: string }) => submit({ data }),
+        success: 'Email address saved.',
         onSettled: () => queryClient.invalidateQueries(emailSettingsQuery()),
     });
     function save(event: FormEvent<HTMLFormElement>): void {
@@ -100,7 +98,7 @@ export function ReportAddress({ settings }: { settings: EmailSettings }): ReactN
                     error={mutation.error?.message}
                     defaultValue={settings.address ?? settings.suggested ?? ''}
                 />
-                <FormFooter status={mutation.isSuccess ? 'Saved.' : undefined}>
+                <FormFooter>
                     <Button type="submit" className="min-h-11" disabled={mutation.isPending}>
                         Save
                     </Button>

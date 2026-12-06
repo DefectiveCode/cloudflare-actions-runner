@@ -23,11 +23,6 @@ function SettingsPage(): ReactNode {
                         Dates, times and daily activity are shown in this time zone, for your account only.
                     </p>
                     <TimezonePicker value={timeZone} disabled={save.isPending} onChange={(timezone) => save.mutate({ timezone, detected: false })} />
-                    {save.error && (
-                        <p role="alert" className="text-destructive text-sm">
-                            {save.error.message}
-                        </p>
-                    )}
                     <p role="status" suppressHydrationWarning className="text-muted-foreground text-xs tabular-nums">
                         Now: {dateTime(new Date().toISOString())}
                     </p>

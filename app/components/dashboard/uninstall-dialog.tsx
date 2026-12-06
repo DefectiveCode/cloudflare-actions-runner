@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import {
     AlertDialog,
@@ -13,6 +13,7 @@ import { Button } from '~/components/ui/button';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
 import { uninstall } from '~/lib/auth';
+import { useNotifiedMutation } from '~/lib/notify';
 import { uninstallWord } from '~/lib/uninstall';
 import type { Uninstalled } from '~/server/coordinator';
 
@@ -20,7 +21,7 @@ export function UninstallDialog({ onUninstalled }: { onUninstalled: (result: Uni
     const queryClient = useQueryClient();
     const [typed, setTyped] = useState('');
     const submit = useServerFn(uninstall);
-    const mutation = useMutation({
+    const mutation = useNotifiedMutation({
         mutationFn: () => submit({ data: { confirmation: typed } }),
         onSuccess: (result) => {
             queryClient.clear();

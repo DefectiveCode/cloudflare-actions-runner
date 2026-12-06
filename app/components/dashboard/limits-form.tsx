@@ -1,5 +1,5 @@
 import type { FormEvent, ReactNode } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { Field } from '~/components/app/field';
 import { FormFooter } from '~/components/app/form-footer';
@@ -10,6 +10,7 @@ import { Label } from '~/components/ui/label';
 import { validatedForm } from '~/lib/form';
 import { forks, limitFields, limitsSchema, spendingCap, type Limits } from '~/lib/limits';
 import { liveKeys } from '~/lib/live/keys';
+import { useNotifiedMutation } from '~/lib/notify';
 import { saveLimits } from '~/lib/snapshot';
 
 export function LimitsForm({
@@ -25,7 +26,8 @@ export function LimitsForm({
 }): ReactNode {
     const queryClient = useQueryClient();
     const submitLimits = useServerFn(saveLimits);
-    const mutation = useMutation({
+    const mutation = useNotifiedMutation({
+        success: 'Limits saved.',
         mutationFn: (data: Limits) => submitLimits({ data }),
         onSuccess: async () => {
             await Promise.all([liveKeys.snapshot, liveKeys.limits].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
@@ -99,7 +101,7 @@ export function LimitsForm({
                     </a>
                 </Help>
             </div>
-            <FormFooter status={mutation.isSuccess ? 'Limits saved.' : undefined} error={mutation.error?.message}>
+            <FormFooter error={mutation.error?.message}>
                 <Button type="submit" variant={variant} className="min-h-11" disabled={mutation.isPending}>
                     {submitLabel}
                 </Button>

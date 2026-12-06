@@ -1,4 +1,4 @@
-import { expect, mock, test } from 'bun:test';
+import { expect, mock, spyOn, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
 GlobalRegistrator.register({ url: 'http://127.0.0.1/settings/limits' });
@@ -29,6 +29,7 @@ mock.module('@tanstack/react-start/server', () => ({
 mock.module('cloudflare:workers', () => ({ env: {}, DurableObject: class {}, WorkerEntrypoint: class {}, RpcTarget: class {} }));
 
 const { useState } = await import('react');
+const { toast } = await import('sonner');
 const { createRoot } = await import('react-dom/client');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { LimitsForm } = await import('../app/components/dashboard/limits-form');
@@ -42,7 +43,8 @@ function Page() {
     return <LimitsForm limits={limits} onSaved={() => setLimits({ ...limits, concurrent: limits.concurrent + 1 })} submitLabel="Save limits" />;
 }
 
-test('the saved status survives the form remounting with the saved values, and clears when the form is edited', async () => {
+test('saving limits toasts the success once, even though the form remounts with the saved values, and shows no inline status', async () => {
+    const success = spyOn(toast, 'success').mockImplementation((() => 1) as never);
     const host = document.body.appendChild(document.createElement('div'));
     createRoot(host).render(
         <QueryClientProvider client={new QueryClient()}>
@@ -56,9 +58,7 @@ test('the saved status survives the form remounting with the saved values, and c
     first.requestSubmit();
     await settle(100);
     expect(host.querySelector('form')).not.toBe(first);
-    expect(host.querySelector('[role=status]')?.textContent).toBe('Limits saved.');
-    const input = host.querySelector<HTMLInputElement>('input[name=concurrent]')!;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    await settle();
-    expect(host.querySelector('[role=status]')?.textContent).toBe('');
+    expect(success).toHaveBeenCalledTimes(1);
+    expect(success).toHaveBeenCalledWith('Limits saved.');
+    expect(host.querySelector('[role=status]')).toBeNull();
 });

@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { CodeBlock } from '~/components/app/code-block';
 import { Field } from '~/components/app/field';
@@ -18,6 +18,7 @@ import { useDates } from '~/lib/dates';
 import { sendHour, senderAddress, type EmailSettings } from '~/lib/email';
 import { emailSettingsQuery, saveEmailSender, sendTestEmail, senderSchema } from '~/lib/email-actions';
 import { validatedForm } from '~/lib/form';
+import { useNotifiedMutation } from '~/lib/notify';
 import { cn } from '~/lib/utils';
 
 const records = (domain: string) => `# Bounce handling, priorities assigned by Cloudflare
@@ -133,8 +134,12 @@ function Sender({ settings, recipient }: { settings: EmailSettings; recipient: b
     const test = useServerFn(sendTestEmail);
     const [timeZone, setTimeZone] = useState(settings.timeZone ?? own);
     const refresh = () => queryClient.invalidateQueries(emailSettingsQuery());
-    const saving = useMutation({ mutationFn: (data: { domain: string; timeZone: string }) => save({ data }), onSuccess: refresh });
-    const testing = useMutation({ mutationFn: () => test(), onSettled: refresh });
+    const saving = useNotifiedMutation({
+        mutationFn: (data: { domain: string; timeZone: string }) => save({ data }),
+        onSuccess: refresh,
+        success: 'Sender saved.',
+    });
+    const testing = useNotifiedMutation({ mutationFn: () => test(), onSettled: refresh, success: 'Test email sent.' });
     const error = saving.error ?? testing.error;
     function submit(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
@@ -166,10 +171,7 @@ function Sender({ settings, recipient }: { settings: EmailSettings; recipient: b
                     <TimezonePicker label="Sending time zone" value={timeZone} disabled={saving.isPending} onChange={setTimeZone} />
                     <p className="text-muted-foreground text-xs">{`Reports go out at 0${sendHour}:00 in this time zone, the weekly one on Mondays.`}</p>
                 </div>
-                <FormFooter
-                    status={testing.isSuccess ? `Test sent to ${settings.address}.` : saving.isSuccess ? 'Sender saved.' : undefined}
-                    error={error?.message}
-                >
+                <FormFooter error={error?.message}>
                     <Button
                         type="button"
                         variant="outline"

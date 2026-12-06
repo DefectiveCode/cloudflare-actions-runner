@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
+import { useNotifiedMutation } from '~/lib/notify';
 import { Field } from '~/components/app/field';
 import { Segmented } from '~/components/app/segmented';
 import { Help } from '~/components/dashboard/job-field';
@@ -51,7 +52,7 @@ export function CreateAppForm({ organization, label }: { organization: string; l
     const [name, setName] = useState('');
     const lookup = useOrganization(typed);
     const start = useServerFn(startManifest);
-    const mutation = useMutation({
+    const mutation = useNotifiedMutation({
         mutationFn: (data: { organization?: string; name: string }) => start({ data }),
         onSuccess: postManifest,
     });
