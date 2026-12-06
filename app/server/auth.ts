@@ -3,6 +3,7 @@ import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { addOAuthServerContext, APIError, createAuthMiddleware, getOAuthState } from 'better-auth/api';
 import type { GithubProfile } from 'better-auth/social-providers';
 import { and, eq } from 'drizzle-orm';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { drizzle } from 'drizzle-orm/durable-sqlite';
 import { authPath, claimCookie, sessionCookie, signInPath, stateCookie } from '../lib/session';
 import type { MemberSignIn, Role } from '../lib/team';
@@ -30,7 +31,9 @@ type Options = {
 
 export type Organization = { signIn: () => MemberSignIn; membership: (login: string) => Promise<Membership> };
 
-type Admissions = Map<string, Role>;
+type Verdicts = Map<string, Membership>;
+
+const verdicts = new AsyncLocalStorage<Verdicts>();
 
 const passwordPaths = ['/sign-up/email', '/sign-in/email', '/change-password', '/verify-password', '/request-password-reset', '/reset-password'];
 
@@ -67,31 +70,41 @@ function claimedRole(db: Database, token: string, startedWith: unknown) {
 const invitedRole = (db: Database, githubId: string) =>
     db.select({ role: schema.invite.role }).from(schema.invite).where(eq(schema.invite.githubId, githubId)).all()[0]?.role;
 
-async function vet(db: Database, organization: Organization, admissions: Admissions, { id, login }: { id: number | bigint; login: string }) {
+async function vet(db: Database, organization: Organization, { id, login }: { id: number | bigint; login: string }) {
     const githubId = String(id);
-    admissions.delete(githubId);
     const [member] = db
-        .select({ id: schema.user.id, autoAdmitted: schema.user.autoAdmitted })
+        .select({ autoAdmitted: schema.user.autoAdmitted })
         .from(schema.account)
         .innerJoin(schema.user, eq(schema.user.id, schema.account.userId))
         .where(and(eq(schema.account.providerId, 'github'), eq(schema.account.accountId, githubId)))
         .all();
-    if (member?.autoAdmitted) {
-        if ((await organization.membership(login)) === 'not_member' && !removeMember(db, member.id)) throw notInvited();
-        return;
+    if (member ? !member.autoAdmitted : !isClaimed(db) || invitedRole(db, githubId)) return;
+    const verdict = await organization.membership(login);
+    if (member) {
+        if (verdict === 'member') return;
+        if (verdict === 'not_member') removeMemberAccount(db, githubId);
+        throw notInvited();
     }
-    if (member || !isClaimed(db) || invitedRole(db, githubId)) return;
-    const { available, enabled, role } = organization.signIn();
-    if (available && enabled && (await organization.membership(login)) === 'member') admissions.set(githubId, role);
+    verdicts.getStore()!.set(githubId, verdict);
 }
 
-async function admit(db: Database, admissions: Admissions, { accountId, userId }: { accountId: string; userId: string }, claimToken: string) {
+function removeMemberAccount(db: Database, githubId: string) {
+    const [found] = db
+        .select({ id: schema.account.userId })
+        .from(schema.account)
+        .where(and(eq(schema.account.providerId, 'github'), eq(schema.account.accountId, githubId)))
+        .all();
+    if (found) removeMember(db, found.id);
+}
+
+async function admit(db: Database, organization: Organization, { accountId, userId }: { accountId: string; userId: string }, claimToken: string) {
     const flow = await getOAuthState();
     const claimed = isClaimed(db);
     const invited = claimed ? invitedRole(db, accountId) : undefined;
-    const admitted = claimed && !invited ? admissions.get(accountId) : undefined;
+    const current = organization.signIn();
+    const admitted =
+        claimed && !invited && current.available && current.enabled && verdicts.getStore()?.get(accountId) === 'member' ? current.role : undefined;
     const role = claimed ? (invited ?? admitted) : claimedRole(db, claimToken, flow?.serverContext?.claim);
-    admissions.delete(accountId);
     if (!role) throw notInvited();
     db.update(schema.user)
         .set({ role, autoAdmitted: admitted !== undefined })
@@ -110,13 +123,12 @@ function database(db: Database, atomically: Options['atomically']) {
 }
 
 export function createAuth({ db, atomically, baseURL, secret, github, organization, signedIn }: Options) {
-    const admissions: Admissions = new Map();
-    return betterAuth({
+    const auth = betterAuth({
         baseURL,
         basePath: authPath,
         secret,
         database: database(db, atomically),
-        socialProviders: github ? { github: githubProvider(github, (profile) => vet(db, organization, admissions, profile)) } : {},
+        socialProviders: github ? { github: githubProvider(github, (profile) => vet(db, organization, profile)) } : {},
         account: { updateAccountOnSignIn: false, accountLinking: { enabled: false } },
         user: {
             additionalFields: {
@@ -130,7 +142,7 @@ export function createAuth({ db, atomically, baseURL, secret, github, organizati
             account: {
                 create: {
                     before: async (account, context) => {
-                        await admit(db, admissions, account, context?.getCookie(claimCookie) ?? '');
+                        await admit(db, organization, account, context?.getCookie(claimCookie) ?? '');
                         return { data: { ...account, ...withoutTokens } };
                     },
                 },
@@ -154,4 +166,6 @@ export function createAuth({ db, atomically, baseURL, secret, github, organizati
         },
         rateLimit: { enabled: true, storage: 'database' },
     });
+    const handler = auth.handler;
+    return Object.assign(auth, { handler: (request: Request) => verdicts.run(new Map(), () => handler(request)) });
 }
