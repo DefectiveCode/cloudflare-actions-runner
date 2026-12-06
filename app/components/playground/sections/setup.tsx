@@ -261,11 +261,7 @@ export function SettingsSection(): ReactNode {
                     <Fixtures>
                         <SectionCard title="Runner limits">
                             <p className="text-muted-foreground text-sm">{limitsIntro}</p>
-                            <LimitsForm limits={value} onSaved={() => {}}>
-                                <Button type="submit" className="min-h-11">
-                                    Save limits
-                                </Button>
-                            </LimitsForm>
+                            <LimitsForm limits={value} onSaved={() => {}} submitLabel="Save limits" />
                         </SectionCard>
                     </Fixtures>
                 </Specimen>
