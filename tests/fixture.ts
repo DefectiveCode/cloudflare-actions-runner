@@ -203,6 +203,7 @@ export class AdmissionCoordinator extends TestCoordinator {
         },
         access: async () => ({ checks: [], installationUrl: '' }),
         organizationMembership: async () => 'not_member',
+        githubLogin: async () => null,
         publishCheck: async (request) => {
             this.checkRequests.push(request);
             const outcome = this.checkOutcomes.shift();

@@ -22,7 +22,7 @@ import type { RunnerOutput } from '../lib/runner-log';
 import { runnerDownload, type RunnerAttempt, type RunnerRelease } from '../lib/runner-version';
 import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
-import { invite, rateLimit, session, user, verification } from './auth-schema';
+import { account, invite, rateLimit, session, user, verification } from './auth-schema';
 import { noteCommit, pruneChecks, publishChecks } from './checks';
 import { convertStoredSender, Mailer } from './email';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, rateLimitDelay, type GitHubClient, type Membership } from './github';
@@ -299,10 +299,22 @@ export class Coordinator extends DurableObject<Env> {
         const { kv } = this.ctx.storage;
         if (now - (kv.get<number>('members_reviewed_at') ?? 0) < memberReviewMs) return 0;
         kv.put('members_reviewed_at', now);
-        const admitted = this.db.select({ id: user.id, name: user.name }).from(user).where(eq(user.autoAdmitted, true)).all();
+        const admitted = this.db
+            .select({ id: user.id, name: user.name, accountId: account.accountId })
+            .from(user)
+            .innerJoin(account, and(eq(account.userId, user.id), eq(account.providerId, 'github')))
+            .where(eq(user.autoAdmitted, true))
+            .all();
         let revoked = 0;
-        for (const { id, name } of admitted) {
-            if ((await this.organizationMembership(name)) === 'not_member' && !removeMember(this.db, id)) revoked++;
+        for (const { id, name, accountId } of admitted) {
+            const login = await this.within(this.github.githubLogin(accountId)).catch((error) => {
+                console.error(`The GitHub login of account ${accountId} could not be read`, error);
+                return undefined;
+            });
+            if (login === undefined) continue;
+            if (login !== null && login !== name) this.db.update(user).set({ name: login }).where(eq(user.id, id)).run();
+            const verdict = login === null ? 'not_member' : await this.organizationMembership(login);
+            if (verdict === 'not_member' && !removeMember(this.db, id)) revoked++;
         }
         if (revoked) {
             this.liveSockets();

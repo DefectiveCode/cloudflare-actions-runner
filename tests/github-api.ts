@@ -44,6 +44,7 @@ export function fakeGitHub() {
         uninstalled?: boolean;
         demoMissing?: boolean;
         organizationMembers?: string[];
+        beforeMembership?: () => Promise<unknown>;
         membersDenied?: boolean;
         dispatch?: number;
         failing?: string;
@@ -122,8 +123,14 @@ export function fakeGitHub() {
                 page < (state.deliveryPages ?? 3) - 1 ? { headers: { link: next } } : {}
             );
         }
+        const account = pathname.match(/^\/user\/(\d+)$/);
+        if (account) {
+            const found = Object.values(githubUsers).find(({ id }) => id === Number(account[1]));
+            return found ? Response.json(profile(found)) : Response.json({ message: 'Not Found' }, { status: 404 });
+        }
         const membership = pathname.match(/^\/orgs\/[^/]+\/members\/(.+)$/);
         if (membership) {
+            await state.beforeMembership?.();
             if (state.membersDenied) {
                 return new Response(null, {
                     status: 302,

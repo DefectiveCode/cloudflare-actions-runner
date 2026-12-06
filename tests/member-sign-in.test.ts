@@ -7,6 +7,8 @@ import { fakeGitHub } from './github-api';
 import { coordinator, listenLive, storage } from './runtime';
 
 const github = fakeGitHub();
+let clock = Date.now();
+const nextDay = () => (clock += 25 * 60 * 60 * 1000);
 let runtime: Miniflare;
 let base: URL;
 let admin: string;
@@ -35,6 +37,8 @@ beforeEach(async () => {
     github.state.granted = everything;
     github.state.organizationMembers = ['hubot'];
     github.state.membersDenied = false;
+    github.state.beforeMembership = undefined;
+    (await storage(runtime)).exec("UPDATE user SET role = 'admin' WHERE name = 'owner'");
     await server('saveMemberSignIn', 'POST', admin, { enabled: false, role: 'viewer' });
     (await storage(runtime)).exec("DELETE FROM user WHERE name <> 'owner'");
     (await storage(runtime)).exec('DELETE FROM invite');
@@ -83,7 +87,7 @@ test('the daily review removes members who left, ends their sessions, and keeps 
     const staying = (await authorize(base, 'octocat')).cookie!;
     github.state.organizationMembers = ['octocat'];
     const owner = await coordinator(runtime);
-    const tomorrow = Date.now() + 25 * 60 * 60 * 1000;
+    const tomorrow = nextDay();
     expect(await owner.reviewMembers(tomorrow)).toBe(1);
     expect(await owner.reviewMembers(tomorrow)).toBe(0);
     expect([await roleOf('hubot'), await roleOf('octocat')]).toEqual([undefined, 'viewer']);
@@ -125,4 +129,55 @@ test('an admin hears that the team changed when someone is admitted this way', a
     for (let attempt = 0; attempt < 40 && !heard.some((message) => message.includes('"team"')); attempt++) await Bun.sleep(50);
     socket.close();
     expect(heard.some((message) => message.includes('"team"'))).toBe(true);
+});
+
+test('an auto-admitted member needs a confirmed membership at every sign-in, so an unconfirmed answer refuses and keeps the record', async () => {
+    await enable('viewer');
+    expect((await authorize(base, 'hubot')).cookie).toBeDefined();
+    github.state.membersDenied = true;
+    expect((await authorize(base, 'hubot')).cookie).toBeUndefined();
+    expect(await roleOf('hubot')).toBe('viewer');
+});
+
+test('an auto-admitted last admin who left, or cannot be confirmed, is refused but not removed', async () => {
+    await enable('admin');
+    expect((await authorize(base, 'hubot')).cookie).toBeDefined();
+    (await storage(runtime)).exec("UPDATE user SET role = 'viewer' WHERE name = 'owner'");
+    github.state.organizationMembers = [];
+    expect((await authorize(base, 'hubot')).cookie).toBeUndefined();
+    expect(await roleOf('hubot')).toBe('admin');
+    github.state.membersDenied = true;
+    expect((await authorize(base, 'hubot')).cookie).toBeUndefined();
+    expect(await roleOf('hubot')).toBe('admin');
+});
+
+test('the admission re-reads the setting and role when the account is created, so a setting turned off during the check refuses', async () => {
+    await enable('viewer');
+    github.state.beforeMembership = async () => {
+        github.state.beforeMembership = undefined;
+        await server('saveMemberSignIn', 'POST', admin, { enabled: false, role: 'viewer' });
+    };
+    expect((await authorize(base, 'hubot')).cookie).toBeUndefined();
+    expect(await roleOf('hubot')).toBeUndefined();
+    await enable('viewer');
+    github.state.beforeMembership = async () => {
+        github.state.beforeMembership = undefined;
+        await enable('admin');
+    };
+    expect((await authorize(base, 'hubot')).cookie).toBeDefined();
+    expect(await roleOf('hubot')).toBe('admin');
+});
+
+test('the daily review checks the current GitHub login of the linked account, and keeps the stored name current', async () => {
+    await enable('viewer');
+    await authorize(base, 'hubot');
+    (await storage(runtime)).exec("UPDATE user SET name = 'hubot-old' WHERE name = 'hubot'");
+    const owner = await coordinator(runtime);
+    const tomorrow = nextDay();
+    expect(await owner.reviewMembers(tomorrow)).toBe(0);
+    expect(await roleOf('hubot')).toBe('viewer');
+    expect(await roleOf('hubot-old')).toBeUndefined();
+    github.state.organizationMembers = [];
+    expect(await owner.reviewMembers(nextDay())).toBe(1);
+    expect(await roleOf('hubot')).toBeUndefined();
 });

@@ -48,6 +48,7 @@ export interface GitHubClient {
     uninstall(): Promise<Deletion>;
     access(): Promise<InstalledAccess>;
     organizationMembership(organization: string, login: string): Promise<Membership>;
+    githubLogin(accountId: string): Promise<string | null>;
     runnerReleases(): Promise<RunnerRelease[]>;
     productRelease(): Promise<ProductRelease | null>;
 }
@@ -81,6 +82,7 @@ export const disconnected: GitHubClient = {
     uninstall: refuse,
     access: refuse,
     organizationMembership: refuse,
+    githubLogin: refuse,
     publishCheck: refuse,
     webhookDeliveries: refuse,
     redeliver: refuse,
@@ -309,6 +311,16 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
                 if (error instanceof RequestError && error.status === 403 && /not accessible by integration/i.test(error.message)) return undefined;
                 throw error;
             });
+        },
+        async githubLogin(accountId: string): Promise<string | null> {
+            const client = await octokit();
+            return client.request('GET /user/{account_id}', { account_id: Number(accountId) }).then(
+                ({ data }) => data.login,
+                (error) => {
+                    if (error instanceof RequestError && error.status === 404) return null;
+                    throw error;
+                }
+            );
         },
         async organizationMembership(organization: string, login: string): Promise<Membership> {
             const client = await octokit();
