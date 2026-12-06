@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Miniflare } from 'miniflare';
-import { searchLimits, type SearchHit, type SearchResults } from '../app/lib/search';
+import { searchLimits, searchTerms, type SearchHit, type SearchResults } from '../app/lib/search';
+import { searchSql } from '../app/server/queries';
 import type { TestCoordinator } from './fixture';
 import { bundle, coordinator, start, storage } from './runtime';
 
@@ -283,5 +284,126 @@ test('jobs that share a name in one attempt are all found', async () => {
     await seed(3050, { run: 3050, name: 'shard' });
     await seed(3051, { run: 3050, name: 'shard' });
     expect(jobIds((await search('shard')).jobs)).toEqual([3051, 3050]);
+    await unseed();
+});
+
+const indexed = async (term: string, object = 'search') =>
+    (await (await storage(runtime, 'TestCoordinator', object)).exec('SELECT rowid FROM job_search WHERE job_search MATCH ?', `"${term}"`)).length;
+
+test('any three characters of a branch, title, name or actor are found through the index', async () => {
+    await seed(3100, { name: 'integration suite', branch: 'feature/login-page', title: 'Sign in screen', pr: 4321 });
+    const sql = await storage(runtime, 'TestCoordinator', 'search');
+    await sql.exec("UPDATE runs SET actor = 'hubot-deployer' WHERE run_id = 3100");
+    for (const term of ['login', 'ogin-pa', 'n scre', 'deployer', '4321', '#432']) {
+        expect([term, runIds((await search(term)).runs)]).toEqual([term, [3100]]);
+    }
+    expect(jobIds((await search('login gratio')).jobs)).toEqual([3100]);
+    expect(branches((await search('login')).branches)).toEqual(['feature/login-page']);
+    expect(branches((await search('deployer')).branches)).toEqual([]);
+    await unseed();
+});
+
+test('a better match tier ranks first, and within a tier the newest does, however close its text', async () => {
+    await seed(3110, { name: 'quokka', branch: 'b1' });
+    await seed(3111, { name: 'a quokka', branch: 'b2' });
+    await seed(3112, { name: 'run the very long quokka compatibility matrix across every supported platform', branch: 'b3' });
+    expect(jobIds((await search('quokka')).jobs)).toEqual([3110, 3112, 3111]);
+    await unseed();
+});
+
+test('the index follows inserts, updates and deletes', async () => {
+    const sql = await storage(runtime, 'TestCoordinator', 'search');
+    await seed(3120, { name: 'wombat', branch: 'marsupial', title: 'Burrow' });
+    expect([await indexed('wombat'), await indexed('burrow'), (await indexed('acme/widgets')) > 0]).toEqual([1, 1, true]);
+
+    await sql.exec("UPDATE runs SET title = 'Tunnel', pr_number = 9876 WHERE run_id = 3120");
+    expect([await indexed('burrow'), await indexed('tunnel'), await indexed('#9876')]).toEqual([0, 1, 1]);
+    await sql.exec("UPDATE jobs SET name = 'numbat' WHERE job_id = 3120");
+    expect([await indexed('wombat'), await indexed('numbat')]).toEqual([0, 1]);
+    await sql.exec("UPDATE repositories SET full_name = 'acme/renamed' WHERE repo_id = 1");
+    expect([await indexed('acme/widgets'), (await indexed('acme/renamed')) > 0]).toEqual([0, true]);
+    await sql.exec("UPDATE repositories SET full_name = 'acme/widgets' WHERE repo_id = 1");
+
+    await sql.exec('DELETE FROM runs WHERE run_id = 3120');
+    expect([await indexed('tunnel'), await indexed('numbat'), await indexed('marsupial')]).toEqual([0, 1, 1]);
+    await sql.exec('DELETE FROM jobs WHERE job_id = 3120');
+    expect([await indexed('numbat'), await indexed('marsupial')]).toEqual([0, 0]);
+    await unseed();
+});
+
+test('a long enough term reads candidates from the full-text index, and a short one still works without it', async () => {
+    const sql = await storage(runtime, 'TestCoordinator', 'search');
+    const plan = async (query: string) => {
+        const { statement, values } = searchSql(searchTerms(query), '[]');
+        return (await sql.exec(`EXPLAIN QUERY PLAN ${statement}`, ...(values as never[]))).map((row) => String(row.detail));
+    };
+    const long = await plan('login');
+    expect(long.some((step) => /job_search VIRTUAL TABLE INDEX \d+:M/.test(step))).toBe(true);
+    expect(long.filter((step) => /^SCAN jobs\b/.test(step))).toEqual([]);
+    expect((await plan('ci')).some((step) => step.includes('job_search'))).toBe(false);
+    expect(runIds((await search('12')).runs).length).toBeGreaterThan(0);
+});
+
+test('uninstall empties the index', async () => {
+    const other = (await coordinator(runtime, 'gone')) as unknown as TestCoordinator;
+    await other.search('');
+    const sql = await storage(runtime, 'TestCoordinator', 'gone');
+    await sql.exec("INSERT INTO jobs (repo_id, job_id, attempt, run_id, name, status) VALUES (1, 1, 1, 1, 'platypus', 'completed')");
+    expect(await indexed('platypus', 'gone')).toBe(1);
+    await other.uninstall();
+    expect(await indexed('platypus', 'gone')).toBe(0);
+});
+
+test('deleting a repository removes its jobs from the index', async () => {
+    const sql = await storage(runtime, 'TestCoordinator', 'search');
+    await sql.exec("INSERT INTO repositories (repo_id, full_name) VALUES (99, 'acme/narwhal')");
+    await sql.exec("INSERT INTO jobs (repo_id, job_id, attempt, run_id, name, status) VALUES (99, 9901, 1, 9901, 'tusk polish', 'completed')");
+    expect([await indexed('narwhal'), await indexed('tusk polish')]).toEqual([1, 1]);
+    await sql.exec('DELETE FROM repositories WHERE repo_id = 99');
+    expect([await indexed('narwhal'), await indexed('tusk polish'), (await indexed('acme/widgets')) > 0]).toEqual([0, 0, true]);
+    await sql.exec('DELETE FROM jobs WHERE repo_id = 99');
+});
+
+test('a hash number ranks that exact pull request ahead of a newer longer one', async () => {
+    await seed(3200, { pr: 432, title: 'Older', branch: 'a' });
+    await seed(3201, { pr: 4321, title: 'Newer', branch: 'b' });
+    const { pullRequests, runs } = await search('#432');
+    expect(pullRequests.map(({ prNumber }) => prNumber)).toEqual([432, 4321]);
+    expect(runIds(runs)).toEqual([3200, 3201]);
+    await unseed();
+});
+
+test('full-text query syntax in what a person types is plain text, never an error', async () => {
+    await seed(3210, { name: 'deploy (canary) "blue" a* -x NEAR(a b) name:web', branch: 'syntax' });
+    for (const term of ['"blue"', '(canary)', 'NEAR(a', 'name:web', 'a* -x', 'blue" a*']) {
+        expect([term, jobIds((await search(term)).jobs)]).toEqual([term, [3210]]);
+    }
+    for (const term of [
+        '"',
+        '""',
+        '"""',
+        '*',
+        'can*',
+        '-canary',
+        'NEAR',
+        'NOT deploy',
+        'deploy OR zzz',
+        'title:deploy',
+        '^deploy',
+        '{name}:x',
+        '((',
+        'a + b',
+    ]) {
+        const found = await search(term);
+        expect([
+            term,
+            Object.values(found)
+                .flat()
+                .every(({ runId }) => runId !== undefined),
+        ]).toEqual([term, true]);
+    }
+    for (const term of ['can*', '-canary', 'NOT deploy', 'deploy OR zzz', 'title:deploy']) {
+        expect([term, jobIds((await search(term)).jobs)]).toEqual([term, []]);
+    }
     await unseed();
 });
