@@ -90,7 +90,7 @@ function Playground(): ReactNode {
                     Step {step} of {timeline.length}
                 </span>
             </div>
-            <Segmented label="Edge animation" value={variant} options={edgeVariants} onChange={setVariant} />
+            <Segmented label="Edge animation" value={variant} options={edgeVariants} onChange={setVariant} className="self-start" />
             <Suspense fallback={<div className="bg-muted/40 h-[min(60dvh,32rem)] rounded-xl border" />}>
                 <RunGraphCanvas nodes={nodes} selected={selected} onSelect={setSelected} onLogs={setSelected} edge={style} />
             </Suspense>

@@ -84,7 +84,8 @@ test('the estimate query reads jobs through indexes', async () => {
 test('a running bar follows elapsed over expected, holds short of full, then reads as over usual', () => {
     const estimate = { expectedSeconds: 250, samples: 5 };
     expect(progressOf(100, estimate)).toEqual({ kind: 'running', percent: 40, elapsed: 100, expected: 250 });
-    expect(progressOf(250, estimate)).toMatchObject({ kind: 'running', percent: 95 });
+    expect(progressOf(249, estimate)).toMatchObject({ kind: 'running', percent: 95 });
+    expect(progressOf(250, estimate).kind).toBe('over');
     expect(progressText(progressOf(170, estimate))).toBe('~1m 20s left (usual 4m 10s)');
     expect(progressOf(370, estimate).kind).toBe('over');
     expect(progressText(progressOf(370, estimate))).toBe('2m 0s over usual');

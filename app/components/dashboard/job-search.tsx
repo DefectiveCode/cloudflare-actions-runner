@@ -58,7 +58,7 @@ function SearchHitRow({ hit, group }: { hit: SearchHit; group: Group }): ReactNo
                     <span className="truncate font-medium" title={group.title(hit)}>
                         {group.title(hit)}
                     </span>
-                    {note && <span className="text-muted-foreground shrink-0 text-xs">{note}</span>}
+                    {note && <span className="text-muted-foreground max-w-[40%] shrink-0 truncate text-xs">{note}</span>}
                 </span>
                 <span className="text-muted-foreground flex min-w-0 gap-1.5 font-mono text-xs">
                     <span className="truncate">{hit.repository}</span>
@@ -209,8 +209,12 @@ export function JobSearch(): ReactNode {
                     )}
                     {found && (
                         <CommandEmpty>
-                            <span className="block font-medium">Nothing matches “{query}”</span>
-                            <span className="text-muted-foreground mt-1 block text-xs">Try a PR number, 4+ characters of a commit, or a branch.</span>
+                            <span className="block font-medium">{query.trim() ? `Nothing matches “${query}”` : 'No jobs yet'}</span>
+                            <span className="text-muted-foreground mt-1 block text-xs">
+                                {query.trim()
+                                    ? 'Try a PR number, 4+ characters of a commit, or a branch.'
+                                    : 'Pull requests, runs and jobs show here once a job arrives.'}
+                            </span>
                         </CommandEmpty>
                     )}
                     {found &&

@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
+import { PageSection } from '~/components/app/page-section';
 import { Field } from '~/components/app/field';
 import { GitHubSignIn } from '~/components/app/github-sign-in';
 import { Shell } from '~/components/app/shell';
@@ -16,13 +17,19 @@ import { workerLogsUrl, workerName } from '~/lib/cloudflare';
 function ClaimFrame({ description, children }: { description: ReactNode; children: ReactNode }): ReactNode {
     return (
         <Shell signedIn={false}>
-            <div className="max-w-2xl pb-1">
-                <h1 className="page-title">Claim this installation</h1>
-                <p className="text-muted-foreground mt-2 text-sm">{description}</p>
-            </div>
-            <Card className="max-w-2xl py-5">
-                <CardContent className="space-y-5 px-4 sm:px-5">{children}</CardContent>
-            </Card>
+            <PageSection
+                className="max-w-2xl"
+                heading={
+                    <div>
+                        <h1 className="page-title">Claim this installation</h1>
+                        <p className="text-muted-foreground mt-2 text-sm">{description}</p>
+                    </div>
+                }
+            >
+                <Card className="py-5">
+                    <CardContent className="space-y-5 px-4 sm:px-5">{children}</CardContent>
+                </Card>
+            </PageSection>
         </Shell>
     );
 }

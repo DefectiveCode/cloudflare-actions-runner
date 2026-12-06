@@ -5,7 +5,7 @@ import { productName } from '../lib/brand';
 import { dateFormats } from '../lib/dates';
 import { emailPaths, reportNames, type EmailLink, type LinkPurpose } from '../lib/email';
 import type { ProductRelease } from '../lib/product';
-import { duration, quantity } from '../lib/jobs';
+import { duration, formatCount, quantity } from '../lib/jobs';
 import type { ReportWindow } from '../lib/schedule';
 import type { JobRef, Report, Totals } from './report';
 
@@ -145,7 +145,9 @@ const Action = ({ href, children }: { href: string; children: ReactNode }): Reac
     </Button>
 );
 
-function DataTable({ columns, rows }: { columns: readonly string[]; rows: readonly (readonly ReactNode[])[] }): ReactNode {
+type DataTableProps = { columns: readonly string[]; rows: readonly (readonly ReactNode[])[]; breakFirst?: boolean };
+
+function DataTable({ columns, rows, breakFirst = true }: DataTableProps): ReactNode {
     return (
         <table data-text-format="dataTable" width="100%" cellPadding={0} cellSpacing={0} style={{ borderCollapse: 'collapse' }}>
             <thead>
@@ -161,7 +163,11 @@ function DataTable({ columns, rows }: { columns: readonly string[]; rows: readon
                 {rows.map((row, index) => (
                     <tr key={index}>
                         {row.map((value, column) => (
-                            <td key={columns[column]} className="ink rule" style={column ? cell : { ...cell, wordBreak: 'break-word' }}>
+                            <td
+                                key={columns[column]}
+                                className="ink rule"
+                                style={column || !breakFirst ? cell : { ...cell, wordBreak: 'break-word' }}
+                            >
                                 {value}
                             </td>
                         ))}
@@ -177,16 +183,15 @@ const signed = (value: number, show: (value: number) => string) => (value === 0 
 const percent = (value: number | null) => (value === null ? '—' : `${Math.round(value * 100)}%`);
 
 function metrics(current: Totals, previous: Totals) {
-    const count = (value: number) => String(value);
     const rate =
         current.successRate === null || previous.successRate === null
             ? '—'
             : signed(Math.round(current.successRate * 100) - Math.round(previous.successRate * 100), (points) => `${points} pts`);
     return [
-        ['Jobs run', current.run, previous.run, signed(current.run - previous.run, count)],
+        ['Jobs run', formatCount(current.run), formatCount(previous.run), signed(current.run - previous.run, formatCount)],
         ['Success rate', percent(current.successRate), percent(previous.successRate), rate],
-        ['Job failures', current.failed, previous.failed, signed(current.failed - previous.failed, count)],
-        ['Runner problems', current.problems, previous.problems, signed(current.problems - previous.problems, count)],
+        ['Job failures', formatCount(current.failed), formatCount(previous.failed), signed(current.failed - previous.failed, formatCount)],
+        ['Runner problems', formatCount(current.problems), formatCount(previous.problems), signed(current.problems - previous.problems, formatCount)],
         ['Estimated cost', money(current.cost), money(previous.cost), signed(current.cost - previous.cost, money)],
     ] as const;
 }
@@ -241,6 +246,7 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
                 {headline(current)}.
             </Text>
             <DataTable
+                breakFirst={false}
                 columns={['', `This ${unit}`, `Previous ${unit}`, 'Change']}
                 rows={metrics(current, previous).map(([label, value, before, change]) => [
                     label,
@@ -255,9 +261,9 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
             <DataTable
                 columns={['Signal', `This ${unit}`, `Previous ${unit}`]}
                 rows={[
-                    ['Failed job attempts', current.failedAttempts, previous.failedAttempts],
-                    ['Re-run attempts', current.reruns, previous.reruns],
-                    ['Failed, then passed again on the same commit', current.recovered, previous.recovered],
+                    ['Failed job attempts', formatCount(current.failedAttempts), formatCount(previous.failedAttempts)],
+                    ['Re-run attempts', formatCount(current.reruns), formatCount(previous.reruns)],
+                    ['Failed, then passed again on the same commit', formatCount(current.recovered), formatCount(previous.recovered)],
                 ]}
             />
             {recovered.length > 0 && (
@@ -273,7 +279,7 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
                     <Heading as="h2" className="danger" style={{ ...heading, color: color.destructive }}>
                         Job failures
                     </Heading>
-                    <DataTable columns={['Job', 'Failures']} rows={failures.map((job) => [where(job), job.count])} />
+                    <DataTable columns={['Job', 'Failures']} rows={failures.map((job) => [where(job), formatCount(job.count)])} />
                 </>
             )}
             {problems.length > 0 && (
@@ -281,7 +287,7 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
                     <Heading as="h2" className="ink" style={heading}>
                         Runner problems
                     </Heading>
-                    <DataTable columns={['Problem', 'Runners']} rows={problems.map(({ label, count }) => [label, count])} />
+                    <DataTable columns={['Problem', 'Runners']} rows={problems.map(({ label, count }) => [label, formatCount(count)])} />
                 </>
             )}
             {slowest.length > 0 && (
@@ -295,7 +301,7 @@ function ReportEmail({ origin, unsubscribeUrl, type, window, timeZone, organizat
                             `${workflow.repository} · ${workflow.workflow}`,
                             duration(workflow.seconds),
                             workflow.previousSeconds === null ? '—' : duration(workflow.previousSeconds),
-                            workflow.runs,
+                            formatCount(workflow.runs),
                         ])}
                     />
                 </>

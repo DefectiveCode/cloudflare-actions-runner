@@ -160,10 +160,10 @@ function MemberRow({ member, lastAdmin }: { member: TeamMember; lastAdmin: boole
     const change = useTeamMutation((role: Role) => submit({ data: { id: member.id, role } }));
     return (
         <TableRow>
-            <TableCell>
+            <TableCell className="whitespace-normal max-sm:px-1">
                 <Person name={member.name} image={member.image} />
             </TableCell>
-            <TableCell>
+            <TableCell className="max-sm:px-1">
                 {lastAdmin ? (
                     <Locked reason={refusals.last_admin}>
                         <RoleSelect member={member} disabled />
@@ -173,7 +173,7 @@ function MemberRow({ member, lastAdmin }: { member: TeamMember; lastAdmin: boole
                 )}
                 <Failure error={change.error} />
             </TableCell>
-            <TableCell className="text-right">
+            <TableCell className="text-right max-sm:px-0">
                 {lastAdmin ? (
                     <Locked reason={refusals.last_admin}>
                         <Button variant="ghost" className="min-h-10" aria-label={`Remove ${member.name}`} disabled>
@@ -215,11 +215,11 @@ function InviteRow({ invite }: { invite: Invite }): ReactNode {
     const cancel = useTeamMutation(() => submit({ data: { githubId: invite.githubId } }));
     return (
         <TableRow>
-            <TableCell>
+            <TableCell className="whitespace-normal max-sm:px-1">
                 <Person name={invite.login} image={invite.image} />
             </TableCell>
-            <TableCell>{roleNames[invite.role]}</TableCell>
-            <TableCell className="text-right">
+            <TableCell className="max-sm:px-1">{roleNames[invite.role]}</TableCell>
+            <TableCell className="text-right max-sm:px-1">
                 <Failure error={cancel.error} />
                 <Button
                     variant="ghost"

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, useLocation } from '@tanstack/react-router';
+import { PageSection } from '~/components/app/page-section';
 import { SectionCard } from '~/components/app/section-card';
 import { SettingsHeader } from '~/components/app/settings-header';
 import { Shell } from '~/components/app/shell';
@@ -25,18 +26,19 @@ function LimitsSettingsPage(): ReactNode {
     useEffect(() => document.getElementById(hash)?.focus(), [hash]);
     return (
         <Shell>
-            <SettingsHeader />
-            <SectionCard title="Runner limits">
-                <p className="text-muted-foreground text-sm">{limitsIntro}</p>
-                <LimitsForm key={Object.values(limits).join('-')} limits={limits} onSaved={() => setSaved(true)}>
-                    <p role="status" className="text-success me-auto self-center text-sm">
-                        {saved && 'Limits saved.'}
-                    </p>
-                    <Button type="submit" className="min-h-11" onClick={() => setSaved(false)}>
-                        Save limits
-                    </Button>
-                </LimitsForm>
-            </SectionCard>
+            <PageSection heading={<SettingsHeader />}>
+                <SectionCard title="Runner limits">
+                    <p className="text-muted-foreground text-sm">{limitsIntro}</p>
+                    <LimitsForm key={Object.values(limits).join('-')} limits={limits} onSaved={() => setSaved(true)}>
+                        <p role="status" className="text-success me-auto self-center text-sm">
+                            {saved && 'Limits saved.'}
+                        </p>
+                        <Button type="submit" className="min-h-11" onClick={() => setSaved(false)}>
+                            Save limits
+                        </Button>
+                    </LimitsForm>
+                </SectionCard>
+            </PageSection>
         </Shell>
     );
 }

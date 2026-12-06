@@ -11,7 +11,7 @@ import { Icon } from '~/components/ui/icon';
 import { Skeleton } from '~/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { cost, costHelp, money, result, type Change } from '~/lib/activity';
+import { cost, costHelp, money, periodPhrase, result, type Change, type Period } from '~/lib/activity';
 import { useDates, type Dates } from '~/lib/dates';
 import { commitUrl, duration, pullRequestUrl, quantity, runtime } from '~/lib/jobs';
 import { historyOutcomes, historyViews, type HistoryJob, type HistoryRows, type HistoryView } from '~/lib/search';
@@ -41,7 +41,7 @@ type RunCellProps = {
 function RunCell({ repoId, runId, jobId, prefix, label, name, summary, children }: RunCellProps): ReactNode {
     return (
         <div className="flex min-h-14 flex-col items-start justify-center gap-0.5 px-2 [&_a:not([data-primary])]:relative [&_a:not([data-primary])]:z-10">
-            <span className="flex flex-wrap items-center gap-x-2 font-semibold">
+            <span className={cn('flex items-center gap-x-2 font-semibold', label && 'flex-wrap')}>
                 {prefix}
                 <Link
                     to="/runs/$repoId/$runId"
@@ -81,6 +81,8 @@ type CardProps = {
 
 type TableCardProps<T> = CardProps & {
     title: string;
+    none: string;
+    unmatched: string;
     noun: string;
     data: T[] | undefined;
     columns: ColumnDef<T, any>[];
@@ -111,7 +113,20 @@ function Pending({ error, onRetry }: Pick<CardProps, 'error' | 'onRetry'>): Reac
     );
 }
 
-function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, onOutcome, error, onRetry }: TableCardProps<T>): ReactNode {
+function TableCard<T>({
+    title,
+    none,
+    unmatched,
+    noun,
+    data,
+    columns,
+    outcomes,
+    toggle,
+    outcome,
+    onOutcome,
+    error,
+    onRetry,
+}: TableCardProps<T>): ReactNode {
     const table = useReactTable<T>({
         data: data ?? noRows,
         columns,
@@ -119,6 +134,7 @@ function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, o
         getPaginationRowModel: getPaginationRowModel(),
         initialState: { pagination: { pageSize: 10 } },
     });
+    const filtered = outcome !== undefined && outcomes.includes(outcome);
     return (
         <Card role="region" aria-labelledby="history-title" className="gap-0 overflow-hidden py-0">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4 sm:p-5">
@@ -130,10 +146,7 @@ function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, o
                 </div>
                 <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
                     {toggle}
-                    <Select
-                        value={outcome && outcomes.includes(outcome) ? outcome : allOutcomes}
-                        onValueChange={(value) => onOutcome(value === allOutcomes ? undefined : value)}
-                    >
+                    <Select value={filtered ? outcome : allOutcomes} onValueChange={(value) => onOutcome(value === allOutcomes ? undefined : value)}>
                         <SelectTrigger aria-label="Outcome" className="bg-card min-w-40 data-[size=default]:h-10.5 max-sm:min-w-0 max-sm:flex-1">
                             <SelectValue />
                         </SelectTrigger>
@@ -193,30 +206,32 @@ function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, o
                     </TableBody>
                 </Table>
             ) : (
-                <p className="text-muted-foreground px-5 py-8 text-sm">Nothing matches this selection.</p>
+                <p className="text-muted-foreground px-5 py-8 text-sm">{filtered ? unmatched : none}</p>
             )}
-            <nav aria-label="History pages" className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5">
-                <p role="status" className="text-muted-foreground text-xs tabular-nums">
-                    {quantity(data?.length ?? 0, noun)} · page {table.getState().pagination.pageIndex + 1} of {Math.max(table.getPageCount(), 1)}
-                </p>
-                <div className="flex gap-2">
-                    <Button variant="outline" className="min-h-10" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>
-                        <Icon name="chevron-left" size={12} />
-                        Previous
-                    </Button>
-                    <Button variant="outline" className="min-h-10" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>
-                        Next
-                        <Icon name="chevron-right" size={12} />
-                    </Button>
-                </div>
-            </nav>
+            {data !== undefined && data.length > 0 && (
+                <nav aria-label="History pages" className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5">
+                    <p role="status" className="text-muted-foreground text-xs tabular-nums">
+                        {quantity(data.length, noun)} · page {table.getState().pagination.pageIndex + 1} of {Math.max(table.getPageCount(), 1)}
+                    </p>
+                    <div className="flex gap-2">
+                        <Button variant="outline" className="min-h-10" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>
+                            <Icon name="chevron-left" size={12} />
+                            Previous
+                        </Button>
+                        <Button variant="outline" className="min-h-10" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>
+                            Next
+                            <Icon name="chevron-right" size={12} />
+                        </Button>
+                    </div>
+                </nav>
+            )}
         </Card>
     );
 }
 
-type JobTableProps = CardProps & { rows: HistoryRows | undefined };
+type JobTableProps = CardProps & { rows: HistoryRows | undefined; days: Period };
 
-function JobTable({ rows, ...card }: JobTableProps): ReactNode {
+function JobTable({ rows, days, ...card }: JobTableProps): ReactNode {
     const { shortDate, clock } = useDates();
     const snapshotAt = rows?.snapshotAt ?? '';
     const columns = useMemo(
@@ -278,7 +293,18 @@ function JobTable({ rows, ...card }: JobTableProps): ReactNode {
         ],
         [snapshotAt, shortDate, clock]
     );
-    return <TableCard title="Recent jobs" noun="job" data={rows?.jobs} columns={columns} outcomes={historyOutcomes.jobs} {...card} />;
+    return (
+        <TableCard
+            title="Recent jobs"
+            none={`No finished jobs ${periodPhrase(days)}.`}
+            unmatched={`No jobs match these filters ${periodPhrase(days)}.`}
+            noun="job"
+            data={rows?.jobs}
+            columns={columns}
+            outcomes={historyOutcomes.jobs}
+            {...card}
+        />
+    );
 }
 
 const change = createColumnHelper<Change>();
@@ -341,16 +367,18 @@ const changeColumns = ({ shortDate, clock }: Dates) => [
 
 type HistoryProps = Omit<JobTableProps, 'toggle'> & { view: HistoryView; onViewChange: (view: HistoryView) => void };
 
-export function History({ view, onViewChange, rows, ...card }: HistoryProps): ReactNode {
+export function History({ view, onViewChange, rows, days, ...card }: HistoryProps): ReactNode {
     const dates = useDates();
     const columns = useMemo(() => changeColumns(dates), [dates]);
     const toggle = <Segmented label="History view" value={view} options={historyViews} onChange={onViewChange} />;
     return view === 'jobs' ? (
-        <JobTable key={view} rows={rows} toggle={toggle} {...card} />
+        <JobTable key={view} rows={rows} days={days} toggle={toggle} {...card} />
     ) : (
         <TableCard
             key={view}
             title="Recent pull requests"
+            none={`No pull requests ${periodPhrase(days)}.`}
+            unmatched={`No pull requests match these filters ${periodPhrase(days)}.`}
             noun="row"
             data={rows?.changes}
             columns={columns}

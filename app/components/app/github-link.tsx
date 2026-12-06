@@ -25,7 +25,11 @@ type ValueLinkProps = { href: string; full: string; truncate: boolean | undefine
 
 function ValueLink({ full, truncate, className, title, children, href }: ValueLinkProps): ReactNode {
     return (
-        <GitHubLink href={href} title={truncate ? full : title} className={cn(truncate && 'max-w-full min-w-0 whitespace-nowrap', className)}>
+        <GitHubLink
+            href={href}
+            title={truncate ? full : title}
+            className={cn(truncate ? 'max-w-full min-w-0 whitespace-nowrap' : 'inline [&_svg]:ms-1 [&_svg]:inline', className)}
+        >
             {truncate ? <span className="truncate">{children}</span> : children}
         </GitHubLink>
     );

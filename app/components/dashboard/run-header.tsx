@@ -56,7 +56,9 @@ export function RunHeader({ graph, repoId }: { graph: RunGraph; repoId: number }
                     {pullRequest && (
                         <li className="flex min-w-0 items-center gap-1.5">
                             <Icon name="code-pull-request" size={12} className="shrink-0" />
-                            <PullRequestLink repository={repository} number={pullRequest.number} />
+                            <span className="shrink-0">
+                                <PullRequestLink repository={repository} number={pullRequest.number} />
+                            </span>
                             {pullRequest.title && pullRequest.title !== run.title && (
                                 <span className="truncate" title={pullRequest.title}>
                                     {pullRequest.title}

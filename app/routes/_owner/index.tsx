@@ -1,6 +1,7 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
+import { PageSection } from '~/components/app/page-section';
 import { Segmented } from '~/components/app/segmented';
 import { Shell } from '~/components/app/shell';
 import { DailyChart } from '~/components/dashboard/daily-chart';
@@ -62,56 +63,72 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
     const history = useQuery(historyQuery(historySearch(filter, days)));
     return (
         <Shell>
-            <div className="pb-1">
-                <h1 className="page-title">Runner overview</h1>
-                <p className="text-muted-foreground mt-2 text-sm">Self-hosted runners for {installation.organization || 'your repositories'}.</p>
-            </div>
-            <SpendingBanner spending={data.spending} />
-            {admin && installation.update && <UpdateBanner {...installation.update} />}
-            <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
-            {board && (
-                <LiveBoard
-                    board={board}
-                    snapshotAt={snapshotAt}
-                    limits={data.limits}
-                    query={shownBoard}
-                    onQuery={({ show, group, page }) =>
-                        navigate({
-                            search: (current) => ({
-                                ...current,
-                                show: show === 'all' ? undefined : show,
-                                group: group === 'pr' ? undefined : group,
-                                page: page === 1 ? undefined : page,
-                            }),
-                            replace: true,
-                            resetScroll: false,
-                        })
+            <PageSection
+                heading={
+                    <div>
+                        <h1 className="page-title">Runner overview</h1>
+                        <p className="text-muted-foreground mt-2 text-sm">
+                            Self-hosted runners for {installation.organization || 'your repositories'}.
+                        </p>
+                    </div>
+                }
+            >
+                <SpendingBanner spending={data.spending} />
+                {admin && installation.update && <UpdateBanner {...installation.update} />}
+                <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
+                {board && (
+                    <LiveBoard
+                        board={board}
+                        snapshotAt={snapshotAt}
+                        limits={data.limits}
+                        query={shownBoard}
+                        onQuery={({ show, group, page }) =>
+                            navigate({
+                                search: (current) => ({
+                                    ...current,
+                                    show: show === 'all' ? undefined : show,
+                                    group: group === 'pr' ? undefined : group,
+                                    page: page === 1 ? undefined : page,
+                                }),
+                                replace: true,
+                                resetScroll: false,
+                            })
+                        }
+                    />
+                )}
+            </PageSection>
+            <PageSection
+                className="pt-2 sm:pt-3"
+                heading={
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h2 className="section-title">Activity</h2>
+                        <Segmented
+                            label="Date range"
+                            value={period}
+                            options={periods.map((option) => [`${option}`, periodLabel(option)] as const)}
+                            onChange={onPeriodChange}
+                        />
+                    </div>
+                }
+            >
+                <Summary records={records} snapshotAt={snapshotAt} />
+                <div className="grid gap-4 sm:gap-5 lg:grid-cols-[1.6fr_1fr]">
+                    <DailyChart series={data.series[days]!} days={days} timeZone={data.timeZone} />
+                    <RunnerProblems records={records} jobs={jobs} snapshotAt={snapshotAt} />
+                </div>
+                <History
+                    days={days}
+                    view={filter.view ?? 'pulls'}
+                    onViewChange={(view) =>
+                        navigate({ search: ({ outcome, ...current }) => ({ ...current, view }), replace: true, resetScroll: false })
                     }
+                    outcome={filter.outcome}
+                    onOutcome={(outcome) => navigate({ search: (current) => ({ ...current, outcome }), replace: true, resetScroll: false })}
+                    rows={history.data}
+                    error={history.error}
+                    onRetry={() => void history.refetch()}
                 />
-            )}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
-                <h2 className="section-title">Activity</h2>
-                <Segmented
-                    label="Date range"
-                    value={period}
-                    options={periods.map((option) => [`${option}`, periodLabel(option)] as const)}
-                    onChange={onPeriodChange}
-                />
-            </div>
-            <Summary records={records} snapshotAt={snapshotAt} />
-            <div className="grid gap-4 sm:gap-5 lg:grid-cols-[1.6fr_1fr]">
-                <DailyChart series={data.series[days]!} days={days} timeZone={data.timeZone} />
-                <RunnerProblems records={records} jobs={jobs} snapshotAt={snapshotAt} />
-            </div>
-            <History
-                view={filter.view ?? 'pulls'}
-                onViewChange={(view) => navigate({ search: ({ outcome, ...current }) => ({ ...current, view }), replace: true, resetScroll: false })}
-                outcome={filter.outcome}
-                onOutcome={(outcome) => navigate({ search: (current) => ({ ...current, outcome }), replace: true, resetScroll: false })}
-                rows={history.data}
-                error={history.error}
-                onRetry={() => void history.refetch()}
-            />
+            </PageSection>
         </Shell>
     );
 }

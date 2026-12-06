@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
+import { PageSection } from '~/components/app/page-section';
 import { SectionCard } from '~/components/app/section-card';
 import { Shell } from '~/components/app/shell';
 import { InviteForm, Invites, Members } from '~/components/dashboard/team';
@@ -23,18 +24,19 @@ function TeamPage(): ReactNode {
     } = useSuspenseQuery(registeredAppQuery());
     return (
         <Shell>
-            <h1 className="page-title">Team</h1>
-            <SectionCard title="Invite someone">
-                <InviteForm app={app} />
-            </SectionCard>
-            <SectionCard title="Members">
-                <Members members={data.members} />
-            </SectionCard>
-            {data.invites.length > 0 && (
-                <SectionCard title="Pending invites">
-                    <Invites invites={data.invites} />
+            <PageSection heading={<h1 className="page-title">Team</h1>}>
+                <SectionCard title="Invite someone">
+                    <InviteForm app={app} />
                 </SectionCard>
-            )}
+                <SectionCard title="Members">
+                    <Members members={data.members} />
+                </SectionCard>
+                {data.invites.length > 0 && (
+                    <SectionCard title="Pending invites">
+                        <Invites invites={data.invites} />
+                    </SectionCard>
+                )}
+            </PageSection>
         </Shell>
     );
 }

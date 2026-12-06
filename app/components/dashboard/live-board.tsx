@@ -11,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { profileText } from '~/lib/cloudflare';
 import { lifetimeWarning, progressOf, progressText } from '~/lib/estimate';
-import { branchUrl, duration, elapsedMs, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
+import { branchUrl, duration, elapsedMs, formatCount, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
 import { forks } from '~/lib/limits';
 import { useNow } from '~/lib/live';
 import { useIsAdmin } from '~/lib/member';
@@ -89,19 +89,20 @@ function JobRow({ job, launch, state, estimate, now, lifetime, name = job.name }
                     className="h-auto min-h-9 min-w-0 flex-1 flex-col items-stretch px-2 py-1.5 text-left whitespace-normal"
                 >
                     <Link to="/runs/$repoId/$runId" params={{ repoId: job.repoId, runId: job.runId }} search={{ job: job.id }}>
-                        <span className="flex w-full items-center gap-2">
+                        <span className={cn('flex w-full items-center gap-2', queue && 'flex-wrap gap-y-0.5')}>
                             {state === 'finished' ? (
                                 <Icon name={succeeded ? 'check' : 'xmark'} size={12} className={succeeded ? 'text-success' : 'text-destructive'} />
                             ) : (
                                 <StatusDot className={dots[state]} ping={state === 'running' || state === 'starting'} />
                             )}
-                            <span className="min-w-0 flex-1 truncate" title={name}>
+                            <span className={cn('min-w-0 flex-1 truncate', queue && 'min-w-36')} title={name}>
                                 {name}
                             </span>
                             <span
                                 className={cn(
                                     'text-muted-foreground truncate text-right text-xs font-normal tabular-nums',
-                                    state === 'finished' ? 'max-w-[55%]' : 'flex max-w-[72%] justify-end whitespace-pre'
+                                    state === 'finished' ? 'max-w-[55%]' : 'flex justify-end whitespace-pre',
+                                    queue ? 'ml-auto max-w-full' : state !== 'finished' && 'max-w-[72%]'
                                 )}
                             >
                                 {queue && <span className="truncate">{queue.label}</span>}
@@ -138,9 +139,7 @@ function JobRow({ job, launch, state, estimate, now, lifetime, name = job.name }
                 <div className="pointer-events-none space-y-1 px-2 pb-1">
                     {progress && <EstimateBar progress={progress} />}
                     {notes.length > 0 && (
-                        <p className={cn('truncate text-xs', used >= lifetimeWarning ? 'text-warning' : 'text-muted-foreground')}>
-                            {notes.join(' · ')}
-                        </p>
+                        <p className={cn('text-xs', used >= lifetimeWarning ? 'text-warning' : 'text-muted-foreground')}>{notes.join(' · ')}</p>
                     )}
                 </div>
             )}
@@ -305,13 +304,13 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
                     >
                         <li className="flex items-center gap-1.5">
                             <StatusDot className={dots.running} />
-                            {running} running
+                            {formatCount(running)} running
                         </li>
                         <li className="flex items-center gap-1.5">
                             <StatusDot className={dots.waiting} />
-                            {pending} pending
+                            {formatCount(pending)} pending
                         </li>
-                        <li>limit {limits.concurrent}</li>
+                        <li>limit {formatCount(limits.concurrent)}</li>
                         {idle > 0 && (
                             <li className="flex items-center gap-1">
                                 {quantity(idle, 'idle runner')} holding a slot

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Anser from 'anser';
-import { logBox, LogSkeleton } from '~/components/dashboard/skeletons';
+import { LogSkeleton } from '~/components/dashboard/skeletons';
 import { Button } from '~/components/ui/button';
 import { useDates } from '~/lib/dates';
 import { failingGroup, parseLog, type LogEntry, type LogLine } from '~/lib/log';
@@ -74,7 +74,7 @@ export default function JobLog({ repoId, jobId, failed }: { repoId: number; jobI
             aria-live="off"
             aria-label="Job log"
             tabIndex={0}
-            className={cn('bg-night shadow-float relative overflow-auto py-2 font-mono text-xs leading-5 text-white/90', logBox)}
+            className="bg-night shadow-float relative max-h-[min(70dvh,32rem)] overflow-auto rounded-lg py-2 font-mono text-xs leading-5 text-white/90"
         >
             {content}
         </div>

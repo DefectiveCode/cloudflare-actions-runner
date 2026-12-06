@@ -258,7 +258,8 @@ type Metered = Pick<Launch, 'profile' | 'launchedAt' | 'stoppedAt'>;
 export const cost = (launch: Metered | undefined, snapshotAt: string) =>
     launch ? (elapsedMs(launch.launchedAt, launch.stoppedAt ?? snapshotAt) / 1000) * ratePerSecond(launch.profile) : 0;
 export const totalCost = (launches: readonly Metered[], snapshotAt: string) => launches.reduce((sum, launch) => sum + cost(launch, snapshotAt), 0);
-export const money = (value: number) => (value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`);
+const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+export const money = (value: number) => (value > 0 && value < 0.01 ? '<$0.01' : dollars.format(value));
 
 export const isProblem = (launch: Launch): launch is ProblemLaunch => launch.stopReason !== null && launch.stopReason !== 'completed';
 
@@ -292,6 +293,7 @@ export type Period = (typeof periods)[number];
 export const defaultPeriod: Period = 7;
 export const historyPeriod: Period = 30;
 export const periodLabel = (days: Period) => (days === 1 ? 'Today' : `${days} days`);
+export const periodPhrase = (days: Period) => (days === 1 ? 'today' : `in the last ${days} days`);
 export const periodSchema = z.object({ days: z.literal(periods) });
 
 export type Records = Readonly<{ jobs: readonly Job[]; launches: readonly Launch[] }>;

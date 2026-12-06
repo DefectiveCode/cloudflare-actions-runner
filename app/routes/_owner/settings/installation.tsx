@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
+import { PageSection } from '~/components/app/page-section';
 import { SettingsHeader } from '~/components/app/settings-header';
 import { Shell } from '~/components/app/shell';
 import { GitHubAppSettings } from '~/components/dashboard/github-app-settings';
@@ -11,9 +12,10 @@ export const Route = createFileRoute('/_owner/settings/installation')({ beforeLo
 function InstallationSettingsPage(): ReactNode {
     return (
         <Shell>
-            <SettingsHeader />
-            <GitHubAppSettings />
-            <EmailSetup />
+            <PageSection heading={<SettingsHeader />}>
+                <GitHubAppSettings />
+                <EmailSetup />
+            </PageSection>
         </Shell>
     );
 }

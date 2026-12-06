@@ -1,23 +1,9 @@
 import { expect, test } from 'bun:test';
+import { smallReport } from '../app/lib/playground/emails';
 import { renderLinkPage, renderReport, renderTest, renderUpgrade, renderVerification } from '../app/server/email-templates';
 
 const origin = 'https://runners.example';
 const day = 86_400_000;
-
-const totals = {
-    run: 4,
-    succeeded: 3,
-    failed: 1,
-    failedAttempts: 1,
-    canceled: 0,
-    problems: 0,
-    cost: 1,
-    successRate: 0.75,
-    reruns: 0,
-    recovered: 0,
-};
-
-const job = { repoId: 1, runId: 2, repository: 'acme/widgets', workflow: 'CI', job: 'test', ref: 'main' };
 
 const emails = () =>
     Promise.all([
@@ -31,15 +17,7 @@ const emails = () =>
             window: { previous: 0, from: 7 * day, to: 14 * day },
             timeZone: 'UTC',
             organization: 'acme',
-            report: {
-                current: totals,
-                previous: totals,
-                empty: false,
-                failures: [{ ...job, count: 1 }],
-                problems: [{ label: 'Runner lost', count: 1 }],
-                slowest: [{ repository: 'acme/widgets', workflow: 'CI', seconds: 60, runs: 1, previousSeconds: null }],
-                recovered: [job],
-            },
+            report: smallReport,
         }),
     ]).then((rendered) => rendered.map(({ html }) => html));
 
