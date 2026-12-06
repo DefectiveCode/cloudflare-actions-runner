@@ -7,7 +7,7 @@ import { SignOutOthers } from '~/components/app/sign-out-others';
 import { TimezonePicker } from '~/components/app/timezone-picker';
 import { ClaimInstallation } from '~/components/dashboard/claim-installation';
 import { CreateAppForm } from '~/components/dashboard/create-app-form';
-import { DemoRunner } from '~/components/dashboard/demo-run';
+import { DemoRunner, Missing, Refused } from '~/components/dashboard/demo-run';
 import { LimitsForm } from '~/components/dashboard/limits-form';
 import { OrganizationStatus, type OrganizationState } from '~/components/dashboard/organization-status';
 import { EmailStep } from '~/components/dashboard/setup-steps';
@@ -26,8 +26,9 @@ import { snapshot } from '~/lib/playground/run';
 import { onboardingHealth } from '~/lib/onboarding';
 import { limitsIntro } from '~/lib/limits';
 import { unbroken } from '~/lib/playground/names';
-import { demoRepositories, emailDone, emailLong, emailSaved, emailSettings, longApp, registeredApp } from '~/lib/playground/settings';
+import { access, demoRepositories, emailDone, emailLong, emailSaved, emailSettings, longApp, registeredApp } from '~/lib/playground/settings';
 import type { EmailSettings } from '~/lib/email';
+import type { AppAccess } from '~/lib/github-app';
 
 const wizard = [
     [
@@ -43,6 +44,20 @@ const wizard = [
         true,
     ],
     [
+        'Step 1: Actions permission missing',
+        { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'none' },
+        installation(),
+        false,
+        access.appWithoutActionsWrite,
+    ],
+    [
+        'Step 1: permissions waiting to be accepted',
+        { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'none' },
+        installation(),
+        false,
+        access.pending,
+    ],
+    [
         'Step 2: choose repositories',
         { githubApp: 'registered', repositories: 0, limitsConfirmed: false, firstJob: 'none' },
         installation({ repositories: [] }),
@@ -51,7 +66,7 @@ const wizard = [
     ['Step 3: runner limits', { githubApp: 'registered', repositories: 2, limitsConfirmed: false, firstJob: 'none' }, installation(), false],
     ['Step 4: run a test', { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'running' }, installation(), false],
     ['Step 4: verified', { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'succeeded' }, installation(), false],
-] as const;
+] as const satisfies readonly (readonly [string, object, object, boolean, AppAccess?])[];
 
 const demoStates = [
     ['one repository', demoRepositories.slice(0, 1)],
@@ -84,9 +99,10 @@ function Panel({ children }: { children: ReactNode }): ReactNode {
 
 export function SetupSection(): ReactNode {
     const [snapshots] = useState(() =>
-        wizard.map(([title, onboarding, own, deleted]) => ({
+        wizard.map(([title, onboarding, own, deleted, granted = access.ok]) => ({
             title,
             deleted,
+            granted,
             data: snapshot({ onboarding: { ...onboarding }, installation: own, health: health[onboardingHealth(onboarding)] }),
         }))
     );
@@ -96,9 +112,12 @@ export function SetupSection(): ReactNode {
     ];
     return (
         <>
-            {snapshots.map(({ title, data, deleted }) => (
+            {snapshots.map(({ title, data, deleted, granted }) => (
                 <Specimen key={title} title={`Setup wizard, ${title}`}>
-                    <Fixtures fallback={githubLookups} answers={[...base, [['app-deleted', data.installation.appSlug], deleted]]}>
+                    <Fixtures
+                        fallback={githubLookups}
+                        answers={[...base, [['app-deleted', data.installation.appSlug], deleted], [['app-access'], granted]]}
+                    >
                         <SetupWizard snapshot={data} />
                     </Fixtures>
                 </Specimen>
@@ -119,6 +138,19 @@ export function SetupSection(): ReactNode {
                             <DemoRunner />
                         </Panel>
                     </Fixtures>
+                </Specimen>
+            ))}
+            {(
+                [
+                    ['workflow missing on the default branch', <Missing repository="acme/widgets" />],
+                    ['workflow missing in every repository', <Missing />],
+                    ['Actions permission not requested by the app', <Refused access={access.appWithoutActionsWrite} />],
+                    ['Actions permission waiting to be accepted', <Refused access={access.pending} />],
+                    ['Actions permission already granted', <Refused access={access.ok} />],
+                ] as const
+            ).map(([title, outcome]) => (
+                <Specimen key={title} title={`Demo run refused: ${title}`}>
+                    <Panel>{outcome}</Panel>
                 </Specimen>
             ))}
             <Specimen title="Create GitHub App" note="Organization lookups are fixtures: type acme, a user name or anything else.">

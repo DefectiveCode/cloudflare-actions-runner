@@ -9,23 +9,26 @@ import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { emailSettingsQuery } from '~/lib/email-actions';
-import { currentStep, setupSteps, type Onboarding, type StepId } from '~/lib/onboarding';
-import { appDeletedQuery } from '~/lib/snapshot';
+import { currentStep, reachableStep, setupSteps, type Onboarding, type StepId } from '~/lib/onboarding';
+import { appAccessQuery, appDeletedQuery } from '~/lib/snapshot';
 import { cn } from '~/lib/utils';
 import type { Snapshot } from '~/lib/activity';
 
 export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const { installation, health, snapshotAt } = snapshot;
     const { data: deleted = false } = useQuery({ ...appDeletedQuery(installation.appSlug), enabled: installation.appSlug !== null });
+    const { data: access } = useQuery({ ...appAccessQuery(), enabled: installation.appSlug !== null && !deleted });
     const email = useQuery(emailSettingsQuery());
     const emailTab = useRef<HTMLButtonElement>(null);
     const onboarding: Onboarding = {
         ...snapshot.onboarding,
         ...(deleted && { githubApp: 'none', repositories: 0 }),
         emailOn: email.data?.enabled,
+        permissionsMissing: access?.checks.some(({ state }) => state !== 'ok') ?? false,
     };
     const [selected, setSelected] = useState<StepId | null>(null);
     const current = currentStep(onboarding);
+    const reachable = reachableStep(onboarding);
     const active = selected ?? setupSteps[current].id;
 
     function openEmail(): void {
@@ -37,7 +40,8 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
         github: (
             <GitHubStep
                 organization={installation.organization}
-                done={onboarding.githubApp === 'registered'}
+                registered={onboarding.githubApp === 'registered'}
+                done={setupSteps[0].done(onboarding)}
                 deleted={deleted}
                 onContinue={() => setSelected(null)}
             />
@@ -79,7 +83,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                                 key={step.id}
                                 ref={step.id === 'email' ? emailTab : undefined}
                                 value={step.id}
-                                disabled={!step.optional && index > current}
+                                disabled={!step.optional && index > reachable}
                                 className="min-h-11 flex-col justify-start gap-1.5 px-0 text-center text-[11px] leading-4 md:flex-row md:gap-3 md:px-3 md:text-left md:text-sm"
                             >
                                 <span
@@ -94,7 +98,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                                 </span>
                                 {step.title}
                                 <span className="sr-only">
-                                    {done ? ', done' : step.optional ? ', optional' : index > current ? ', locked' : ', current'}
+                                    {done ? ', done' : step.optional ? ', optional' : index > reachable ? ', locked' : ', current'}
                                 </span>
                             </TabsTrigger>
                         );

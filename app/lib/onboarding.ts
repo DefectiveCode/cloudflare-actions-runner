@@ -6,10 +6,16 @@ export type Onboarding = {
     limitsConfirmed: boolean;
     firstJob: 'none' | 'queued' | 'running' | 'succeeded';
     emailOn?: boolean;
+    permissionsMissing?: boolean;
 };
 
 export const setupSteps = [
-    { id: 'github', title: 'Connect GitHub', optional: false, done: (state: Onboarding) => state.githubApp === 'registered' },
+    {
+        id: 'github',
+        title: 'Connect GitHub',
+        optional: false,
+        done: (state: Onboarding) => state.githubApp === 'registered' && !state.permissionsMissing,
+    },
     { id: 'repositories', title: 'Choose repositories', optional: false, done: (state: Onboarding) => state.repositories > 0 },
     { id: 'limits', title: 'Runner limits', optional: false, done: (state: Onboarding) => state.limitsConfirmed },
     { id: 'test', title: 'Run a test', optional: false, done: (state: Onboarding) => state.firstJob === 'succeeded' },
@@ -17,6 +23,8 @@ export const setupSteps = [
 ] as const;
 
 export type StepId = (typeof setupSteps)[number]['id'];
+
+export const reachableStep = (onboarding: Onboarding) => currentStep({ ...onboarding, permissionsMissing: false });
 
 export function currentStep(onboarding: Onboarding): number {
     const required = setupSteps.filter((step) => !step.optional);

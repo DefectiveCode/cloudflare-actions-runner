@@ -3,6 +3,7 @@ import { RepositoryLink } from '~/components/app/github-link';
 import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
+import { PermissionCheck } from '~/components/dashboard/app-permissions';
 import { CreateAppForm } from '~/components/dashboard/create-app-form';
 import { DemoRunner } from '~/components/dashboard/demo-run';
 import { External } from '~/components/dashboard/external';
@@ -39,13 +40,34 @@ function Complete({ children }: { children: ReactNode }): ReactNode {
     );
 }
 
+function RequestedPermissions(): ReactNode {
+    return (
+        <ul aria-label="Requested permissions and events" className="divide-y rounded-lg border">
+            {grants.map(({ name, access, reason }) => (
+                <li key={name} className="flex min-h-11 items-center justify-between gap-3 py-2 ps-3 pe-2">
+                    <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">
+                        {name}
+                        <span className="text-muted-foreground text-xs font-normal capitalize">{access}</span>
+                    </p>
+                    <Help field={name}>
+                        {reason}
+                        {details[name] && <span className="mt-1.5 block">{details[name]}</span>}
+                    </Help>
+                </li>
+            ))}
+        </ul>
+    );
+}
+
 export function GitHubStep({
     organization,
+    registered,
     done,
     deleted,
     onContinue,
 }: {
     organization: string;
+    registered: boolean;
     done: boolean;
     deleted: boolean;
     onContinue: () => void;
@@ -58,20 +80,7 @@ export function GitHubStep({
                     A GitHub App is an integration with its own limited permissions. Private means only your account can install it.
                 </Help>
             </p>
-            <ul aria-label="Requested permissions and events" className="divide-y rounded-lg border">
-                {grants.map(({ name, access, reason }) => (
-                    <li key={name} className="flex min-h-11 items-center justify-between gap-3 py-2 ps-3 pe-2">
-                        <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">
-                            {name}
-                            <span className="text-muted-foreground text-xs font-normal capitalize">{access}</span>
-                        </p>
-                        <Help field={name}>
-                            {reason}
-                            {details[name] && <span className="mt-1.5 block">{details[name]}</span>}
-                        </Help>
-                    </li>
-                ))}
-            </ul>
+            {registered ? <PermissionCheck fallback={<RequestedPermissions />} /> : <RequestedPermissions />}
             {done ? (
                 <>
                     <Complete>GitHub App created</Complete>
@@ -79,6 +88,10 @@ export function GitHubStep({
                         Continue
                     </Button>
                 </>
+            ) : registered ? (
+                <p role="status" className="text-sm">
+                    This step is complete once GitHub shows every permission above as OK.
+                </p>
             ) : (
                 <>
                     {deleted && (
