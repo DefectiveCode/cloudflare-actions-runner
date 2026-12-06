@@ -54,6 +54,7 @@ const snapshot = {
     ],
     liveRunners: [{ launchId: 'live', label: 'label', state: 'running' }],
     stalled: [],
+    blocked: [],
 } as unknown as Snapshot;
 
 const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });

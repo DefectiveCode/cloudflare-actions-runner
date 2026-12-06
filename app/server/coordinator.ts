@@ -4,11 +4,11 @@ import { DurableObject } from 'cloudflare:workers';
 import { and, eq, gt, isNull, sql as query } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
-import { throttle } from 'es-toolkit';
+import { sortBy, throttle } from 'es-toolkit';
 import migrations from '../../drizzle/migrations';
 import { parseLabel, retryableReasons, type Profile, type StopReason } from '../lib/cloudflare';
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
-import { appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
+import { appEvents, appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { historyRows, type HistoryQuery } from '../lib/search';
 import { authPath, changedMessage, claimCookie, profileMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
@@ -18,8 +18,8 @@ import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { invite, rateLimit, session, user, verification } from './auth-schema';
 import { noteCommit, pruneChecks, publishChecks } from './checks';
-import { connectGitHub, convertManifest, disconnected, isAppDeleted, type GitHubClient } from './github';
-import { readEstimates, readRunCommit, readSnapshot, readWorkflows, searchRecords } from './queries';
+import { connectGitHub, convertManifest, disconnected, isAppDeleted, rateLimitDelay, type GitHubClient } from './github';
+import { latestFork, readEstimates, readRunCommit, readSnapshot, readSpending, readWorkflows, searchRecords } from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
 import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
 import type { Env } from './env';
@@ -37,6 +37,13 @@ const runSignalWindowMs = 1000;
 const githubStateMs = 60 * 60 * 1000;
 const releaseCheckMs = 24 * 60 * 60 * 1000;
 const releaseRetryMs = 60 * 60 * 1000;
+const registrationWindowMs = 5 * 60 * 1000;
+const registrationsPerWindow = 1200;
+const redeliveryHorizonMs = 3 * 24 * 60 * 60 * 1000;
+const redeliveriesPerPass = 50;
+const deliverySettleMs = 60 * 1000;
+const redeliveredEvents: string[] = [...appEvents.map(({ event }) => event), 'installation', 'installation_repositories'];
+const pullRequestEvents = ['pull_request', 'pull_request_target', 'pull_request_review', 'pull_request_review_comment'];
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
 WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
@@ -78,6 +85,10 @@ type LiveLaunch = { name: string; runner_id: number | null };
 
 type StoredReason = StopReason | 'abandoned';
 
+type FailedDelivery = { id: number; at: number; tried: number };
+
+type DeliveryProgress = { since: number; resume?: { cursor: string; newest: number }; failed: Record<string, FailedDelivery> };
+
 type StoppingLaunch = {
     runner_id: number | null;
     claimed_at: number | null;
@@ -112,15 +123,17 @@ export type WorkflowJob = Pick<
     | 'created_at'
     | 'completed_at'
     | 'runner_id'
+    | 'runner_name'
     | 'steps'
 > & { started_at: string | null };
 
 export type WorkflowRun = Pick<RunPayload, 'id' | 'run_attempt' | 'head_branch' | 'head_sha' | 'event' | 'actor' | 'path' | 'pull_requests'> & {
+    head_repository: { id: number } | null;
     display_title?: string;
     status?: string;
 };
 
-export type QueuedJobs = { repository: Repository; jobs: WorkflowJob[] };
+export type QueuedJobs = { repository: Repository; runs: WorkflowRun[]; jobs: WorkflowJob[] };
 
 export const installation = (env: Env) => env.CONTROLLER.getByName('installation');
 
@@ -374,27 +387,36 @@ export class Coordinator extends DurableObject<Env> {
     async recordJob(delivery: string, repository: Repository, job: WorkflowJob, origin?: string) {
         if (origin) this.ctx.storage.kv.put('origin', origin);
         this.signalRun(repository.id, job.run_id);
-        if (!hasRunnerLabel(job)) return;
+        const ours = hasRunnerLabel(job);
+        const taken = job.status === 'in_progress' || job.status === 'completed';
+        if (!ours && !(taken && this.liveLabel(repository.id, job.runner_name))) return;
+        let mismatched: string[] = [];
         const recorded = this.once(delivery, () => {
+            if (taken) mismatched = this.stopMismatched(repository.id, job);
+            if (!ours) return;
             this.upsertRepository(repository);
             this.applyJob(repository.id, job);
             const headSha = readRunCommit(this.ctx.storage.sql, repository.id, job.run_id);
             if (headSha) noteCommit(this.ctx.storage, repository.id, headSha);
         });
         if (recorded) this.changed();
+        await this.closeAll(mismatched);
         await this.reconcile();
     }
 
     async recordRun(delivery: string, repository: Repository, run: WorkflowRun, origin?: string) {
         if (origin) this.ctx.storage.kv.put('origin', origin);
+        let blocked: string[] = [];
         const recorded = this.once(delivery, () => {
             this.upsertRepository(repository);
             this.upsertRun(repository.id, run);
+            blocked = this.stopBlockedRun(repository.id, run.id);
             const completed = run.status === 'completed' ? { runId: run.id, attempt: run.run_attempt } : undefined;
             noteCommit(this.ctx.storage, repository.id, run.head_sha, completed);
         });
         if (recorded) this.changed();
         this.signalRun(repository.id, run.id);
+        await this.closeAll(blocked);
         await this.reconcile();
     }
 
@@ -667,11 +689,40 @@ export class Coordinator extends DurableObject<Env> {
         await this.maintain(decisions);
         pruneChecks(this.ctx.storage);
         if (tickDue) this.checkReleases();
+        if (tickDue) await this.redeliverMissed().catch((error) => console.error('Missed webhooks were not redelivered', error));
         if (tickDue)
             await this.backfillQueued(() => this.within(this.github.queuedJobs())).catch((error) => console.error('Backfill skipped', error));
         await this.reconcile();
         kv.delete('recovery_at');
         await this.arm();
+    }
+
+    protected async redeliverMissed() {
+        const { kv } = this.ctx.storage;
+        const now = Date.now();
+        const horizon = now - redeliveryHorizonMs;
+        const { since, resume, failed } = kv.get<DeliveryProgress>('deliveries') ?? { since: 0, resume: undefined, failed: {} };
+        const from = Math.max(since, horizon);
+        const { deliveries, next } = await this.within(this.github.webhookDeliveries(from, resume?.cursor));
+        const succeeded = new Set(deliveries.filter(({ status_code }) => status_code >= 200 && status_code < 300).map(({ guid }) => guid));
+        for (const guid of succeeded) delete failed[guid];
+        for (const { id, guid, event, delivered_at } of deliveries.toReversed()) {
+            const at = Date.parse(delivered_at);
+            if (!succeeded.has(guid) && redeliveredEvents.includes(event) && at >= from) failed[guid] ??= { id, at, tried: 0 };
+        }
+        for (const [guid, { at }] of Object.entries(failed)) if (at < horizon) delete failed[guid];
+        const newest = resume?.newest ?? Math.max(from, ...deliveries.map(({ delivered_at }) => Date.parse(delivered_at)));
+        const progress: DeliveryProgress = next
+            ? { since, resume: { cursor: next, newest }, failed }
+            : { since: Math.min(newest, now - deliverySettleMs), failed };
+        const due = sortBy(Object.values(failed), ['tried', 'at']).slice(0, redeliveriesPerPass);
+        for (const delivery of due) {
+            delivery.tried = now;
+            await this.within(this.github.redeliver(delivery.id)).catch((error) =>
+                console.error(`Delivery ${delivery.id} was not redelivered`, error)
+            );
+        }
+        kv.put('deliveries', progress);
     }
 
     protected checkReleases() {
@@ -696,8 +747,13 @@ export class Coordinator extends DurableObject<Env> {
 
     protected async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {
         let written = 0;
-        for (const { repository, jobs } of await listQueued()) {
+        const blocked: string[] = [];
+        for (const { repository, runs, jobs } of await listQueued()) {
             this.upsertRepository(repository);
+            for (const run of runs) {
+                this.upsertRun(repository.id, run);
+                blocked.push(...this.stopBlockedRun(repository.id, run.id));
+            }
             for (const job of jobs.filter(hasRunnerLabel)) {
                 written += this.insertJob(
                     repository.id,
@@ -707,6 +763,7 @@ export class Coordinator extends DurableObject<Env> {
             }
         }
         if (written) this.changed();
+        await this.closeAll(blocked);
     }
 
     protected within<T>(call: PromiseLike<T>) {
@@ -784,6 +841,7 @@ export class Coordinator extends DurableObject<Env> {
         const { kv, sql } = this.ctx.storage;
         const tickAt = kv.get<number>('tick_at') ?? Date.now() + tickMs;
         kv.put('tick_at', tickAt);
+        const resumeAt = kv.get<number>('registrations_resume_at') ?? 0;
         const { at } = sql
             .exec<{ at: number | null }>(
                 `SELECT MIN(at) AS at FROM (
@@ -798,7 +856,8 @@ export class Coordinator extends DurableObject<Env> {
                 )`
             )
             .one();
-        await this.within(this.ctx.storage.setAlarm(Math.min(tickAt, kv.get<number>('recovery_at') ?? tickAt, at ?? tickAt)));
+        const next = Math.min(tickAt, kv.get<number>('recovery_at') ?? tickAt, at ?? tickAt, resumeAt > Date.now() ? resumeAt : tickAt);
+        await this.within(this.ctx.storage.setAlarm(next));
     }
 
     protected persistDecisions() {
@@ -948,7 +1007,7 @@ export class Coordinator extends DurableObject<Env> {
             const closed = sql
                 .exec<ClosedLaunch>(
                     `UPDATE launches SET stop_reason = CASE
-                        WHEN stop_reason IN ('lifetime_limit', 'abandoned') THEN stop_reason
+                        WHEN stop_reason IN ('lifetime_limit', 'abandoned', 'mismatched') THEN stop_reason
                         WHEN claimed_at IS NULL THEN COALESCE(stop_reason, 'failed_to_start')
                         ELSE ${claimedOutcome('stopped_at')}
                     END
@@ -986,18 +1045,71 @@ export class Coordinator extends DurableObject<Env> {
             );
             if (!missed.toArray().length) return;
         }
-        const failures = (state?.failures ?? 0) + 1;
+        this.backOff(repo_id, label, state?.failures ?? 0);
+    }
+
+    protected backOff(repoId: number, label: string, previous: number) {
+        const failures = previous + 1;
         const now = Date.now();
-        sql.exec(
+        this.ctx.storage.sql.exec(
             `INSERT INTO labels (repo_id, label, failures, last_counted_at, next_launch_at) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT (repo_id, label) DO UPDATE SET failures = excluded.failures, last_counted_at = excluded.last_counted_at,
                 next_launch_at = excluded.next_launch_at`,
-            repo_id,
+            repoId,
             label,
             failures,
             now,
-            now + (failures > retries ? backoffCapMs : Math.min(retryDelayMs * failures, backoffCapMs))
+            now + (failures > this.currentSettings().retries ? backoffCapMs : Math.min(retryDelayMs * failures, backoffCapMs))
         );
+    }
+
+    protected liveLabel(repoId: number, name: string | null) {
+        return this.ctx.storage.sql
+            .exec<{ label: string }>('SELECT label FROM launches WHERE repo_id = ? AND name = ? AND stopped_at IS NULL', repoId, name)
+            .toArray()[0]?.label;
+    }
+
+    protected blockedFork(repoId: number, runId: number) {
+        if (this.currentSettings().forks) return false;
+        return this.ctx.storage.sql.exec<{ fork: number | null }>(`SELECT ${latestFork('?1', '?2')} AS fork`, repoId, runId).one().fork === 1;
+    }
+
+    protected requestForcedStop(name: string) {
+        const forced = this.ctx.storage.sql.exec(
+            "UPDATE launches SET stop_reason = 'mismatched' WHERE name = ? AND stopped_at IS NULL AND stop_reason IS NOT 'mismatched' RETURNING name",
+            name
+        );
+        return forced.toArray().length > 0 && this.requestStop(name, 'mismatched');
+    }
+
+    protected stopMismatched(repoId: number, { runner_name, run_id }: WorkflowJob) {
+        const label = this.liveLabel(repoId, runner_name);
+        if (!label || (parseLabel(label)!.runId === String(run_id) && !this.blockedFork(repoId, run_id))) return [];
+        const { sql } = this.ctx.storage;
+        if (!this.requestForcedStop(runner_name!)) return [];
+        sql.exec('UPDATE launches SET claimed_at = COALESCE(claimed_at, ?) WHERE name = ?', Date.now(), runner_name);
+        const [state] = sql.exec<{ failures: number }>('SELECT failures FROM labels WHERE repo_id = ? AND label = ?', repoId, label).toArray();
+        this.backOff(repoId, label, state?.failures ?? 0);
+        return [runner_name!];
+    }
+
+    protected stopBlockedRun(repoId: number, runId: number) {
+        if (!this.blockedFork(repoId, runId)) return [];
+        const prefix = `cloudflare=${runId}/`;
+        return this.ctx.storage.sql
+            .exec<{ name: string }>(
+                'SELECT name FROM launches WHERE repo_id = ? AND substr(label, 1, ?) = ? AND stopped_at IS NULL',
+                repoId,
+                prefix.length,
+                prefix
+            )
+            .toArray()
+            .map(({ name }) => name)
+            .filter((name) => this.requestForcedStop(name));
+    }
+
+    protected async closeAll(names: string[]) {
+        await settle(names.map((name) => this.close(name)));
     }
 
     protected async cleanup() {
@@ -1030,8 +1142,11 @@ export class Coordinator extends DurableObject<Env> {
         const sql = this.ctx.storage.sql;
         const now = Date.now();
         if (!this.github.connected || this.ctx.storage.kv.get('uninstalling')) return [];
-        const { concurrent, unclaimed, lifetime, retries } = this.currentSettings();
-        let free = concurrent - sql.exec<{ total: number }>('SELECT COUNT(*) AS total FROM launches WHERE stopped_at IS NULL').one().total;
+        if ((this.ctx.storage.kv.get<number>('registrations_resume_at') ?? 0) > now) return [];
+        const { concurrent, unclaimed, lifetime, retries, forks, spendingCap } = this.currentSettings();
+        if (this.capReached(spendingCap)) return [];
+        const live = sql.exec<{ total: number }>('SELECT COUNT(*) AS total FROM launches WHERE stopped_at IS NULL').one().total;
+        let free = Math.min(concurrent - live, registrationsPerWindow - this.recentRegistrations(now).length);
         const labels = sql
             .exec<{ repo_id: number; label: string; repository: string; wanted: number; failures: number }>(
                 `SELECT jobs.repo_id, jobs.label, repositories.full_name AS repository, COALESCE(labels.failures, 0) AS failures, COUNT(*) - (
@@ -1042,10 +1157,12 @@ export class Coordinator extends DurableObject<Env> {
                 JOIN repositories ON repositories.repo_id = jobs.repo_id
                 LEFT JOIN labels ON labels.repo_id = jobs.repo_id AND labels.label = jobs.label
                 WHERE jobs.status = 'queued' AND jobs.misses <= ? AND (labels.next_launch_at IS NULL OR labels.next_launch_at <= ?)
+                    AND (? OR ${latestFork('jobs.repo_id', 'jobs.run_id')} = 0)
                 GROUP BY jobs.repo_id, jobs.label
                 ORDER BY MIN(jobs.queued_at)`,
                 retries,
-                now
+                now,
+                Number(forks)
             )
             .toArray();
         const admitted: Admitted[] = [];
@@ -1075,19 +1192,50 @@ export class Coordinator extends DurableObject<Env> {
         return admitted;
     }
 
+    protected capReached(cap: number | null) {
+        const spending = readSpending(this.ctx.storage.sql, cap, Date.now());
+        return spending !== null && spending.spent >= spending.cap;
+    }
+
+    protected release(name: string) {
+        this.ctx.storage.sql.exec('UPDATE launches SET stopped_at = ?, retry_at = NULL WHERE name = ? AND stopped_at IS NULL', Date.now(), name);
+        this.changed();
+    }
+
+    protected recentRegistrations(now: number) {
+        return (this.ctx.storage.kv.get<number[]>('registrations') ?? []).filter((at) => at > now - registrationWindowMs);
+    }
+
     protected async launch({ name, label, repository, instance, lifetimeMs }: Admitted) {
         const [owner, repo] = repository.split('/');
+        const requestedAt = Date.now();
+        this.ctx.storage.kv.put('registrations', [...this.recentRegistrations(requestedAt), requestedAt]);
         const { runnerId, encodedJitConfig } = await this.within(this.github.jitConfig({ owner, repo, name, labels: [label] })).catch((error) => {
-            this.recordExit(name);
+            const delay = rateLimitDelay(error);
+            if (delay === undefined) this.recordExit(name);
+            else this.deferRegistrations(name, delay);
             throw error;
         });
         const { stop_by } = this.ctx.storage.sql
             .exec<{ stop_by: number }>('UPDATE launches SET runner_id = ? WHERE name = ? RETURNING stop_by', runnerId, name)
             .one();
+        if (this.capReached(this.currentSettings().spendingCap)) return this.release(name);
+        const { sql } = this.ctx.storage;
+        sql.exec('UPDATE launches SET started_at = ? WHERE name = ? AND stopped_at IS NULL AND stop_requested_at IS NULL', Date.now(), name);
         await this.within(this.env.RUNNERS.getByName(name).start(encodedJitConfig, instance, lifetimeMs, stop_by)).catch(async (error) => {
-            if (!(await this.running(name))) this.recordExit(name);
+            if (!(await this.running(name))) {
+                sql.exec('UPDATE launches SET started_at = NULL WHERE name = ?', name);
+                this.recordExit(name);
+            }
             throw error;
         });
+    }
+
+    protected deferRegistrations(name: string, delay: number) {
+        const { kv, sql } = this.ctx.storage;
+        sql.exec('DELETE FROM launches WHERE name = ?', name);
+        kv.put('registrations_resume_at', Math.max(kv.get<number>('registrations_resume_at') ?? 0, Date.now() + delay));
+        this.changed();
     }
 
     protected applyJob(repositoryId: number, job: WorkflowJob) {
@@ -1100,7 +1248,7 @@ export class Coordinator extends DurableObject<Env> {
         const { sql } = this.ctx.storage;
         if (steps.some((step) => step.status !== 'completed')) {
             sql.exec(
-                "UPDATE launches SET stop_reason = 'abandoned' WHERE repo_id = ? AND runner_id = ? AND stop_reason IS NOT 'lifetime_limit'",
+                "UPDATE launches SET stop_reason = 'abandoned' WHERE repo_id = ? AND runner_id = ? AND COALESCE(stop_reason, '') NOT IN ('lifetime_limit', 'mismatched')",
                 repositoryId,
                 runner_id
             );
@@ -1129,14 +1277,14 @@ export class Coordinator extends DurableObject<Env> {
         }
         sql.exec(
             `UPDATE launches SET stop_reason = ${claimedOutcome('stopped_at')}
-            WHERE repo_id = ? AND runner_id = ? AND stopped_at IS NOT NULL AND stop_reason NOT IN ('lifetime_limit', 'abandoned', 'completed')`,
+            WHERE repo_id = ? AND runner_id = ? AND stopped_at IS NOT NULL AND stop_reason NOT IN ('lifetime_limit', 'abandoned', 'completed', 'mismatched')`,
             repositoryId,
             runner_id
         );
     }
 
     protected currentSettings(): Limits {
-        return this.ctx.storage.kv.get<Limits>('settings') ?? releaseLimits;
+        return { ...releaseLimits, ...this.ctx.storage.kv.get<Limits>('settings') };
     }
 
     protected upsertRepository({ id, full_name }: Repository) {
@@ -1196,9 +1344,10 @@ export class Coordinator extends DurableObject<Env> {
 
     protected upsertRun(repositoryId: number, run: WorkflowRun) {
         this.ctx.storage.sql.exec(
-            `INSERT INTO runs (repo_id, run_id, attempt, head_branch, head_sha, event, actor, title, workflow_path, pr_number)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (repo_id, run_id, attempt) DO UPDATE SET title = COALESCE(excluded.title, runs.title), pr_number = COALESCE(excluded.pr_number, runs.pr_number)`,
+            `INSERT INTO runs (repo_id, run_id, attempt, head_branch, head_sha, event, actor, title, workflow_path, pr_number, fork)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (repo_id, run_id, attempt) DO UPDATE SET title = COALESCE(excluded.title, runs.title),
+                pr_number = COALESCE(excluded.pr_number, runs.pr_number), fork = excluded.fork`,
             repositoryId,
             run.id,
             run.run_attempt,
@@ -1208,7 +1357,8 @@ export class Coordinator extends DurableObject<Env> {
             run.actor?.login ?? null,
             run.display_title ?? null,
             run.path,
-            run.pull_requests[0]?.number ?? null
+            run.pull_requests[0]?.number ?? null,
+            Number(pullRequestEvents.includes(run.event) && run.head_repository?.id !== repositoryId)
         );
     }
 

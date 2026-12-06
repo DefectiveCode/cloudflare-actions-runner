@@ -107,6 +107,7 @@ export const launches = sqliteTable(
         runnerId: integer('runner_id'),
         profile: text().notNull(),
         launchedAt: integer('launched_at').notNull(),
+        startedAt: integer('started_at'),
         pickupBy: integer('pickup_by').notNull(),
         stopBy: integer('stop_by').notNull(),
         claimedAt: integer('claimed_at'),
@@ -152,6 +153,7 @@ export const runs = sqliteTable(
         title: text(),
         workflowPath: text('workflow_path'),
         prNumber: integer('pr_number'),
+        fork: integer({ mode: 'boolean' }),
     },
     (table) => [primaryKey({ columns: [table.repoId, table.runId, table.attempt], name: 'runs_pk' })]
 );

@@ -1,4 +1,5 @@
 import {
+    billingMonth,
     buckets,
     conclusions,
     finishedLingerMs,
@@ -6,6 +7,7 @@ import {
     periodRecords,
     periodStart,
     runKey,
+    totalCost,
     type Change,
     type ChangeOutcome,
     type Run,
@@ -34,6 +36,7 @@ const commit = 'COALESCE(runs.head_sha, jobs.head_sha)';
 
 const stopReason = `CASE
     WHEN launches.stopped_at IS NULL THEN NULL
+    WHEN launches.stop_reason = 'mismatched' THEN launches.stop_reason
     WHEN launches.stop_reason = 'abandoned' THEN iif(jobs.conclusion = 'failure', 'lost', 'completed')
     WHEN launches.stop_reason IN (SELECT value FROM json_each(?)) AND jobs.completed_at <= launches.stopped_at THEN 'completed'
     ELSE launches.stop_reason
@@ -115,6 +118,22 @@ function launchRecords(sql: SqlStorage, where: string, ...values: SqlStorageValu
             ...values
         )
         .toArray() as unknown as Snapshot['launches'][number][];
+}
+
+export const latestFork = (repo: string, run: string) =>
+    `(SELECT fork FROM runs WHERE runs.repo_id = ${repo} AND runs.run_id = ${run} ORDER BY attempt DESC LIMIT 1)`;
+
+export function readSpending(sql: SqlStorage, cap: number | null, now: number) {
+    if (cap === null) return null;
+    const { startsAt, endsAt } = billingMonth(now);
+    const launches = sql
+        .exec(
+            `SELECT profile, ${iso('max(started_at, ?1)')} AS launchedAt, ${iso('stopped_at')} AS stoppedAt FROM launches
+            WHERE started_at IS NOT NULL AND (stopped_at IS NULL OR stopped_at > ?1)`,
+            startsAt
+        )
+        .toArray() as unknown as Snapshot['launches'][number][];
+    return { cap, spent: totalCost(launches, new Date(now).toISOString()), resetsAt: new Date(endsAt).toISOString() };
 }
 
 export function readLaunchedRuns(sql: SqlStorage, since: number) {
@@ -424,6 +443,16 @@ export function readSnapshot(
         launches: launchRecords(sql, `launches.rowid IN (${periodLaunches})`, from, lingering),
         changes: readChanges(sql, from),
         estimates: readEstimates(sql, "jobs.status = 'in_progress'"),
+        spending: readSpending(sql, limits.spendingCap, until),
+        blocked: limits.forks
+            ? []
+            : sql
+                  .exec<{ id: number }>(
+                      `SELECT job_id AS id FROM jobs WHERE status = 'queued'
+                      AND ${latestFork('jobs.repo_id', 'jobs.run_id')} = 1`
+                  )
+                  .toArray()
+                  .map(({ id }) => id),
         stalled: sql
             .exec(
                 `SELECT repositories.full_name AS repository, labels.label, NULL AS jobId

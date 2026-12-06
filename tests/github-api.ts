@@ -53,6 +53,7 @@ export function fakeGitHub() {
         emailStatus?: number;
         userAuthorization?: string | null;
         releases?: object[];
+        deliveryPages?: number;
     } = { deleted: false };
 
     async function handle(request: Request) {
@@ -114,6 +115,16 @@ export function fakeGitHub() {
             state.uninstalled = true;
             return new Response(null, { status: 204 });
         }
+        if (pathname.startsWith('/app/hook/deliveries')) {
+            if (!request.headers.get('Authorization')?.startsWith('bearer ey')) return Response.json({ message: 'jwt required' }, { status: 401 });
+            if (request.method === 'POST') return Response.json({}, { status: 202 });
+            const page = Number(searchParams.get('cursor') ?? 0);
+            const next = `<https://api.github.com/app/hook/deliveries?per_page=100&cursor=${page + 1}>; rel="next"`;
+            return Response.json(
+                [{ id: 30 - page, delivered_at: `2026-12-0${3 - page}T00:00:00Z` }],
+                page < (state.deliveryPages ?? 3) - 1 ? { headers: { link: next } } : {}
+            );
+        }
         if (pathname === '/app') return Response.json({ message: 'app', ...state.requested }, { status: state.deleted ? 404 : 200 });
         if (request.method === 'GET' && pathname === '/app/installations/99') {
             if (!request.headers.get('Authorization')?.startsWith('bearer ey')) return Response.json({ message: 'jwt required' }, { status: 401 });
@@ -136,7 +147,8 @@ export function fakeGitHub() {
             return Response.json({ runner: { id: 31 }, encoded_jit_config: 'encoded-jit' }, { status: 201 });
         }
         if (pathname.endsWith('/actions/runs')) {
-            return Response.json({ total_count: 1, workflow_runs: [{ id: runs[searchParams.get('status')!] }] });
+            const found = { id: runs[searchParams.get('status')!], run_attempt: 1, head_repository: { id: repository.id }, pull_requests: null };
+            return Response.json({ total_count: 1, workflow_runs: [found] });
         }
         const actions = `/repos/${repository.full_name}/actions`;
         const signed = (location: string) => new Response(null, { status: 302, headers: { location } });
