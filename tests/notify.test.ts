@@ -43,3 +43,11 @@ test('a failed mutation shows its reason as an error toast and still runs the ca
     expect(success).not.toHaveBeenCalled();
     expect(seen).toEqual(['GitHub refused.']);
 });
+
+test('a result that is a refusal rather than an exception goes through the same error toast, and not the success toast', async () => {
+    await run({ mutationFn: async () => 'forbidden', success: 'Done.', rejected: (data) => (data === 'forbidden' ? 'GitHub refused.' : undefined) });
+    expect(failure).toHaveBeenCalledWith('GitHub refused.');
+    expect(success).not.toHaveBeenCalled();
+    await run({ mutationFn: async () => 'fine', success: 'Done.', rejected: (data) => (data === 'forbidden' ? 'GitHub refused.' : undefined) });
+    expect(success).toHaveBeenCalledWith('Done.');
+});

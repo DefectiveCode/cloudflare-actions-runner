@@ -20,7 +20,9 @@ const { access, emailDone, emailSettings, sendFailures } = await import('../app/
 
 const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
 
-type Answers = { access?: unknown; failures?: unknown; email?: unknown };
+type Answers = { access?: unknown; failures?: unknown; email?: unknown; system?: unknown };
+
+const quiet = { failedDeliveries: 0, lastEmailSentAt: iso(3 * 86_400) };
 
 const render = (changes: Parameters<typeof snapshot>[0] = {}, answers: Answers = {}) =>
     renderToStaticMarkup(
@@ -31,6 +33,7 @@ const render = (changes: Parameters<typeof snapshot>[0] = {}, answers: Answers =
                         [['app-access'], 'access' in answers ? answers.access : access.ok],
                         [['email-failures'], 'failures' in answers ? answers.failures : []],
                         [['email-settings'], 'email' in answers ? answers.email : emailDone],
+                        [['system-health'], 'system' in answers ? answers.system : quiet],
                     ]}
                 >
                     <SystemHealth snapshot={snapshot({ health: health.verified, launches: [], ...changes })} />
@@ -52,9 +55,8 @@ test('what is out of date comes first, then what is broken, then status, and the
     const markup = render(
         {
             installation: installation({ update: updates[0], runnerSupport: versions[5][1].runnerSupport }),
-            health: { ...health.verified, failedDeliveries: 2 },
         },
-        { access: access.appWithoutActionsWrite, failures: sendFailures }
+        { access: access.appWithoutActionsWrite, failures: sendFailures, system: { ...quiet, failedDeliveries: 2 } }
     );
     const order = [
         'Update available',
@@ -79,9 +81,27 @@ test('when nothing is out of date or broken, the attention cards collapse into o
     expect(markup).toContain('<h2>Status</h2>');
 });
 
-test('the line is not claimed while the permission or email-problem checks have not answered', () => {
-    expect(render({}, { access: undefined })).not.toContain('Everything is up to date and working');
-    expect(render({}, { failures: undefined })).not.toContain('Everything is up to date and working');
+test('the line needs every check to have succeeded, so a pending or failed check, or one that is unverified, never reads as all good', () => {
+    const good = 'Everything is up to date and working';
+    for (const answers of [{ access: undefined }, { failures: undefined }, { email: undefined }, { system: undefined }]) {
+        expect(render({}, answers)).not.toContain(good);
+    }
+    for (const answers of [{ access: new Error('x') }, { failures: new Error('x') }, { email: new Error('x') }, { system: new Error('x') }]) {
+        expect(render({}, answers)).not.toContain(good);
+    }
+});
+
+test('the line never shows beside a row that is not ok, and agrees with the rows the page renders', () => {
+    const good = 'Everything is up to date and working';
+    expect(render({ spending: spending(26) })).not.toContain(good);
+    expect(render({ spending: spending(20) })).not.toContain(good);
+    expect(render({ health: health.connected })).not.toContain(good);
+    expect(render({ installation: installation({ runnerSupport: null }) })).not.toContain(good);
+    expect(render({ launches: problemRecords().launches })).not.toContain(good);
+    expect(render({}, { email: emailSettings() })).toContain(good);
+    const warned = render({ spending: spending(20) });
+    expect(warned).toContain('data-level="warning"');
+    expect(warned).not.toContain('Update available');
 });
 
 test('email is its own row: not configured, configured with its last send, or with problems', () => {
@@ -90,6 +110,7 @@ test('email is its own row: not configured, configured with its last send, or wi
     expect(configured).toContain('Configured');
     expect(configured).toContain('Sending from runners.example.com');
     expect(configured).toContain('3 days ago');
+    expect(row(render({}, { system: { ...quiet, lastEmailSentAt: null } }), 'Email')).toContain('nothing sent yet');
     expect(configured).toContain('href="/settings/installation"');
     const failing = row(render({}, { failures: sendFailures }), 'Email');
     expect(failing).toContain('data-level="warning"');
@@ -105,7 +126,7 @@ test('the webhook, runner problem, spending and capacity rows each show their ok
         'ok',
         'ok',
     ]);
-    expect(level(render({ health: { ...health.verified, failedDeliveries: 1 } }), 'Webhook delivery')).toBe('warning');
+    expect(level(render({}, { system: { ...quiet, failedDeliveries: 1 } }), 'Webhook delivery')).toBe('warning');
     const problems = render({ launches: problemRecords().launches });
     expect(level(problems, 'Runner problems in the last 24 hours')).toBe('warning');
     expect(row(problems, 'Runner problems in the last 24 hours')).toContain('href="/"');
@@ -138,4 +159,22 @@ test('admins can open System health from the strip, and viewers see the same str
     expect(viewer).not.toContain('href="/settings/health"');
     expect(viewer).toContain('Verified');
     admin = true;
+});
+
+test('the strip’s link labels use plain text, and the repository heading stays outside the collapsible trigger', () => {
+    const strip = renderToStaticMarkup(
+        <RouterContextProvider router={router}>
+            <TooltipProvider>
+                <HealthStrip health={health.verified} installation={installation()} snapshotAt={iso()} />
+            </TooltipProvider>
+        </RouterContextProvider>
+    );
+    expect(strip).not.toContain('[object Object]');
+    expect(strip).toContain('aria-label="Last GitHub event: 2 minutes ago, open system health"');
+    const page = render();
+    const heading = page.indexOf('<h2>GitHub App access</h2>');
+    const trigger = page.indexOf('data-slot="collapsible-trigger"');
+    expect(heading).toBeGreaterThan(-1);
+    expect(heading).toBeLessThan(trigger);
+    expect(page.slice(page.lastIndexOf('<button', trigger), trigger + 400)).not.toContain('<h2>');
 });

@@ -11,7 +11,7 @@ import { UpdateBanner } from '~/components/dashboard/update-banner';
 import { EmailFailures } from '~/components/email/email-failures';
 import { Fixtures, Specimen } from '~/components/playground/kit';
 import { health, installation, manyRepositories, spending, updates, versions } from '~/lib/playground/activity';
-import { iso } from '~/lib/playground/names';
+import { day, iso } from '~/lib/playground/names';
 import { access, emailDone, emailSettings, longApp, registeredApp, sendFailures } from '~/lib/playground/settings';
 import { problemRecords, job } from '~/lib/playground/jobs';
 import { snapshot } from '~/lib/playground/run';
@@ -19,6 +19,7 @@ import { releaseLimits } from '~/lib/limits';
 import type { Snapshot } from '~/lib/activity';
 import type { EmailSettings, SendFailure } from '~/lib/email';
 import type { AppAccess } from '~/lib/github-app';
+import type { SystemHealthData } from '~/lib/system-health';
 
 export function NoticesSection(): ReactNode {
     return (
@@ -60,6 +61,7 @@ type Scenario = {
     access?: AppAccess;
     failures?: readonly SendFailure[];
     email?: EmailSettings;
+    system?: SystemHealthData;
 };
 
 const systemHealthStates: readonly (readonly [string, Scenario])[] = [
@@ -68,7 +70,6 @@ const systemHealthStates: readonly (readonly [string, Scenario])[] = [
         'everything wrong at once',
         {
             snapshot: verifiedSnapshot({
-                health: { ...health.verified, failedDeliveries: 3 },
                 installation: installation({ update: updates[0], runnerSupport: versions[5][1].runnerSupport }),
                 launches: problemRecords().launches,
                 spending: spending(26),
@@ -81,6 +82,7 @@ const systemHealthStates: readonly (readonly [string, Scenario])[] = [
             }),
             access: access.appWithoutActionsWrite,
             failures: sendFailures,
+            system: { failedDeliveries: 3, lastEmailSentAt: iso(3 * day) },
         },
     ],
     ['product update available', { snapshot: verifiedSnapshot({ installation: installation({ update: updates[0] }) }) }],
@@ -88,7 +90,7 @@ const systemHealthStates: readonly (readonly [string, Scenario])[] = [
     ['runner version no longer supported', { snapshot: verifiedSnapshot({ installation: versions[5][1] }) }],
     ['download failed', { snapshot: verifiedSnapshot({ installation: versions[4][1] }) }],
     ['permission missing', { snapshot: verifiedSnapshot(), access: access.appWithoutActionsWrite }],
-    ['webhook deliveries failed', { snapshot: verifiedSnapshot({ health: { ...health.verified, failedDeliveries: 1 } }) }],
+    ['webhook deliveries failed', { snapshot: verifiedSnapshot(), system: { failedDeliveries: 1, lastEmailSentAt: null } }],
     ['email problems', { snapshot: verifiedSnapshot(), failures: sendFailures }],
     ['email not configured', { snapshot: verifiedSnapshot(), email: emailSettings() }],
     ['runner problems in the last 24 hours', { snapshot: verifiedSnapshot({ launches: problemRecords().launches }) }],
@@ -138,6 +140,7 @@ export function HealthSection(): ReactNode {
                             [['app-access'], scenario.access ?? access.ok],
                             [['email-failures'], scenario.failures ?? []],
                             [['email-settings'], scenario.email ?? emailDone],
+                            [['system-health'], scenario.system ?? { failedDeliveries: 0, lastEmailSentAt: iso(3 * day) }],
                         ]}
                     >
                         <div className="space-y-4 sm:space-y-5">

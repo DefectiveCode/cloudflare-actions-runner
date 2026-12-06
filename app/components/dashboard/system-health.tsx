@@ -7,7 +7,6 @@ import { SectionCard } from '~/components/app/section-card';
 import { AppPermissions } from '~/components/dashboard/app-permissions';
 import { levels, statuses } from '~/components/dashboard/health-strip';
 import { Notice } from '~/components/dashboard/notice';
-import { failingChecks } from '~/components/dashboard/permission-fix';
 import { RunnerVersionStatus, supportStates, supportText } from '~/components/dashboard/runner-version-status';
 import { UpdateBanner } from '~/components/dashboard/update-banner';
 import { EmailFailures } from '~/components/email/email-failures';
@@ -24,12 +23,13 @@ import { pages } from '~/lib/pages';
 import { runnerPolicyUrl, runnerReleaseUrl } from '~/lib/runner-version';
 import { versionState } from '~/lib/runner-version-state';
 import { appAccessQuery } from '~/lib/snapshot';
-import { capacity, deliveryLevel, outdatedItems, recentProblems, spendingState, type Level } from '~/lib/system-health';
+import { assess, capacity, recentProblems, spendingState, type Level, type Row } from '~/lib/system-health';
+import { systemHealthQuery } from '~/lib/system-health-actions';
 import { cn } from '~/lib/utils';
 
-type RowProps = { title: string; level: Level; label?: string; action?: ReactNode; children: ReactNode };
+type RowProps = { title: string; row: Row; action?: ReactNode; children: ReactNode };
 
-function StatusRow({ title, level, label, action, children }: RowProps): ReactNode {
+function StatusRow({ title, row: { level, label }, action, children }: RowProps): ReactNode {
     return (
         <li data-level={level} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-4 first:pt-0 last:pb-0">
             <div className="min-w-0 flex-1 basis-64 space-y-1">
@@ -77,16 +77,14 @@ function Repositories({ snapshot }: { snapshot: Snapshot }): ReactNode {
     return (
         <Card>
             <Collapsible>
-                <CardHeader>
+                <CardHeader className="flex-row items-center justify-between gap-3">
+                    <CardTitle className="section-title">
+                        <h2>GitHub App access</h2>
+                    </CardTitle>
                     <CollapsibleTrigger asChild>
-                        <Button variant="ghost" className="group h-auto min-h-11 w-full justify-between px-0 text-left hover:bg-transparent">
-                            <CardTitle className="section-title">
-                                <h2>GitHub App access</h2>
-                            </CardTitle>
-                            <span className="text-muted-foreground flex items-center gap-2 text-sm font-normal">
-                                {quantity(repositories.length, 'repository', 'repositories')}
-                                <Icon name="chevron-down" size={12} className="transition-transform group-data-[state=open]:rotate-180" />
-                            </span>
+                        <Button variant="ghost" className="group text-muted-foreground min-h-11 gap-2 text-sm font-normal">
+                            {quantity(repositories.length, 'repository', 'repositories')}
+                            <Icon name="chevron-down" size={12} className="transition-transform group-data-[state=open]:rotate-180" />
                         </Button>
                     </CollapsibleTrigger>
                 </CardHeader>
@@ -120,24 +118,21 @@ function Repositories({ snapshot }: { snapshot: Snapshot }): ReactNode {
 
 export function SystemHealth({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const { health, installation, snapshotAt, spending, limits } = snapshot;
-    const { data: access } = useQuery(appAccessQuery());
-    const { data: failures } = useQuery(emailFailuresQuery());
-    const { data: email } = useQuery(emailSettingsQuery());
-    const outdated = outdatedItems(snapshot);
-    const permissionsBroken = access ? failingChecks(access).length > 0 : false;
-    const deliveryBroken = deliveryLevel(snapshot) !== 'ok';
-    const failedEmails = failures?.length ?? 0;
-    const checking = access === undefined || failures === undefined;
-    const clear = !checking && !outdated.length && !permissionsBroken && !deliveryBroken && !failedEmails;
-    const update = installation.update;
+    const access = useQuery(appAccessQuery());
+    const failures = useQuery(emailFailuresQuery());
+    const email = useQuery(emailSettingsQuery());
+    const system = useQuery(systemHealthQuery());
+    const assessment = assess(snapshot, { access, failures, email, system });
+    const { outdated, rows, permissionsBroken, deliveryBroken, failedDeliveries, failedEmails } = assessment;
     const status = statuses[health.status];
     const problems = recentProblems(snapshot);
     const held = spendingState(spending);
     const slots = capacity(snapshot);
-    const runnerOutdated = outdated.some(({ kind }) => kind === 'runner');
+    const runnerOutdated = outdated.includes('runner');
+    const update = installation.update;
     return (
         <>
-            {clear ? (
+            {assessment.clear ? (
                 <Notice role="status" icon="circle-check" className="bg-success-surface text-success">
                     <p>Everything is up to date and working.</p>
                 </Notice>
@@ -149,8 +144,8 @@ export function SystemHealth({ snapshot }: { snapshot: Snapshot }): ReactNode {
                     {deliveryBroken && (
                         <SectionCard title="Webhook deliveries failed">
                             <p className="text-sm">
-                                {quantity(health.failedDeliveries, 'delivery', 'deliveries')} from GitHub failed and{' '}
-                                {health.failedDeliveries === 1 ? 'is' : 'are'} waiting to be redelivered. They are retried automatically.
+                                {quantity(failedDeliveries, 'delivery', 'deliveries')} from GitHub failed and {failedDeliveries === 1 ? 'is' : 'are'}{' '}
+                                waiting to be redelivered. They are retried automatically.
                             </p>
                         </SectionCard>
                     )}
@@ -161,8 +156,7 @@ export function SystemHealth({ snapshot }: { snapshot: Snapshot }): ReactNode {
                 <ul aria-label="Status" className="divide-y">
                     <StatusRow
                         title="Installation"
-                        level={health.status === 'verified' ? 'ok' : health.status === 'connected' ? 'warning' : 'error'}
-                        label={status.label}
+                        row={{ ...rows.installation, label: status.label }}
                         action={
                             health.status !== 'verified' && (
                                 <Link to="/setup" className={inline}>
@@ -173,37 +167,43 @@ export function SystemHealth({ snapshot }: { snapshot: Snapshot }): ReactNode {
                     >
                         <p>{status.help}</p>
                     </StatusRow>
-                    <StatusRow title="Webhook delivery" level={deliveryLevel(snapshot)}>
+                    <StatusRow title="Webhook delivery" row={rows.webhook}>
                         <p>
                             Last event from GitHub: {health.lastEventAt ? <RelativeTime value={health.lastEventAt} since={snapshotAt} /> : 'none yet'}
                             .
                         </p>
                         <p>
-                            {health.failedDeliveries > 0
-                                ? `${quantity(health.failedDeliveries, 'failed delivery', 'failed deliveries')} waiting to be redelivered.`
-                                : 'No failed deliveries are waiting to be redelivered.'}
+                            {!system.data
+                                ? 'Failed deliveries could not be read yet.'
+                                : failedDeliveries > 0
+                                  ? `${quantity(failedDeliveries, 'failed delivery', 'failed deliveries')} waiting to be redelivered.`
+                                  : 'No failed deliveries are waiting to be redelivered.'}
                         </p>
                     </StatusRow>
                     <StatusRow
                         title="Email"
-                        level={failedEmails > 0 ? 'warning' : 'ok'}
-                        label={email === undefined ? 'Checking' : !email.enabled ? 'Not configured' : failedEmails > 0 ? undefined : 'Configured'}
+                        row={rows.email}
                         action={
                             <Link to={pages.installation.to} className={inline}>
-                                {email?.enabled ? 'Email settings' : 'Set up email'}
+                                {email.data?.enabled ? 'Email settings' : 'Set up email'}
                             </Link>
                         }
                     >
-                        {email === undefined ? (
-                            <p>Checking the email setup…</p>
-                        ) : !email.enabled ? (
+                        {!email.data || !failures.data ? (
+                            <p>{email.isError || failures.isError ? 'The email setup could not be read.' : 'Checking the email setup…'}</p>
+                        ) : !email.data.enabled ? (
                             <p>Email reports are off.</p>
                         ) : (
                             <>
-                                <p>Sending from {email.domain}.</p>
+                                <p>Sending from {email.data.domain}.</p>
                                 <p>
                                     Last successful send:{' '}
-                                    {email.lastSentAt ? <RelativeTime value={email.lastSentAt} since={snapshotAt} /> : 'nothing sent yet'}.
+                                    {system.data?.lastEmailSentAt ? (
+                                        <RelativeTime value={system.data.lastEmailSentAt} since={snapshotAt} />
+                                    ) : (
+                                        'nothing sent yet'
+                                    )}
+                                    .
                                 </p>
                                 {failedEmails > 0 && <p>{quantity(failedEmails, 'email problem')}, listed above.</p>}
                             </>
@@ -211,7 +211,7 @@ export function SystemHealth({ snapshot }: { snapshot: Snapshot }): ReactNode {
                     </StatusRow>
                     <StatusRow
                         title="Runner problems in the last 24 hours"
-                        level={problems.total > 0 ? 'warning' : 'ok'}
+                        row={rows.problems}
                         action={
                             <Link to="/" className={inline}>
                                 See the dashboard
@@ -225,7 +225,7 @@ export function SystemHealth({ snapshot }: { snapshot: Snapshot }): ReactNode {
                                   '.'}
                         </p>
                     </StatusRow>
-                    <StatusRow title="Spending cap" level={held.level} label={spending ? undefined : 'No cap'}>
+                    <StatusRow title="Spending cap" row={rows.spending}>
                         {spending ? (
                             <>
                                 <p>
@@ -245,7 +245,7 @@ export function SystemHealth({ snapshot }: { snapshot: Snapshot }): ReactNode {
                             <p>No monthly spending cap is set.</p>
                         )}
                     </StatusRow>
-                    <StatusRow title="Capacity" level={slots.level}>
+                    <StatusRow title="Capacity" row={rows.capacity}>
                         <p>
                             {quantity(slots.running, 'runner')} running of {limits.concurrent} allowed at once.
                         </p>
@@ -261,12 +261,12 @@ export function SystemHealth({ snapshot }: { snapshot: Snapshot }): ReactNode {
                         </p>
                     </StatusRow>
                     {!runnerOutdated && (
-                        <StatusRow title="Runner version" level="ok" label={installation.runnerSupport ? 'Up to date' : 'Not checked'}>
+                        <StatusRow title="Runner version" row={rows.runner}>
                             <p>{installation.runnerVersion}</p>
                         </StatusRow>
                     )}
-                    {access && !permissionsBroken && (
-                        <StatusRow title="GitHub App permissions" level="ok">
+                    {access.data && !permissionsBroken && (
+                        <StatusRow title="GitHub App permissions" row={rows.permissions}>
                             <p>Every permission the app needs is granted.</p>
                         </StatusRow>
                     )}

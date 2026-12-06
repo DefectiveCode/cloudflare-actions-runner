@@ -1,34 +1,54 @@
-import { isProblem, problemReasons, queuedRows, spendingWarning, type ProblemReason, type Snapshot, type Spending } from './activity';
-import type { ProductUpdate } from './product';
+import { countBy } from 'es-toolkit';
+import {
+    isProblem,
+    problemReasons,
+    queuedRows,
+    spendingWarning,
+    type ProblemLaunch,
+    type ProblemReason,
+    type Snapshot,
+    type Spending,
+} from './activity';
+import type { SendFailure } from './email';
+import type { AppAccess } from './github-app';
 import { versionState } from './runner-version-state';
+import type { EmailSettings } from './email';
 
 export type Level = 'ok' | 'warning' | 'error';
 
-export type Outdated = { kind: 'product'; level: 'warning'; update: ProductUpdate } | { kind: 'runner'; level: 'warning' | 'error' };
+export type SystemHealthData = Readonly<{ failedDeliveries: number; lastEmailSentAt: string | null }>;
+
+export type Check<T> = Readonly<{ isSuccess: boolean; isError: boolean; data: T | undefined }>;
+
+export type Checks = Readonly<{
+    access: Check<AppAccess | null>;
+    failures: Check<readonly SendFailure[]>;
+    email: Check<EmailSettings>;
+    system: Check<SystemHealthData>;
+}>;
+
+export type RowId = 'installation' | 'webhook' | 'email' | 'problems' | 'spending' | 'capacity' | 'runner' | 'permissions';
+
+export type Row = Readonly<{ level: Level; label?: string }>;
 
 const day = 86_400_000;
 
-export function outdatedItems({ installation }: Pick<Snapshot, 'installation'>): Outdated[] {
+export function outdatedItems({ installation }: Pick<Snapshot, 'installation'>): ('product' | 'runner')[] {
     const { update, runnerSupport: support, runnerDownload: reported } = installation;
     const state = support && versionState(support, reported);
-    return [
-        ...(update ? [{ kind: 'product', level: 'warning', update } as const] : []),
-        ...(state && state !== 'current'
-            ? [{ kind: 'runner', level: state === 'unsupported' || state === 'download_failed' ? 'error' : 'warning' } as const]
-            : []),
-    ];
+    return [...(update ? (['product'] as const) : []), ...(state && state !== 'current' ? (['runner'] as const) : [])];
 }
-
-export const deliveryLevel = ({ health }: Pick<Snapshot, 'health'>): Level => (health.failedDeliveries > 0 ? 'warning' : 'ok');
 
 export function recentProblems({ launches, snapshotAt }: Pick<Snapshot, 'launches' | 'snapshotAt'>) {
     const since = Date.parse(snapshotAt) - day;
-    const counts: Partial<Record<ProblemReason, number>> = {};
-    for (const launch of launches) {
-        if (isProblem(launch) && Date.parse(launch.launchedAt) >= since) counts[launch.stopReason] = (counts[launch.stopReason] ?? 0) + 1;
-    }
-    const reasons = (Object.keys(problemReasons) as ProblemReason[]).filter((reason) => counts[reason]);
-    return { total: reasons.reduce((sum, reason) => sum + counts[reason]!, 0), reasons: reasons.map((reason) => [reason, counts[reason]!] as const) };
+    const problems = launches.filter((launch): launch is ProblemLaunch => isProblem(launch) && Date.parse(launch.stoppedAt) >= since);
+    const counts = countBy(problems, ({ stopReason }) => stopReason);
+    return {
+        total: problems.length,
+        reasons: (Object.keys(problemReasons) as ProblemReason[])
+            .filter((reason) => counts[reason])
+            .map((reason) => [reason, counts[reason]] as const),
+    };
 }
 
 export function spendingState(spending: Spending | null): { level: Level; held: boolean } {
@@ -39,10 +59,55 @@ export function spendingState(spending: Spending | null): { level: Level; held: 
 
 export function capacity(snapshot: Snapshot) {
     const running = snapshot.liveRunners.length;
-    const limit = snapshot.limits.concurrent;
     const waiting = queuedRows(snapshot).filter(({ state }) => state === 'waiting');
     const oldest = waiting.length
         ? waiting.reduce((first, { job }) => (job.createdAt < first ? job.createdAt : first), waiting[0].job.createdAt)
         : null;
-    return { running, limit, waiting: waiting.length, oldest, level: (running >= limit && waiting.length > 0 ? 'warning' : 'ok') as Level };
+    return {
+        running,
+        waiting: waiting.length,
+        oldest,
+        level: (running >= snapshot.limits.concurrent && waiting.length > 0 ? 'warning' : 'ok') as Level,
+    };
+}
+
+const unknown = ({ isError }: { isError: boolean }): Row => (isError ? { level: 'warning', label: 'Unknown' } : { level: 'ok', label: 'Checking' });
+
+export function assess(snapshot: Snapshot, { access, failures, email, system }: Checks) {
+    const outdated = outdatedItems(snapshot);
+    const { health, installation, spending } = snapshot;
+    const permissionsBroken = access.data ? access.data.checks.some(({ state, optional }) => state !== 'ok' && !optional) : false;
+    const failedDeliveries = system.data?.failedDeliveries ?? 0;
+    const failedEmails = failures.data?.length ?? 0;
+    const emailKnown = email.isSuccess && failures.isSuccess;
+    const rows: Record<RowId, Row> = {
+        installation: { level: health.status === 'verified' ? 'ok' : health.status === 'connected' ? 'warning' : 'error' },
+        webhook: system.isSuccess ? { level: failedDeliveries > 0 ? 'warning' : 'ok' } : unknown(system),
+        email: !emailKnown
+            ? unknown({ isError: email.isError || failures.isError })
+            : failedEmails > 0
+              ? { level: 'warning' }
+              : email.data!.enabled
+                ? { level: 'ok', label: 'Configured' }
+                : { level: 'ok', label: 'Not configured' },
+        problems: { level: recentProblems(snapshot).total > 0 ? 'warning' : 'ok' },
+        spending: { level: spendingState(spending).level, label: spending ? undefined : 'No cap' },
+        capacity: { level: capacity(snapshot).level },
+        runner: outdated.includes('runner')
+            ? { level: 'warning' }
+            : installation.runnerSupport
+              ? { level: 'ok', label: 'Up to date' }
+              : { level: 'warning', label: 'Not checked' },
+        permissions: access.isSuccess ? { level: permissionsBroken ? 'error' : 'ok' } : unknown(access),
+    };
+    const known = [access, failures, email, system].every(({ isSuccess }) => isSuccess);
+    return {
+        outdated,
+        permissionsBroken,
+        deliveryBroken: failedDeliveries > 0,
+        failedDeliveries,
+        failedEmails,
+        rows,
+        clear: known && outdated.length === 0 && Object.values(rows).every(({ level }) => level === 'ok'),
+    };
 }
