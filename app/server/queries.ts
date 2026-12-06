@@ -31,7 +31,7 @@ type JobRow = Omit<Job, 'steps'> & { prNumber: number | null; prTitle: string };
 
 const iso = (column: string) => `strftime('%Y-%m-%dT%H:%M:%fZ', ${column} / 1000.0, 'unixepoch')`;
 
-const assigned = 'launches.repo_id = jobs.repo_id AND launches.runner_id = jobs.runner_id AND launches.claimed_at IS NOT NULL';
+export const assigned = 'launches.repo_id = jobs.repo_id AND launches.runner_id = jobs.runner_id AND launches.claimed_at IS NOT NULL';
 
 const branch = 'COALESCE(runs.head_branch, jobs.head_branch)';
 

@@ -9,17 +9,13 @@ import { Icon } from '~/components/ui/icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { emailSettingsQuery } from '~/lib/email-actions';
 import { currentStep, setupSteps, type Onboarding, type StepId } from '~/lib/onboarding';
-import { checkAppDeleted } from '~/lib/snapshot';
+import { appDeletedQuery } from '~/lib/snapshot';
 import { cn } from '~/lib/utils';
 import type { Snapshot } from '~/lib/activity';
 
 export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
     const { installation, health, snapshotAt } = snapshot;
-    const { data: deleted = false } = useQuery({
-        queryKey: ['app-deleted', installation.appSlug],
-        queryFn: () => checkAppDeleted(),
-        enabled: installation.appSlug !== null,
-    });
+    const { data: deleted = false } = useQuery({ ...appDeletedQuery(installation.appSlug), enabled: installation.appSlug !== null });
     const email = useQuery(emailSettingsQuery());
     const emailTab = useRef<HTMLButtonElement>(null);
     const onboarding: Onboarding = {

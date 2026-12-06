@@ -8,7 +8,7 @@ import { Label } from '~/components/ui/label';
 import { Separator } from '~/components/ui/separator';
 import { validatedForm } from '~/lib/form';
 import { forks, limitFields, limitsSchema, spendingCap, type Limits } from '~/lib/limits';
-import { limitsKey, snapshotKey } from '~/lib/live-refresh';
+import { liveKeys } from '~/lib/live/keys';
 import { saveLimits } from '~/lib/snapshot';
 
 export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSaved: () => void; children: ReactNode }): ReactNode {
@@ -17,7 +17,7 @@ export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSa
     const mutation = useMutation({
         mutationFn: (data: Limits) => submitLimits({ data }),
         onSuccess: async () => {
-            await Promise.all([snapshotKey, limitsKey].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+            await Promise.all([liveKeys.snapshot, liveKeys.limits].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
             onSaved();
         },
     });

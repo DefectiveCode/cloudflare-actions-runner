@@ -5,7 +5,7 @@ import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import { defaultPeriod, historyPeriod, periodSchema, type Board, type BoardQuery, type Period, type Snapshot } from './activity';
 import { adminOnlyMessage, forbid, requireAdmin, requireAppCreator, requireMember } from './auth';
-import { boardKey, historyKey, limitsKey, runRecordsKey, searchKey, snapshotKey } from './live-refresh';
+import { liveKeys } from './live/keys';
 import { appManifest, appSchema, registrationUrl, type AppAccess } from './github-app';
 import { limitsSchema, type Limits } from './limits';
 import type { RunnerOutput } from './runner-log';
@@ -34,7 +34,7 @@ export const getHistory = createServerFn({ method: 'GET' })
 
 export const historyQuery = (query: HistoryQuery) =>
     queryOptions({
-        queryKey: [...historyKey, query],
+        queryKey: [...liveKeys.history, query],
         queryFn: () => getHistory({ data: query }),
         ...updatingRetry,
         refetchInterval: fallbackRefetchMs,
@@ -53,7 +53,7 @@ export const getBoard = createServerFn({ method: 'GET' })
 
 export const boardQuery = (query: BoardQuery) =>
     queryOptions({
-        queryKey: [...boardKey, query],
+        queryKey: [...liveKeys.board, query],
         queryFn: () => getBoard({ data: query }),
         refetchInterval: fallbackRefetchMs,
         placeholderData: keepPreviousData,
@@ -63,7 +63,7 @@ export const getLimits = createServerFn({ method: 'GET' })
     .middleware([requireMember])
     .handler(async (): Promise<Limits> => await coordinator().settings());
 
-export const limitsQuery = () => queryOptions({ queryKey: limitsKey, queryFn: () => getLimits() });
+export const limitsQuery = () => queryOptions({ queryKey: liveKeys.limits, queryFn: () => getLimits() });
 
 export const saveLimits = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])
@@ -96,7 +96,10 @@ export const getAppAccess = createServerFn({ method: 'GET' })
     .middleware([requireMember])
     .handler(async (): Promise<AppAccess | null> => await coordinator().appAccess());
 
-export const appAccessQuery = () => queryOptions({ queryKey: ['app-access'], queryFn: () => getAppAccess() });
+export const appAccessQuery = () => queryOptions({ queryKey: liveKeys.appAccess, queryFn: () => getAppAccess() });
+
+export const appDeletedQuery = (appSlug: string | null) =>
+    queryOptions({ queryKey: [...liveKeys.appDeleted, appSlug], queryFn: () => checkAppDeleted() });
 
 export const getRunnerOutput = createServerFn({ method: 'GET' })
     .middleware([requireMember])
@@ -107,18 +110,23 @@ export const getRunnerOutput = createServerFn({ method: 'GET' })
     });
 
 export const runnerOutputQuery = (name: string) =>
-    queryOptions({ queryKey: ['runner-output', name], queryFn: () => getRunnerOutput({ data: { name } }), ...updatingRetry });
+    queryOptions({ queryKey: [...liveKeys.runnerOutput, name], queryFn: () => getRunnerOutput({ data: { name } }), ...updatingRetry });
 
 export const snapshotQuery = (days: Period = defaultPeriod) =>
-    queryOptions({ queryKey: [...snapshotKey, days], queryFn: () => getSnapshot({ data: { days } }), refetchInterval: fallbackRefetchMs });
+    queryOptions({ queryKey: [...liveKeys.snapshot, days], queryFn: () => getSnapshot({ data: { days } }), refetchInterval: fallbackRefetchMs });
 
 export const searchQuery = (query: string) =>
     queryOptions({
-        queryKey: [...searchKey, query],
+        queryKey: [...liveKeys.search, query],
         queryFn: () => search({ data: { query } }),
         refetchInterval: fallbackRefetchMs,
         placeholderData: keepPreviousData,
     });
 
-export const runRecordsQuery = () =>
-    queryOptions({ queryKey: runRecordsKey, queryFn: () => getSnapshot({ data: { days: historyPeriod } }), refetchInterval: fallbackRefetchMs });
+export const runRecordsQuery = (repoId: number, runId: number) =>
+    queryOptions({
+        queryKey: liveKeys.runRecordsFor(repoId, runId),
+        queryFn: () => getSnapshot({ data: { days: historyPeriod } }),
+        refetchInterval: fallbackRefetchMs,
+        placeholderData: keepPreviousData,
+    });

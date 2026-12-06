@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import type { Miniflare } from 'miniflare';
 import { appManifest } from '../app/lib/github-app';
 import { releaseLimits } from '../app/lib/limits';
-import { claimCookie, livePath, sessionEnded, signedOutMessage } from '../app/lib/session';
+import { sessionEnded, signedOutMessage } from '../app/lib/live/protocol';
+import { claimCookie, livePath } from '../app/lib/session';
 import type { Role } from '../app/lib/team';
 import {
     auth,

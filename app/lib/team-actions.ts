@@ -3,6 +3,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { setResponseStatus } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
 import { requireAdmin } from './auth';
+import { liveKeys } from './live/keys';
 import { inviteIdSchema, inviteSchema, memberSchema, refusals, roleChangeSchema, type Team, type TeamRefusal } from './team';
 import { installation } from '../server/coordinator';
 import type { Env } from '../server/env';
@@ -22,7 +23,7 @@ export const getTeam = createServerFn({ method: 'GET' })
         return { members, invites };
     });
 
-export const teamQuery = () => queryOptions({ queryKey: ['team'], queryFn: () => getTeam() });
+export const teamQuery = () => queryOptions({ queryKey: liveKeys.team, queryFn: () => getTeam() });
 
 export const inviteMember = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])

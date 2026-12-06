@@ -44,6 +44,7 @@ type Options = {
     secret: () => string;
     within: <T>(call: PromiseLike<T>) => Promise<T>;
     upgrade: () => Promise<ProductRelease | null>;
+    recorded: () => void;
 };
 
 const templates = () => import('./email-templates');
@@ -144,18 +145,18 @@ export class Mailer {
         if (!found) return null;
         const { userId, address } = found.recipient;
         this.options.db.update(emailRecipients).set({ verifiedAt: Date.now() }).where(eq(emailRecipients.userId, userId)).run();
-        return { address };
+        return { userId, address };
     }
 
     async unsubscribe(token: string) {
         const found = await this.linked('unsubscribe', token);
-        if (!found?.type) return false;
+        if (!found?.type) return null;
         this.options.db
             .update(emailRecipients)
             .set({ [found.type]: false })
             .where(eq(emailRecipients.userId, found.recipient.userId))
             .run();
-        return true;
+        return found.recipient.userId;
     }
 
     protected async linked(purpose: LinkPurpose, token: string) {
@@ -324,10 +325,12 @@ export class Mailer {
                 setWhere: this.retryable(now),
             })
             .run();
+        this.options.recorded();
     }
 
     protected settle(due: Due, userId: string, values: Partial<typeof emailSends.$inferInsert>) {
         this.options.db.update(emailSends).set(values).where(this.entry(due, userId)).run();
+        this.options.recorded();
     }
 
     protected subscribers(type: ReportType, userId?: string) {

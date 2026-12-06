@@ -3,12 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { SectionCard } from '~/components/app/section-card';
 import { Button } from '~/components/ui/button';
 import { GitHubLink } from '~/components/app/github-link';
-import { getRegisteredApp } from '~/lib/auth';
+import { registeredAppQuery } from '~/lib/auth';
 import { appSettingsUrl } from '~/lib/github-app';
 import { appAccessQuery } from '~/lib/snapshot';
 
 export function GitHubAppSettings(): ReactNode {
-    const { data } = useQuery({ queryKey: ['registered-app'], queryFn: () => getRegisteredApp() });
+    const { data } = useQuery(registeredAppQuery());
     const { data: access } = useQuery(appAccessQuery());
     if (!data?.app) return null;
     const { slug, owner } = data.app;

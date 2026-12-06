@@ -4,7 +4,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { and, eq, gt, isNull, sql as query } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
-import { sortBy, throttle } from 'es-toolkit';
+import { sortBy } from 'es-toolkit';
 import migrations from '../../drizzle/migrations';
 import { parseLabel, retryableReasons, runnerVersion, type Profile, type StopReason } from '../lib/cloudflare';
 import type { LinkPurpose, Subscriptions } from '../lib/email';
@@ -13,7 +13,9 @@ import { jobStatuses } from '../lib/jobs';
 import { appEvents, appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { historyRows, type HistoryQuery } from '../lib/search';
-import { authPath, changedMessage, claimCookie, profileMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
+import { liveKeys, publishWindows, type AppLiveKey } from '../lib/live/keys';
+import { sessionEnded, signedOutMessage } from '../lib/live/protocol';
+import { authPath, claimCookie } from '../lib/session';
 import { refusals, type Invite, type Member, type Role, type TeamRefusal } from '../lib/team';
 import { productUpdate, type ProductRelease } from '../lib/product';
 import type { RunnerOutput } from '../lib/runner-log';
@@ -24,7 +26,18 @@ import { invite, rateLimit, session, user, verification } from './auth-schema';
 import { noteCommit, pruneChecks, publishChecks } from './checks';
 import { convertStoredSender, Mailer } from './email';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, rateLimitDelay, type GitHubClient } from './github';
-import { latestFork, readEstimates, readRunCommit, readRunnerOutput, readSnapshot, readSpending, readWorkflows, searchRecords } from './queries';
+import { createPublisher, type Recipient } from './live';
+import {
+    assigned,
+    latestFork,
+    readEstimates,
+    readRunCommit,
+    readRunnerOutput,
+    readSnapshot,
+    readSpending,
+    readWorkflows,
+    searchRecords,
+} from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
 import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
 import type { Env } from './env';
@@ -37,8 +50,6 @@ const deliveryRetentionMs = 7 * 24 * 60 * 60 * 1000;
 const tickMs = 5 * 60 * 1000;
 const retryDelayMs = 30 * 1000;
 const backoffCapMs = 5 * 60 * 1000;
-const broadcastWindowMs = 100;
-const runSignalWindowMs = 1000;
 const githubStateMs = 60 * 60 * 1000;
 const releaseCheckMs = 24 * 60 * 60 * 1000;
 const releaseRetryMs = 60 * 60 * 1000;
@@ -47,6 +58,10 @@ const registrationsPerWindow = 1200;
 const redeliveryHorizonMs = 3 * 24 * 60 * 60 * 1000;
 const redeliveriesPerPass = 50;
 const deliverySettleMs = 60 * 1000;
+const activityKeys = [liveKeys.snapshot, liveKeys.search, liveKeys.board, liveKeys.history];
+const limitKeys = [liveKeys.limits, liveKeys.snapshot, liveKeys.board, liveKeys.history];
+const appKeys = [liveKeys.snapshot, liveKeys.appAccess, liveKeys.appDeleted];
+const appAdminKeys = [liveKeys.registeredApp, liveKeys.demoRepositories];
 const redeliveredEvents: string[] = [...appEvents.map(({ event }) => event), 'installation', 'installation_repositories'];
 const pullRequestEvents = ['pull_request', 'pull_request_target', 'pull_request_review', 'pull_request_review_comment'];
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
@@ -171,16 +186,7 @@ export class Coordinator extends DurableObject<Env> {
     protected mailing?: Promise<void>;
     protected unpublished = false;
     protected draining?: Promise<Uninstalled>;
-    protected changed = throttle(() => this.broadcast(), broadcastWindowMs, { edges: ['trailing'] });
-    protected signalled = new Map<string, RunSignal>();
-    protected signalRuns = throttle(
-        () => {
-            for (const signal of this.signalled.values()) this.broadcast(JSON.stringify(signal));
-            this.signalled.clear();
-        },
-        runSignalWindowMs,
-        { edges: ['trailing'] }
-    );
+    protected publishLive = createPublisher<AppLiveKey>({ recipients: () => this.liveSockets(), windows: publishWindows });
     protected callTimeoutMs = 30 * 1000;
     protected db: Database;
     protected authCache?: { origin: string; auth: ReturnType<typeof createAuth> };
@@ -231,17 +237,7 @@ export class Coordinator extends DurableObject<Env> {
             .returning({ id: user.id })
             .all();
         if (!saved.length) return;
-        const own = new Set(
-            this.db
-                .select({ id: session.id })
-                .from(session)
-                .where(eq(session.userId, userId))
-                .all()
-                .map(({ id }) => id)
-        );
-        for (const socket of this.liveSockets()) {
-            if (own.has(this.ctx.getTags(socket)[0])) socket.send(profileMessage);
-        }
+        this.publishLive([liveKeys.session], { users: [userId] });
     }
 
     async claimant(cookie: string) {
@@ -274,24 +270,32 @@ export class Coordinator extends DurableObject<Env> {
         const found = await this.within(this.github.findUser(login));
         if (this.ctx.storage.kv.get('uninstalling')) return 'uninstalling';
         if (!isAdminSession(this.db, sessionId)) return 'not_admin';
-        return found ? saveInvite(this.db, { ...found, role } satisfies Invite) : 'unknown_user';
+        const refusal = found ? saveInvite(this.db, { ...found, role } satisfies Invite) : 'unknown_user';
+        if (!refusal) this.publishLive([liveKeys.team], 'admins');
+        return refusal;
     }
 
     async cancelInvite(sessionId: string, githubId: string): Promise<TeamRefusal | null> {
         if (!isAdminSession(this.db, sessionId)) return 'not_admin';
         cancelInvite(this.db, githubId);
+        this.publishLive([liveKeys.team], 'admins');
         return null;
     }
 
     async changeRole(sessionId: string, userId: string, role: Role): Promise<TeamRefusal | null> {
         if (!isAdminSession(this.db, sessionId)) return 'not_admin';
-        return changeRole(this.db, userId, role);
+        const refusal = changeRole(this.db, userId, role);
+        if (refusal) return refusal;
+        this.publishLive([liveKeys.team], 'admins');
+        this.publishLive([liveKeys.session], { users: [userId] });
+        return null;
     }
 
     async removeMember(sessionId: string, userId: string): Promise<TeamRefusal | null> {
         if (!isAdminSession(this.db, sessionId)) return 'not_admin';
         const refusal = removeMember(this.db, userId);
         this.liveSockets();
+        if (!refusal) this.publishLive([liveKeys.team, liveKeys.emailFailures], 'admins');
         return refusal;
     }
 
@@ -311,23 +315,30 @@ export class Coordinator extends DurableObject<Env> {
 
     async saveReportAddress(userId: string, address: string, origin: string) {
         if (!this.attempt(`email:${userId}`)) return 'Too many attempts. Try again in 15 minutes.';
-        return this.mailer().saveAddress(userId, address, origin);
+        const refusal = await this.mailer().saveAddress(userId, address, origin);
+        this.publishLive([liveKeys.emailSettings], { users: [userId] });
+        return refusal;
     }
 
     async saveReportSubscriptions(userId: string, subscriptions: Subscriptions) {
         this.mailer().subscribe(userId, subscriptions);
+        this.publishLive([liveKeys.emailSettings], { users: [userId] });
     }
 
     async saveEmailSender(sessionId: string, domain: string, timeZone: string): Promise<TeamRefusal | null> {
         if (!isAdminSession(this.db, sessionId)) return 'not_admin';
         this.mailer().saveSender(domain, timeZone);
+        this.publishLive([liveKeys.emailSettings], 'everyone');
         return null;
     }
 
     async sendTestEmail(sessionId: string, userId: string, origin: string) {
         if (!isAdminSession(this.db, sessionId)) return refusals.not_admin;
         const refusal = await this.mailer().sendTest(userId, origin);
-        if (!refusal) await this.arm();
+        if (!refusal) {
+            this.publishLive([liveKeys.emailSettings], 'everyone');
+            await this.arm();
+        }
         return refusal;
     }
 
@@ -336,11 +347,16 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     async confirmEmail(token: string) {
-        return this.mailer().confirm(token);
+        const found = await this.mailer().confirm(token);
+        if (!found) return null;
+        this.publishLive([liveKeys.emailSettings], { users: [found.userId] });
+        return { address: found.address };
     }
 
     async unsubscribeEmail(token: string) {
-        return this.mailer().unsubscribe(token);
+        const userId = await this.mailer().unsubscribe(token);
+        if (userId) this.publishLive([liveKeys.emailSettings], { users: [userId] });
+        return userId !== null;
     }
 
     async emailFailures() {
@@ -409,7 +425,7 @@ export class Coordinator extends DurableObject<Env> {
         this.ctx.storage.kv.delete('installed_repositories');
         this.github = disconnected;
         this.authCache = undefined;
-        this.changed();
+        this.publishApp();
         return { slug: app.slug, stored: true };
     }
 
@@ -432,7 +448,7 @@ export class Coordinator extends DurableObject<Env> {
         if (!removed.length) return;
         this.ctx.storage.kv.delete('installed_repositories');
         this.github = disconnected;
-        this.changed();
+        this.publishApp();
     }
 
     async recordJob(delivery: string, repository: Repository, job: WorkflowJob, origin?: string) {
@@ -450,7 +466,10 @@ export class Coordinator extends DurableObject<Env> {
             const headSha = readRunCommit(this.ctx.storage.sql, repository.id, job.run_id);
             if (headSha) noteCommit(this.ctx.storage, repository.id, headSha);
         });
-        if (recorded) this.changed();
+        if (recorded) {
+            this.changed();
+            this.publishRecords(repository.id, job.run_id);
+        }
         await this.closeAll(mismatched);
         await this.reconcile();
     }
@@ -465,7 +484,10 @@ export class Coordinator extends DurableObject<Env> {
             const completed = run.status === 'completed' ? { runId: run.id, attempt: run.run_attempt } : undefined;
             noteCommit(this.ctx.storage, repository.id, run.head_sha, completed);
         });
-        if (recorded) this.changed();
+        if (recorded) {
+            this.changed();
+            this.publishRecords(repository.id, run.id);
+        }
         this.signalRun(repository.id, run.id);
         await this.closeAll(blocked);
         await this.reconcile();
@@ -549,7 +571,7 @@ export class Coordinator extends DurableObject<Env> {
             this.ctx.storage.kv.put('settings', settings);
             this.ctx.storage.sql.exec('UPDATE labels SET failures = 0, next_launch_at = NULL');
         });
-        this.changed();
+        this.publishLive(limitKeys, 'everyone');
         await this.reconcile();
     }
 
@@ -564,7 +586,7 @@ export class Coordinator extends DurableObject<Env> {
         const latest = this.ctx.storage.kv.get<RunnerAttempt>('runner_attempt');
         if (!launch || (latest && (latest.launchedAt - launch.launchedAt || latest.row - launch.row) > 0)) return;
         this.ctx.storage.kv.put('runner_attempt', { version, downloaded, ...launch } satisfies RunnerAttempt);
-        this.changed();
+        this.publishLive([liveKeys.snapshot], 'everyone');
     }
 
     async runnerOutput(name: string): Promise<RunnerOutput> {
@@ -578,6 +600,7 @@ export class Coordinator extends DurableObject<Env> {
             name
         );
         if (!known.toArray().length) return;
+        this.publishLive([liveKeys.runnerOutput], 'everyone');
         this.recordExit(name);
         await this.arm();
     }
@@ -627,6 +650,7 @@ export class Coordinator extends DurableObject<Env> {
             secret: () => this.authSecret(),
             within: (call) => this.within(call),
             upgrade: () => this.availableUpgrade(),
+            recorded: () => this.publishLive([liveKeys.emailFailures], 'admins'),
         });
     }
 
@@ -674,6 +698,7 @@ export class Coordinator extends DurableObject<Env> {
         for (const repository of repositories) this.upsertRepository(repository);
         this.github = client;
         this.ctx.storage.kv.put('tick_at', Date.now());
+        this.publishApp();
         this.changed();
         await this.reconcile();
         return true;
@@ -688,6 +713,10 @@ export class Coordinator extends DurableObject<Env> {
                 baseURL: origin,
                 secret: this.authSecret(),
                 github: app && { clientId: app.client_id, clientSecret: app.client_secret },
+                signedIn: (userId) => {
+                    this.publishLive([liveKeys.team, liveKeys.emailFailures], 'admins');
+                    this.publishLive([liveKeys.session], { users: [userId] });
+                },
             });
             this.authCache = { origin, auth };
         }
@@ -718,28 +747,52 @@ export class Coordinator extends DurableObject<Env> {
         for (const { repo_id, run_id } of runs) this.signalRun(repo_id, run_id);
     }
 
+    protected changed() {
+        this.publishLive(activityKeys, 'everyone');
+    }
+
+    protected publishApp() {
+        this.publishLive(appKeys, 'everyone');
+        this.publishLive(appAdminKeys, 'admins');
+    }
+
+    protected publishRecords(repoId: number, runId: number) {
+        this.publishLive([liveKeys.runRecordsFor(repoId, runId)], 'everyone');
+    }
+
+    protected publishClaimedRecords(name: string) {
+        const claimed = this.ctx.storage.sql
+            .exec<{ repo_id: number; run_id: number }>(
+                `SELECT DISTINCT jobs.repo_id, jobs.run_id FROM launches
+                JOIN jobs ON ${assigned}
+                WHERE launches.name = ?`,
+                name
+            )
+            .toArray();
+        for (const { repo_id, run_id } of claimed) this.publishRecords(repo_id, run_id);
+    }
+
     protected signalRun(repoId: number, runId: number) {
-        this.signalled.set(`${repoId}/${runId}`, { repoId, runId, at: Date.now() });
-        this.signalRuns();
+        this.publishLive([liveKeys.runSignal(repoId, runId)], 'everyone');
     }
 
-    protected broadcast(message = changedMessage) {
-        for (const socket of this.liveSockets()) socket.send(message);
-    }
-
-    protected liveSockets() {
+    protected liveSockets(): Recipient[] {
         const sockets = this.openSockets(this.ctx.getWebSockets()).map((socket) => ({ socket, tag: this.ctx.getTags(socket)[0] }));
         const tags = JSON.stringify(sockets.map(({ tag }) => tag));
-        const signedIn = new Set(
+        const signedIn = new Map(
             this.db
-                .select({ id: session.id })
+                .select({ id: session.id, userId: user.id, role: user.role })
                 .from(session)
+                .innerJoin(user, eq(user.id, session.userId))
                 .where(and(gt(session.expiresAt, new Date()), query`${session.id} IN (SELECT value FROM json_each(${tags}))`))
                 .all()
-                .map(({ id }) => id)
+                .map(({ id, ...member }) => [id, member])
         );
         this.closeSockets(sockets.filter(({ tag }) => !signedIn.has(tag)).map(({ socket }) => socket));
-        return sockets.filter(({ tag }) => signedIn.has(tag)).map(({ socket }) => socket);
+        return sockets.flatMap(({ socket, tag }) => {
+            const member = signedIn.get(tag);
+            return member ? [{ ...member, send: (data: string) => socket.send(data) }] : [];
+        });
     }
 
     protected openSockets(sockets: WebSocket[]) {
@@ -849,7 +902,7 @@ export class Coordinator extends DurableObject<Env> {
             (found) => {
                 if (found !== null) kv.put(key, found);
                 kv.put(due, Date.now() + releaseCheckMs);
-                this.changed();
+                this.publishLive([liveKeys.snapshot], 'everyone');
             },
             (error) => {
                 kv.put(due, Date.now() + releaseRetryMs);
@@ -859,7 +912,7 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {
-        let written = 0;
+        const written: { repoId: number; runId: number }[] = [];
         const blocked: string[] = [];
         for (const { repository, runs, jobs } of await listQueued()) {
             this.upsertRepository(repository);
@@ -868,14 +921,16 @@ export class Coordinator extends DurableObject<Env> {
                 blocked.push(...this.stopBlockedRun(repository.id, run.id));
             }
             for (const job of jobs.filter(hasRunnerLabel)) {
-                written += this.insertJob(
+                const inserted = this.insertJob(
                     repository.id,
                     job,
                     "DO UPDATE SET status = excluded.status, queued_since = excluded.queued_since WHERE jobs.status = 'waiting' AND excluded.status = 'queued'"
                 );
+                if (inserted) written.push({ repoId: repository.id, runId: job.run_id });
             }
         }
-        if (written) this.changed();
+        if (written.length) this.changed();
+        for (const { repoId, runId } of written) this.signalRun(repoId, runId);
         await this.closeAll(blocked);
     }
 
@@ -1132,6 +1187,8 @@ export class Coordinator extends DurableObject<Env> {
             this.countFailure(closed);
         });
         this.changed();
+        this.publishLive([liveKeys.runnerOutput], 'everyone');
+        this.publishClaimedRecords(name);
     }
 
     protected countFailure({ repo_id, label, runner_id, launched_at, claimed_at, stop_reason, cleanup }: ClosedLaunch) {
@@ -1249,6 +1306,7 @@ export class Coordinator extends DurableObject<Env> {
         const [owner, repo] = repository.split('/');
         const deletion = await this.within(this.github.deleteRunner({ owner, repo, runnerId: runner_id }));
         sql.exec('UPDATE launches SET cleanup = ? WHERE name = ?', deletion === 'deleted' ? 'removed' : 'absent', name);
+        this.publishLive([liveKeys.snapshot], 'everyone');
     }
 
     protected admit() {

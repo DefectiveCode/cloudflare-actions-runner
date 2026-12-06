@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
+import { livePath } from '../app/lib/session';
 import type { Coordinator } from '../app/server/coordinator';
 import { webhookSecret } from './payloads';
 
@@ -32,6 +33,16 @@ export async function coordinator(runtime: Miniflare, name = 'installation') {
 
 export function storage(runtime: Miniflare, className = 'Controller', name = 'installation') {
     return runtime.unsafeGetDurableObjectStorage('', className, { name });
+}
+
+export const upgradeLive = (runtime: Miniflare, base: URL, headers: Record<string, string>) =>
+    runtime.dispatchFetch(`${base.origin}${livePath}`, { headers: { Upgrade: 'websocket', ...headers } });
+
+export async function listenLive(runtime: Miniflare, base: URL, headers: Record<string, string>, onMessage: (data: string) => void) {
+    const socket = (await upgradeLive(runtime, base, headers)).webSocket!;
+    socket.addEventListener('message', ({ data }) => onMessage(String(data)));
+    socket.accept();
+    return socket;
 }
 
 export function deliver(

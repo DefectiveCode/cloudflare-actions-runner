@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { Workflow } from './activity';
 import { requireMember } from './auth';
 import type { Artifact, RunGraph } from './graph';
-import { runGraphKey, runSignalKey, runWorkflowsKey } from './live-refresh';
+import { liveKeys } from './live/keys';
 import { fallbackRefetchMs } from './session';
 import { installation } from '../server/coordinator';
 import type { Env } from '../server/env';
@@ -73,7 +73,7 @@ export const getRunWorkflows = createServerFn({ method: 'GET' })
 
 export const runWorkflowsQuery = (repoId: number, runId: number) =>
     queryOptions({
-        queryKey: [...runWorkflowsKey, repoId, runId],
+        queryKey: [...liveKeys.runWorkflows, repoId, runId],
         queryFn: () => getRunWorkflows({ data: { repoId, runId } }),
         refetchInterval: fallbackRefetchMs,
         placeholderData: keepPreviousData,
@@ -81,8 +81,8 @@ export const runWorkflowsQuery = (repoId: number, runId: number) =>
 
 export const runGraphQuery = (repoId: number, runId: number) =>
     queryOptions({
-        queryKey: [...runGraphKey, repoId, runId],
-        queryFn: ({ client }) => getRunGraph({ data: { repoId, runId, since: client.getQueryData<number>(runSignalKey(repoId, runId)) ?? 0 } }),
+        queryKey: liveKeys.runGraphFor(repoId, runId),
+        queryFn: ({ client }) => getRunGraph({ data: { repoId, runId, since: client.getQueryData<number>(liveKeys.runSignal(repoId, runId)) ?? 0 } }),
         refetchOnMount: 'always',
         refetchInterval: ({ state }) => (state.data && state.data.run.status !== 'completed' ? fallbackRefetchMs : false),
     });
