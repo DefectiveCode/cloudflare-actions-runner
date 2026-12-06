@@ -51,6 +51,8 @@ function Dispatch({ repositories }: { repositories: readonly DemoRepository[] })
     const run = useNotifiedMutation({
         mutationFn: () => submit({ data: { repoId } }),
         success: (result) => (result.state === 'started' ? 'Demo started.' : undefined),
+        rejected: (result) =>
+            result.state === 'forbidden' ? 'GitHub refused to start the workflow: the app lacks the Actions permission.' : undefined,
         onSuccess: (result) => {
             if (result.state === 'forbidden') queryClient.setQueryData(liveKeys.appAccess, result.access);
         },
