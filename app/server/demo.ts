@@ -39,10 +39,12 @@ export async function dispatchDemo(client: Octokit, repoId: number, repository: 
             const { workflow_run_id, html_url } = response.data as unknown as { workflow_run_id: number; html_url: string };
             return { state: 'started', repoId, runId: workflow_run_id, url: html_url } as const;
         },
-        (error) => {
-            if (error instanceof RequestError && error.status === 404) return { state: 'missing' } as const;
-            if (error instanceof RequestError && error.status === 403 && /not accessible by integration/i.test(error.message))
-                return { state: 'forbidden' } as const;
+        async (error): Promise<{ state: 'missing' } | { state: 'forbidden' }> => {
+            if (error instanceof RequestError && error.status === 404) return { state: 'missing' };
+            if (error instanceof RequestError && error.status === 403 && /not accessible by integration/i.test(error.message)) {
+                await client.auth({ type: 'installation', refresh: true });
+                return { state: 'forbidden' };
+            }
             throw error;
         }
     );
