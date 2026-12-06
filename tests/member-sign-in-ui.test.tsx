@@ -32,12 +32,16 @@ test('the setting offers a toggle and a role, warns about Admin, and shows its c
     expect(render(signIns.admin)).toMatch(/aria-checked="true"[^>]*value="admin"/);
 });
 
-test('without the Members permission the toggle is replaced by the shared fix steps', () => {
-    const markup = render(signIns.off, access.appWithoutMembers);
-    expect(markup).not.toContain('type="checkbox"');
-    expect(markup).toContain('data-permission-fix');
-    expect(markup).toContain('Under <strong>Organization permissions</strong>, set <strong>Members</strong> to <strong>Read-only</strong>');
-    expect(markup).toContain(`${access.appWithoutMembers.installationUrl}/permissions/update`);
+test('without the Members permission the fix steps appear beside the toggle, which can only turn the setting off', () => {
+    const off = render(signIns.off, access.appWithoutMembers);
+    expect(off).toContain('data-permission-fix');
+    expect(off).toContain('Under <strong>Organization permissions</strong>, set <strong>Members</strong> to <strong>Read-only</strong>');
+    expect(off).toContain(`${access.appWithoutMembers.installationUrl}/permissions/update`);
+    expect(off).toMatch(/<input type="checkbox"[^>]*disabled=""/);
+    const on = render(signIns.viewer, access.appWithoutMembers);
+    expect(on).toContain('data-permission-fix');
+    expect(on).toContain('you can only turn the setting off');
+    expect(on).toMatch(/<input type="checkbox"(?![^>]*disabled)[^>]*checked=""/);
 });
 
 test('a personal account has no organization to check, so nothing is offered', () => {
