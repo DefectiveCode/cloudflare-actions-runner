@@ -6,5 +6,3 @@ import { livePath } from './session';
 export function useLiveUpdates(): void {
     useLiveSocket({ path: livePath, policy: livePolicy, onSignedOut: useLeaveSession() });
 }
-
-export { useNow } from './now';

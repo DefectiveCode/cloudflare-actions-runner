@@ -10,7 +10,7 @@ import { progressOf } from '~/lib/estimate';
 import { duration } from '~/lib/format';
 import { displayState, runState, stateLabels } from '~/lib/graph';
 import { secondsBetween } from '~/lib/jobs';
-import { useNow } from '~/lib/live';
+import { useNow } from '~/lib/now';
 import { runGraphQuery } from '~/lib/run-graph';
 
 type Started = Extract<DemoRun, { state: 'started' }>;

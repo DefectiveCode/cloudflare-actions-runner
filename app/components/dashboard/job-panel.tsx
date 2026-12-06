@@ -12,7 +12,7 @@ import { profileText } from '~/lib/cloudflare';
 import { progressOf, progressText } from '~/lib/estimate';
 import type { GraphJob, GraphNode } from '~/lib/graph';
 import { secondsBetween } from '~/lib/jobs';
-import { useNow } from '~/lib/live';
+import { useNow } from '~/lib/now';
 import { duration, quantity } from '~/lib/format';
 
 const JobLog = lazy(() => import('~/components/dashboard/job-log'));
