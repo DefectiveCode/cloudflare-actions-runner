@@ -3,6 +3,7 @@ import {
     buckets,
     conclusions,
     finishedLingerMs,
+    isProblem,
     periods,
     periodRecords,
     periodStart,
@@ -18,8 +19,10 @@ import { groupBy, sortBy, uniq, uniqBy } from 'es-toolkit';
 import { parseLabel, claimedProblemReasons, runnerVersion } from '../lib/cloudflare';
 import type { Limits } from '../lib/limits';
 import { onboardingHealth, type Onboarding } from '../lib/onboarding';
-import { runnerSupport, type RunnerRelease } from '../lib/runner-version';
-import { supersededJobs } from '../lib/jobs';
+import { productUpdate, type ProductRelease } from '../lib/product';
+import type { RunnerOutput } from '../lib/runner-log';
+import { runnersInUse, type RunnerAttempt, type RunnerRelease } from '../lib/runner-version';
+import { jobStatuses, supersededJobs } from '../lib/jobs';
 import type { Job } from '../lib/proof';
 import { minimumSamples, sampleWindow, type Estimate } from '../lib/estimate';
 import { searchLimits, searchTerms, type SearchHit, type SearchResults } from '../lib/search';
@@ -81,10 +84,9 @@ function supersededIds(sql: SqlStorage, where = '1', ...values: SqlStorageValue[
 const periodLaunches =
     'SELECT rowid FROM launches WHERE launched_at >= ? UNION ALL SELECT rowid FROM launches WHERE stopped_at IS NULL OR stopped_at >= ?';
 
-function records(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
-    const rows = sql
-        .exec(
-            `SELECT jobs.job_id AS id, jobs.repo_id AS repoId, jobs.run_id AS runId, jobs.attempt, jobs.name, repositories.full_name AS repository,
+export const recordsSql = (
+    where: string
+) => `SELECT jobs.job_id AS id, jobs.repo_id AS repoId, jobs.run_id AS runId, jobs.attempt, jobs.name, repositories.full_name AS repository,
                 COALESCE(${branch}, '') AS branch, jobs.html_url AS htmlUrl, jobs.status, jobs.conclusion,
                 ${iso('jobs.queued_at')} AS createdAt, ${iso('jobs.started_at')} AS startedAt, ${iso('jobs.completed_at')} AS completedAt,
                 launches.name AS runnerName, jobs.runner_id AS runnerId, COALESCE(launches.profile, replace(substr(jobs.label, instr(jobs.label, '/') + 1), 'runner=', '')) AS profile, jobs.label,
@@ -93,10 +95,10 @@ function records(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
                 COALESCE(runs.title, '') AS displayTitle, NULL AS runnerGroup, runs.pr_number AS prNumber, COALESCE(runs.title, '') AS prTitle
             FROM ${jobSource}
             WHERE (${where}) AND ${notSkipped}
-            ORDER BY jobs.queued_at, jobs.job_id, jobs.attempt`,
-            ...values
-        )
-        .toArray() as unknown as JobRow[];
+            ORDER BY jobs.queued_at, jobs.job_id, jobs.attempt`;
+
+function records(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
+    const rows = sql.exec(recordsSql(where), ...values).toArray() as unknown as JobRow[];
     const runs: Record<string, Run> = Object.fromEntries(
         rows.map((row) => [runKey(row), row.prNumber === null ? {} : { pullRequest: { number: row.prNumber, title: row.prTitle } }])
     );
@@ -118,6 +120,44 @@ function launchRecords(sql: SqlStorage, where: string, ...values: SqlStorageValu
             ...values
         )
         .toArray() as unknown as Snapshot['launches'][number][];
+}
+
+export const periodJobs = `jobs.rowid IN (
+    SELECT jobs.rowid FROM launches CROSS JOIN jobs ON ${assigned} WHERE launches.launched_at >= ? AND launches.launched_at < ?
+    UNION ALL
+    SELECT jobs.rowid FROM jobs LEFT JOIN launches ON ${assigned}
+    WHERE jobs.status IN (${jobStatuses.map((status) => `'${status}'`).join(', ')}) AND jobs.queued_at >= ? AND jobs.queued_at < ? AND launches.name IS NULL
+)`;
+
+export const periodValues = (from: number, to: number) => [from, to, from, to];
+
+export function readPeriod(sql: SqlStorage, from: number, to: number) {
+    const values = periodValues(from, to);
+    const superseded = supersededIds(sql, 'queued_at >= ?', from);
+    return {
+        jobs: records(sql, periodJobs, ...values).jobs,
+        latest: records(sql, `${periodJobs} AND ${notSuperseded}`, ...values, superseded).jobs,
+        launches: launchRecords(sql, 'launches.launched_at >= ? AND launches.launched_at < ?', from, to),
+    };
+}
+
+const longestRunMs = 35 * 24 * 60 * 60 * 1000;
+
+export const completedWithin =
+    "jobs.status = 'completed' AND jobs.queued_at >= ? AND jobs.queued_at < ? AND jobs.completed_at >= ? AND jobs.completed_at < ?";
+
+export const readCompleted = (sql: SqlStorage, from: number, to: number) => records(sql, completedWithin, from - longestRunMs, to, from, to).jobs;
+
+export function readCommitHistory(sql: SqlStorage, commits: readonly { repoId: number; headSha: string }[]) {
+    const where = '(jobs.repo_id, jobs.head_sha) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))';
+    const keys = JSON.stringify(commits.map(({ repoId, headSha }) => [repoId, headSha]));
+    return { jobs: records(sql, where, keys).jobs, launches: launchRecords(sql, where, keys) };
+}
+
+export function readRunnerOutput(sql: SqlStorage, name: string): RunnerOutput {
+    const [launch] = launchRecords(sql, 'launches.name = ?', name);
+    if (!launch || !isProblem(launch)) return { log: null, exit: null };
+    return sql.exec<RunnerOutput>('SELECT log, exit_detail AS exit FROM launches WHERE name = ?', name).one();
 }
 
 export const latestFork = (repo: string, run: string) =>
@@ -371,6 +411,8 @@ export function readSnapshot(
         installed,
         limitsConfirmed,
         releases,
+        productRelease,
+        attempt,
         timeZone,
     }: {
         limits: Limits;
@@ -378,6 +420,8 @@ export function readSnapshot(
         installed: string[];
         limitsConfirmed: boolean;
         releases: RunnerRelease[];
+        productRelease: ProductRelease | null;
+        attempt: RunnerAttempt | undefined;
         timeZone: string;
     }
 ): Snapshot {
@@ -414,8 +458,8 @@ export function readSnapshot(
             organization: app?.owner ?? seen?.full_name.split('/')[0] ?? '',
             appSlug: app?.slug ?? null,
             repositories: installed,
-            runnerVersion,
-            runnerSupport: runnerSupport(runnerVersion, releases, snapshotAt),
+            ...runnersInUse(runnerVersion, releases, snapshotAt, attempt),
+            update: productUpdate(productRelease, typeof __SOURCE_REPOSITORY__ === 'string' ? __SOURCE_REPOSITORY__ : undefined),
             lastJobs: Object.fromEntries(
                 sql
                     .exec<{ repository: string; at: string }>(

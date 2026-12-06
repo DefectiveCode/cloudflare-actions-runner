@@ -12,6 +12,7 @@ import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { DashboardSkeleton } from '~/components/dashboard/skeletons';
 import { SpendingBanner } from '~/components/dashboard/spending-banner';
 import { Summary } from '~/components/dashboard/summary';
+import { UpdateBanner } from '~/components/dashboard/update-banner';
 import { defaultBoardQuery, defaultPeriod, periodLabel, periodRecords, periods, type BoardQuery, type Period, type Snapshot } from '~/lib/activity';
 import { useIsAdmin } from '~/lib/member';
 import { filterSchema, type Filter, type HistoryQuery } from '~/lib/search';
@@ -53,13 +54,13 @@ type DashboardProps = { data: Snapshot; days: Period; period: PeriodOption; onPe
 
 function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): ReactNode {
     const { snapshotAt, installation, health, jobs } = data;
+    const admin = useIsAdmin();
     const filter = Route.useSearch();
     const navigate = Route.useNavigate();
     const records = useMemo(() => periodRecords(data, days), [data, days]);
     const shownBoard = boardSearch(filter);
     const { data: board } = useQuery(boardQuery(shownBoard));
     const history = useQuery(historyQuery(historySearch(filter, days)));
-    const admin = useIsAdmin();
     const [editingLimits, setEditingLimits] = useState(false);
     return (
         <Shell>
@@ -68,6 +69,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                 <p className="text-muted-foreground mt-2 text-sm">Self-hosted runners for {installation.organization || 'your repositories'}.</p>
             </div>
             <SpendingBanner spending={data.spending} />
+            {admin && installation.update && <UpdateBanner {...installation.update} />}
             <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
             {board && (
                 <LiveBoard

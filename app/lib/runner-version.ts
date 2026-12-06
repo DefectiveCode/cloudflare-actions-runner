@@ -1,9 +1,24 @@
-export type RunnerRelease = Readonly<{ version: string; publishedAt: string }>;
+import gt from 'semver/functions/gt';
 
-export type RunnerSupport = Readonly<{ state: 'current' | 'behind' | 'unsupported'; latest: string; deadline: string | null }>;
+export type RunnerRelease = Readonly<{ version: string; publishedAt: string; sha256?: string | null }>;
+
+export type RunnerDownload = Readonly<{ version: string; sha256: string; seconds: number; expired: boolean }>;
+
+export type ReportedDownload = Readonly<{ version: string; downloaded: boolean }>;
+
+export type RunnerAttempt = ReportedDownload & Readonly<{ launchedAt: number; row: number }>;
+
+export type RunnerSupport = Readonly<{
+    state: 'current' | 'behind' | 'downloading' | 'unsupported';
+    latest: string;
+    deadline: string | null;
+    download?: string;
+}>;
 
 export const staleAfterDays = 7;
 export const supportDays = 63;
+export const downloadLeadDays = 14;
+const downloadShareOfUnclaimed = 0.3;
 
 export const runnerPolicyUrl =
     'https://docs.github.com/en/actions/reference/runners/self-hosted-runners#runner-software-updates-on-self-hosted-runners';
@@ -12,19 +27,53 @@ export const runnerReleaseUrl = (version: string) => `https://github.com/actions
 
 const day = 86_400_000;
 
-const compare = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
+const newest = (releases: readonly RunnerRelease[]) => releases.reduce((best, release) => (gt(release.version, best.version) ? release : best));
+
+const newerThan = (version: string, releases: readonly RunnerRelease[]) => releases.filter((release) => gt(release.version, version));
+
+const supportEnds = (version: string, releases: readonly RunnerRelease[]) =>
+    Math.min(...newerThan(version, releases).map(({ publishedAt }) => Date.parse(publishedAt))) + supportDays * day;
 
 export function runnerSupport(installed: string, releases: readonly RunnerRelease[], now: string): RunnerSupport | null {
     if (!releases.length) return null;
-    const newer = releases.filter(({ version }) => compare(version, installed) > 0);
+    const newer = newerThan(installed, releases);
     if (!newer.length) return { state: 'current', latest: installed, deadline: null };
-    const latest = newer.reduce((best, release) => (compare(release.version, best.version) > 0 ? release : best));
-    const deadline = Math.min(...newer.map(({ publishedAt }) => Date.parse(publishedAt))) + supportDays * day;
+    const latest = newest(newer);
+    const at = Date.parse(now);
+    const deadline = supportEnds(installed, releases);
     const own = releases.find(({ version }) => version === installed);
     const behind = !own || Date.parse(latest.publishedAt) - Date.parse(own.publishedAt) > staleAfterDays * day;
+    const usable = newer.filter(({ version, sha256 }) => sha256 && at <= supportEnds(version, releases));
+    const download = at > deadline - downloadLeadDays * day && usable.length ? newest(usable).version : undefined;
     return {
-        state: Date.parse(now) > deadline ? 'unsupported' : behind ? 'behind' : 'current',
+        state: download ? 'downloading' : at > deadline ? 'unsupported' : behind ? 'behind' : 'current',
         latest: latest.version,
         deadline: new Date(deadline).toISOString(),
+        ...(download && { download }),
+    };
+}
+
+export function runnerDownload(
+    installed: string,
+    releases: readonly RunnerRelease[],
+    now: string,
+    unclaimedMinutes: number
+): RunnerDownload | undefined {
+    const support = runnerSupport(installed, releases, now);
+    if (!support?.download) return;
+    return {
+        version: support.download,
+        sha256: releases.find(({ version }) => version === support.download)!.sha256!,
+        seconds: Math.round(unclaimedMinutes * 60 * downloadShareOfUnclaimed),
+        expired: Date.parse(now) > Date.parse(support.deadline!),
+    };
+}
+
+export function runnersInUse(installed: string, releases: readonly RunnerRelease[], now: string, attempt: RunnerAttempt | undefined) {
+    const reported = attempt && gt(attempt.version, installed) ? { version: attempt.version, downloaded: attempt.downloaded } : null;
+    return {
+        runnerVersion: reported?.downloaded ? reported.version : installed,
+        runnerSupport: runnerSupport(installed, releases, now),
+        runnerDownload: reported,
     };
 }

@@ -429,37 +429,23 @@ test('rolling back to an already reset version keeps the current accounts', asyn
     expect(await (await version('a')).member(admin)).toMatchObject({ role: 'admin' });
 }, 90_000);
 
-test('each sign-in stores the verified primary email without touching identity or role', async () => {
+test('each sign-in stores the public GitHub email as a suggestion without touching identity or role', async () => {
     const { claim, invite, signIn, sql, github, member, count } = await installation();
     const admin = await claim();
     await invite(admin, 'octocat', 'viewer');
-    const stored = async () =>
-        (await sql.exec('SELECT email, contact_email, role FROM user WHERE name = ?', 'octocat'))[0] as Record<string, string | null>;
     const identity = { email: `${githubUsers.octocat.id}@github.invalid`, role: 'viewer' };
-    const addresses = (primary: string, verified = true) => [
-        { email: 'secondary@example.com', primary: false, verified: true },
-        { email: primary, primary: true, verified },
-    ];
-    const signInWith = async (emails: object[], emailStatus?: number) => {
-        Object.assign(github.state, { emails, emailStatus });
+    const signInWith = async (publicEmail: string | null) => {
+        github.state.publicEmail = publicEmail;
         const { cookie } = await signIn('octocat');
         expect(await member(cookie!)).toMatchObject({ role: 'viewer' });
-        return stored();
+        return (await sql.exec('SELECT email, contact_email, role FROM user WHERE name = ?', 'octocat'))[0];
     };
 
-    expect(await signInWith(addresses('first@example.com'))).toEqual({ ...identity, contact_email: 'first@example.com' });
-    expect(await signInWith(addresses('second@example.com'))).toEqual({ ...identity, contact_email: 'second@example.com' });
-    expect(await signInWith([], 403)).toEqual({ ...identity, contact_email: null });
-    expect(await signInWith(addresses('third@example.com'))).toEqual({ ...identity, contact_email: 'third@example.com' });
-    expect(await signInWith(addresses('unverified@example.com', false))).toEqual({ ...identity, contact_email: null });
+    expect(await signInWith('first@example.com')).toEqual({ ...identity, contact_email: 'first@example.com' });
+    expect(await signInWith(null)).toEqual({ ...identity, contact_email: null });
+    expect(await signInWith('second@example.com')).toEqual({ ...identity, contact_email: 'second@example.com' });
     expect(await count('user')).toBe(2);
-}, 60_000);
-
-test('a first sign-in works on an app that cannot read email addresses', async () => {
-    const { claim, sql, github } = await installation();
-    github.state.emailStatus = 403;
-    await claim();
-    expect(await sql.exec('SELECT contact_email FROM user')).toEqual([{ contact_email: null }]);
+    expect(github.calls.filter(({ call }) => call.includes('/user/emails'))).toEqual([]);
 }, 60_000);
 
 test('the manifest asks only for permissions GitHub accepts in a manifest', () => {

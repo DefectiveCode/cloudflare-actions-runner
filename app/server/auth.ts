@@ -37,13 +37,13 @@ const githubProvider = (credentials: GitHubCredentials) => ({
     ...credentials,
     overrideUserInfoOnSignIn: true,
     getUserInfo: async ({ accessToken }: { accessToken?: string }) => {
-        const { profile, contactEmail } = await readSignedInUser(accessToken!);
+        const profile = await readSignedInUser(accessToken!);
         const user = {
             name: profile.login,
             email: `${profile.id}${placeholderDomain}`,
             image: profile.avatar_url,
             emailVerified: false,
-            contactEmail,
+            contactEmail: profile.email ?? null,
         };
         return { user, data: profile as unknown as GithubProfile };
     },

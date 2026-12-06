@@ -1,12 +1,13 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { HealthStrip } from '~/components/dashboard/health-strip';
-import { GitHubStep, LimitsStep, RepositoriesStep, TestStep } from '~/components/dashboard/setup-steps';
+import { EmailStep, GitHubStep, LimitsStep, RepositoriesStep, TestStep } from '~/components/dashboard/setup-steps';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
+import { emailSettingsQuery } from '~/lib/email-actions';
 import { currentStep, setupSteps, type Onboarding, type StepId } from '~/lib/onboarding';
 import { checkAppDeleted } from '~/lib/snapshot';
 import { cn } from '~/lib/utils';
@@ -19,10 +20,21 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
         queryFn: () => checkAppDeleted(),
         enabled: installation.appSlug !== null,
     });
-    const onboarding: Onboarding = deleted ? { ...snapshot.onboarding, githubApp: 'none', repositories: 0 } : snapshot.onboarding;
+    const email = useQuery(emailSettingsQuery());
+    const emailTab = useRef<HTMLButtonElement>(null);
+    const onboarding: Onboarding = {
+        ...snapshot.onboarding,
+        ...(deleted && { githubApp: 'none', repositories: 0 }),
+        emailOn: email.data?.enabled,
+    };
     const [selected, setSelected] = useState<StepId | null>(null);
     const current = currentStep(onboarding);
     const active = selected ?? setupSteps[current].id;
+
+    function openEmail(): void {
+        setSelected('email');
+        emailTab.current!.focus();
+    }
 
     const panels: Record<StepId, ReactNode> = {
         github: (
@@ -35,7 +47,8 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
         ),
         repositories: <RepositoriesStep installation={installation} done={onboarding.repositories > 0} onContinue={() => setSelected(null)} />,
         limits: <LimitsStep limits={snapshot.limits} onSaved={() => setSelected(null)} />,
-        test: <TestStep firstJob={onboarding.firstJob} />,
+        test: <TestStep firstJob={onboarding.firstJob} onContinue={openEmail} />,
+        email: <EmailStep query={email} />,
     };
 
     return (
@@ -43,7 +56,9 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
             <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2 pb-1">
                 <div>
                     <h1 className="page-title">Set up your runners</h1>
-                    <p className="text-muted-foreground mt-2 text-sm">Four steps. Progress is saved, so you can close this tab and come back.</p>
+                    <p className="text-muted-foreground mt-2 text-sm">
+                        Four steps, then optional email reports. Progress is saved, so you can close this tab and come back.
+                    </p>
                 </div>
                 <Button asChild variant="outline" className="min-h-11">
                     <Link to="/">Go to dashboard</Link>
@@ -56,15 +71,16 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                 orientation="vertical"
                 className="gap-4 sm:gap-5 md:flex-row md:items-start"
             >
-                <TabsList aria-label="Setup steps" className="grid grid-cols-4 md:flex md:w-56 md:shrink-0 md:flex-col">
+                <TabsList aria-label="Setup steps" className="grid grid-cols-5 md:flex md:w-56 md:shrink-0 md:flex-col">
                     {setupSteps.map((step, index) => {
                         const done = step.done(onboarding);
                         return (
                             <TabsTrigger
                                 key={step.id}
+                                ref={step.id === 'email' ? emailTab : undefined}
                                 value={step.id}
-                                disabled={index > current}
-                                className="min-h-11 flex-col justify-start gap-1.5 px-1 text-center text-xs leading-4 md:flex-row md:gap-3 md:px-3 md:text-left md:text-sm"
+                                disabled={!step.optional && index > current}
+                                className="min-h-11 flex-col justify-start gap-1.5 px-0 text-center text-[11px] leading-4 md:flex-row md:gap-3 md:px-3 md:text-left md:text-sm"
                             >
                                 <span
                                     aria-hidden="true"
@@ -77,7 +93,9 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                                     {done ? <Icon name="check" size={12} /> : index + 1}
                                 </span>
                                 {step.title}
-                                <span className="sr-only">{done ? ', done' : index > current ? ', locked' : ', current'}</span>
+                                <span className="sr-only">
+                                    {done ? ', done' : step.optional ? ', optional' : index > current ? ', locked' : ', current'}
+                                </span>
                             </TabsTrigger>
                         );
                     })}
@@ -88,6 +106,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                             <CardHeader className="px-4 sm:px-5">
                                 <p className="eyebrow">
                                     Step {index + 1} of {setupSteps.length}
+                                    {step.optional && ' · Optional'}
                                 </p>
                                 <CardTitle className="text-2xl">
                                     <h2>{step.title}</h2>

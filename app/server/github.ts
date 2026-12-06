@@ -4,8 +4,10 @@ import { composePaginateRest } from '@octokit/plugin-paginate-rest';
 import { RequestError } from '@octokit/request-error';
 import { limitAsync, memoize, shuffle } from 'es-toolkit';
 import { createPrivateKey } from 'node:crypto';
+import valid from 'semver/functions/valid';
 import { runnerVersion } from '../lib/cloudflare';
 import { compareAccess, type AppGrants, type InstalledAccess } from '../lib/github-app';
+import { productRepository, type ProductRelease } from '../lib/product';
 import type { RunnerRelease } from '../lib/runner-version';
 import type { QueuedJobs, Repository, WorkflowJob, WorkflowRun } from './coordinator';
 
@@ -44,6 +46,7 @@ export interface GitHubClient {
     uninstall(): Promise<Deletion>;
     access(): Promise<InstalledAccess>;
     runnerReleases(): Promise<RunnerRelease[]>;
+    productRelease(): Promise<ProductRelease | null>;
 }
 
 type Credentials = { appId: number; privateKey: string; installationId: number };
@@ -79,6 +82,7 @@ export const disconnected: GitHubClient = {
     redeliver: refuse,
     findUser: (login) => findUser(login),
     runnerReleases: () => runnerReleases(),
+    productRelease: () => productRelease(),
 };
 
 const secondaryLimitDelayMs = 60 * 1000;
@@ -139,20 +143,31 @@ async function runnerReleases(client: Octokit = new TimedOctokit()): Promise<Run
     }
     return found
         .filter((release) => !release.draft && !release.prerelease)
-        .map((release) => ({ version: release.tag_name.replace(/^v/, ''), publishedAt: release.published_at! }));
+        .map((release) => {
+            const version = release.tag_name.replace(/^v/, '');
+            const archive = release.assets.find(({ name }) => name === `actions-runner-linux-x64-${version}.tar.gz`);
+            return { version, publishedAt: release.published_at!, sha256: archive?.digest?.replace(/^sha256:/, '') ?? null };
+        });
+}
+
+async function productRelease(): Promise<ProductRelease | null> {
+    const [owner, repo] = productRepository.split('/');
+    return new TimedOctokit().request('GET /repos/{owner}/{repo}/releases/latest', { owner, repo }).then(
+        ({ data }) => {
+            const version = valid(data.tag_name);
+            return version === null ? null : { version, url: data.html_url };
+        },
+        (error) => {
+            if (error instanceof RequestError && error.status === 404) return null;
+            throw error;
+        }
+    );
 }
 
 export async function readSignedInUser(accessToken: string) {
     const client = new TimedOctokit({ auth: accessToken });
     const { data: profile } = await client.request('GET /user');
-    const contactEmail = await client.request('GET /user/emails', { per_page }).then(
-        ({ data }) => data.find((address) => address.primary && address.verified)?.email ?? null,
-        (error) => {
-            if (error instanceof RequestError && (error.status === 403 || error.status === 404)) return null;
-            throw error;
-        }
-    );
-    return { profile, contactEmail };
+    return profile;
 }
 
 const appAuthenticated = memoize(
@@ -244,6 +259,7 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
         },
         findUser: async (login: string) => findUser(login, await octokit()),
         runnerReleases: async () => runnerReleases(await octokit()),
+        productRelease: () => productRelease(),
         uninstall: () => deletion(app.octokit.request('DELETE /app/installations/{installation_id}', { installation_id: installationId })),
         queuedJobs,
         async webhookDeliveries(since: number, cursor?: string): Promise<DeliveryPage> {

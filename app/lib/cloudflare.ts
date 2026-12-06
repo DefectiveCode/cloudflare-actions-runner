@@ -69,6 +69,8 @@ const accountDashboard = 'https://dash.cloudflare.com/?to=/:account';
 
 export const workersDashboardUrl = `${accountDashboard}/workers-and-pages`;
 
+export const emailSendingDashboardUrl = `${accountDashboard}/email-service/sending`;
+
 export const containersDashboardUrl = `${accountDashboard}/workers/containers`;
 
 export const durableObjectsDashboardUrl = `${accountDashboard}/workers/durable-objects`;

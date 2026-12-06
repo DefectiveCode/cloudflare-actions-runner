@@ -1,5 +1,5 @@
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
-import { createServerFn } from '@tanstack/react-start';
+import { createServerFn, createServerOnlyFn } from '@tanstack/react-start';
 import { getRequestUrl } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
 import { z } from 'zod';
@@ -8,12 +8,14 @@ import { adminOnlyMessage, forbid, requireAdmin, requireAppCreator, requireMembe
 import { boardKey, historyKey, limitsKey, runRecordsKey, searchKey, snapshotKey } from './live-refresh';
 import { appManifest, appSchema, registrationUrl, type AppAccess } from './github-app';
 import { limitsSchema, type Limits } from './limits';
+import type { RunnerOutput } from './runner-log';
+import { updatingRetry } from './updating';
 import { historySchema, searchSchema, type HistoryQuery, type HistoryRows, type SearchResults } from './search';
 import { fallbackRefetchMs } from './session';
 import { installation } from '../server/coordinator';
 import type { Env } from '../server/env';
 
-const coordinator = () => installation(env as unknown as Env);
+export const coordinator = createServerOnlyFn(() => installation(env as unknown as Env));
 
 export const getSnapshot = createServerFn({ method: 'GET' })
     .middleware([requireMember])
@@ -34,6 +36,7 @@ export const historyQuery = (query: HistoryQuery) =>
     queryOptions({
         queryKey: [...historyKey, query],
         queryFn: () => getHistory({ data: query }),
+        ...updatingRetry,
         refetchInterval: fallbackRefetchMs,
     });
 
@@ -94,6 +97,17 @@ export const getAppAccess = createServerFn({ method: 'GET' })
     .handler(async (): Promise<AppAccess | null> => await coordinator().appAccess());
 
 export const appAccessQuery = () => queryOptions({ queryKey: ['app-access'], queryFn: () => getAppAccess() });
+
+export const getRunnerOutput = createServerFn({ method: 'GET' })
+    .middleware([requireMember])
+    .validator(z.object({ name: z.string().max(100) }))
+    .handler(async ({ data }): Promise<RunnerOutput> => {
+        const { log, exit } = await coordinator().runnerOutput(data.name);
+        return { log, exit };
+    });
+
+export const runnerOutputQuery = (name: string) =>
+    queryOptions({ queryKey: ['runner-output', name], queryFn: () => getRunnerOutput({ data: { name } }), ...updatingRetry });
 
 export const snapshotQuery = (days: Period = defaultPeriod) =>
     queryOptions({ queryKey: [...snapshotKey, days], queryFn: () => getSnapshot({ data: { days } }), refetchInterval: fallbackRefetchMs });

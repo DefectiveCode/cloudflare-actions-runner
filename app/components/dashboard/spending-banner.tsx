@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { WarningCard } from '~/components/dashboard/warning-card';
+import { WarningCard } from '~/components/dashboard/notice';
 import { money, spendingWarning, type Spending } from '~/lib/activity';
 import { useDates } from '~/lib/dates';
 

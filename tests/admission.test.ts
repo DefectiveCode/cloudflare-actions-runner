@@ -7,6 +7,7 @@ import { connectGitHub, rateLimitDelay } from '../app/server/github';
 import type { AdmissionCoordinator, TestContainer } from './fixture';
 import { fakeGitHub, privateKey } from './github-api';
 import { repository, workflowJob } from './payloads';
+import { runnerVersion } from '../app/lib/cloudflare';
 import { bundle, coordinator, start, storage } from './runtime';
 
 let runtime: Miniflare;
@@ -80,7 +81,16 @@ test('five queued jobs at limit two launch twice and the rest as slots free, wha
         labels: ['cloudflare=42/runner=standard-3'],
     });
     expect(await starts(first[0].name)).toEqual([
-        { image: 'test-image', instance: 'standard-3', env: { ACTIONS_RUNNER_INPUT_JITCONFIG: `jit-${first[0].name}` }, enableInternet: true },
+        {
+            image: 'test-image',
+            instance: 'standard-3',
+            env: {
+                ACTIONS_RUNNER_INPUT_JITCONFIG: `jit-${first[0].name}`,
+                ACTIONS_RUNNER_RETURN_VERSION_DEPRECATED_EXIT_CODE: '1',
+                ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT: '0',
+            },
+            enableInternet: true,
+        },
     ]);
 
     await send(1, {}, repository, 'delivery-0');
@@ -716,6 +726,7 @@ test('runner releases are checked on a tick at most once a day and reach the sna
     }
     expect(await stub.releaseCheckCount()).toBe(1);
     expect((await stub.snapshot(1)).installation.runnerSupport).toMatchObject({ latest: '999.0.0' });
+    expect((await stub.snapshot(1)).installation.update).toMatchObject({ latest: '999.0.0', current: '1.0.0' });
     expect(await query('SELECT 1 FROM launches')).toEqual([]);
 });
 
@@ -746,6 +757,189 @@ test('a failed release check keeps the last good result and waits at least an ho
     expect(await stub.releaseCheckDueIn()).toBeLessThanOrEqual(60 * 60_000);
     await check();
     expect(await stub.releaseCheckCount()).toBe(2);
+});
+
+test('once the built-in runner nears the end of support, new containers are told to download the latest and health says so', async () => {
+    const { stub, send, launches, starts } = await installation('stale-image');
+    await stub.seedReleases([{ version: '999.0.0', publishedAt: '2020-01-01T00:00:00Z', sha256: 'archive-digest' }]);
+    await send(1);
+    const [{ name }] = await launches();
+    expect((await starts(name))[0].env).toMatchObject({
+        RUNNER_DOWNLOAD_VERSION: '999.0.0',
+        RUNNER_DOWNLOAD_SHA256: 'archive-digest',
+        RUNNER_DOWNLOAD_SECONDS: '90',
+        RUNNER_BUILT_IN_EXPIRED: '1',
+    });
+    expect((await stub.snapshot(1)).installation).toMatchObject({
+        runnerVersion,
+        runnerDownload: null,
+        runnerSupport: { state: 'downloading', download: '999.0.0' },
+    });
+});
+
+test('a runner’s reported output stays with a problem launch and is dropped once the runner completes its job', async () => {
+    const host = await boot();
+    const { stub, send, query, launches, container, until } = await installation('installation', host);
+    const raw = async (name: unknown) =>
+        (await (await storage(host, 'AdmissionCoordinator')).exec('SELECT log, exit_detail AS exit FROM launches WHERE name = ?', String(name)))[0];
+    await send(1);
+    await send(2);
+    const [good, bad] = await launches();
+    await container(good.name).post('good output');
+    await container(bad.name).post('first report');
+    await container(bad.name).skipReportWindow();
+    await container(bad.name).post('\x1b[31mlast report\x1b[0m');
+    expect(await raw(bad.name)).toEqual({ log: 'last report', exit: null });
+    expect(await stub.runnerOutput(String(bad.name))).toEqual({ log: null, exit: null });
+
+    await send(2, running(bad.runner_id));
+    await container(bad.name).exit();
+    await stub.exited(String(bad.name), 'The container exited with code 1.');
+    await send(1, running(good.runner_id));
+    await send(1, { ...done, runner_id: good.runner_id });
+    await until(async () => (await launches()).every((row) => row.stopped_at !== null));
+    await container(bad.name).skipReportWindow();
+    await container(bad.name).post('too late');
+    await stub.exited(String(good.name), 'The container exited with code 143.');
+    expect(await stub.runnerOutput(String(good.name))).toEqual({ log: null, exit: null });
+    await query('UPDATE launches SET exit_detail = ? WHERE name = ?', 'detail', String(good.name));
+    await stub.makeTickDue();
+    await stub.tick();
+    expect(await raw(good.name)).toEqual({ log: null, exit: null });
+    expect(await stub.runnerOutput(String(bad.name))).toEqual({ log: 'last report', exit: 'The container exited with code 1.' });
+    await host.dispose();
+});
+
+test('a launch accepts only a posted report, once per window, capped at sixteen kilobytes', async () => {
+    const host = await boot();
+    const { send, launches, container } = await installation('installation', host);
+    await send(1);
+    const [{ name }] = await launches();
+    const kept = async () => (await (await storage(host, 'AdmissionCoordinator')).exec('SELECT log FROM launches'))[0].log as string | null;
+    expect(await container(name).post('', 'GET')).toBe(405);
+    expect(await kept()).toBeNull();
+
+    await container(name).post('é'.repeat(100_000));
+    expect(new TextEncoder().encode((await kept())!).length).toBe(16 * 1024);
+    await container(name).post('flood');
+    expect(await kept()).not.toBe('flood');
+    await container(name).skipReportWindow();
+    await container(name).post('next window');
+    expect(await kept()).toBe('next window');
+    await host.dispose();
+});
+
+test('a runner that fell back to the built-in version is what health shows, until a download succeeds', async () => {
+    const host = await boot();
+    const { stub, send, launches, starts, container } = await installation('installation', host);
+    await stub.saveSettings({ ...releaseLimits, concurrent: 2 });
+    await stub.seedReleases([{ version: '999.0.0', publishedAt: new Date(Date.now() - 55 * 86_400_000).toISOString(), sha256: 'digest' }]);
+    await send(1);
+    await send(2);
+    const [first, second] = await launches();
+    expect((await starts(first.name))[0].env).not.toHaveProperty('RUNNER_BUILT_IN_EXPIRED');
+    const health = async () => (await stub.snapshot(1)).installation;
+
+    await container(first.name).post('', 'POST', { 'X-Runner-Download': 'failed' });
+    expect(await health()).toMatchObject({ runnerVersion, runnerDownload: { version: '999.0.0', downloaded: false } });
+    await container(first.name).post('', 'POST', { 'X-Runner-Download': 'ok' });
+    expect(await health()).toMatchObject({ runnerVersion, runnerDownload: { version: '999.0.0', downloaded: false } });
+    await container(second.name).post('', 'POST', { 'X-Runner-Download': 'ok' });
+    expect(await health()).toMatchObject({ runnerVersion: '999.0.0', runnerDownload: { version: '999.0.0', downloaded: true } });
+    await host.dispose();
+});
+
+test('a release list cached without digests is read again at the next start rather than after a day', async () => {
+    const { stub } = await installation('releases-stale');
+    const check = async (owner: typeof stub) => {
+        await owner.makeTickDue();
+        await owner.tick();
+        await owner.releasesSettled();
+    };
+    await check(stub);
+    await stub.seedReleases([{ version: '999.0.0', publishedAt: new Date().toISOString() }]);
+    await stub.restart().catch(() => {});
+    const restarted = (await installation('releases-stale')).stub;
+    await check(restarted);
+    expect(await restarted.releaseCheckCount()).toBe(1);
+});
+
+test('a release that has become hidden keeps the last update on show', async () => {
+    const { stub } = await installation('releases-hidden');
+    const check = async () => {
+        await stub.makeTickDue();
+        await stub.tick();
+        await stub.releasesSettled();
+    };
+    await check();
+    await stub.hideProduct();
+    await check();
+    expect((await stub.snapshot(1)).installation.update).toMatchObject({ latest: '999.0.0' });
+});
+
+test('one report marked final is kept even inside the window, and only one', async () => {
+    const host = await boot();
+    const { send, launches, container } = await installation('installation', host);
+    await send(1);
+    const [{ name }] = await launches();
+    const kept = async () => (await (await storage(host, 'AdmissionCoordinator')).exec('SELECT log FROM launches'))[0].log;
+    const final = { 'X-Runner-Final': '1' };
+    await container(name).post('periodic');
+    await container(name).post('last words', 'POST', final);
+    expect(await kept()).toBe('last words');
+    await container(name).post('again', 'POST', final);
+    await container(name).post('and again');
+    expect(await kept()).toBe('last words');
+    await container(name).skipReportWindow();
+    await container(name).post('a second final', 'POST', final);
+    expect(await kept()).toBe('last words');
+    await host.dispose();
+});
+
+test('health shows what the latest reporting launch ran, even after the release plan has moved on', async () => {
+    const host = await boot();
+    const { stub, send, query, launches, container } = await installation('installation', host);
+    await stub.saveSettings({ ...releaseLimits, concurrent: 3 });
+    const release = (version: string, daysAgo: number) => ({
+        version,
+        publishedAt: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
+        sha256: 'digest',
+    });
+    await stub.seedReleases([release('998.0.0', 55)]);
+    await send(1);
+    await stub.seedReleases([release('999.0.0', 1), release('998.0.0', 55)]);
+    await send(2);
+    await send(3);
+    await query('UPDATE launches SET launched_at = launched_at + rowid * 1000');
+    const [onA, onB, newest] = await launches();
+    const health = async () => (await stub.snapshot(1)).installation;
+
+    await container(onA.name).post('', 'POST', { 'X-Runner-Download': 'ok' });
+    expect(await health()).toMatchObject({
+        runnerVersion: '998.0.0',
+        runnerDownload: { version: '998.0.0', downloaded: true },
+        runnerSupport: { latest: '999.0.0', download: '999.0.0' },
+    });
+    await container(newest.name).post('', 'POST', { 'X-Runner-Download': 'failed' });
+    expect(await health()).toMatchObject({ runnerVersion, runnerDownload: { version: '999.0.0', downloaded: false } });
+    await container(onB.name).post('', 'POST', { 'X-Runner-Download': 'ok' });
+    expect(await health()).toMatchObject({ runnerVersion, runnerDownload: { downloaded: false } });
+    await host.dispose();
+});
+
+test('launches recorded in the same instant are ordered by row, so a later one is not overwritten by an earlier report', async () => {
+    const host = await boot();
+    const { stub, send, query, launches, container } = await installation('installation', host);
+    await stub.saveSettings({ ...releaseLimits, concurrent: 2 });
+    await stub.seedReleases([{ version: '999.0.0', publishedAt: new Date(Date.now() - 55 * 86_400_000).toISOString(), sha256: 'digest' }]);
+    await send(1);
+    await send(2);
+    await query('UPDATE launches SET launched_at = 5');
+    const [earlier, later] = await launches();
+    await container(later.name).post('', 'POST', { 'X-Runner-Download': 'ok' });
+    await container(earlier.name).post('', 'POST', { 'X-Runner-Download': 'failed' });
+    expect((await stub.snapshot(1)).installation.runnerDownload).toEqual({ version: '999.0.0', downloaded: true });
+    await host.dispose();
 });
 
 const forkRun = (id: number, headRepoId: number) =>

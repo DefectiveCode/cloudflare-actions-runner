@@ -1,6 +1,8 @@
 import { createRouter } from '@tanstack/react-router';
 import { QueryClient } from '@tanstack/react-query';
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query';
+import { RouteError } from './components/app/route-error';
+import { watchRouteRetries } from './lib/updating';
 import { routeTree } from './routeTree.gen';
 
 export function getRouter(): ReturnType<typeof createRouter<typeof routeTree>> {
@@ -11,8 +13,10 @@ export function getRouter(): ReturnType<typeof createRouter<typeof routeTree>> {
         scrollRestoration: true,
         defaultPreload: 'intent',
         defaultPreloadStaleTime: 0,
+        defaultErrorComponent: RouteError,
     });
     setupRouterSsrQueryIntegration({ router, queryClient });
+    watchRouteRetries(router);
     return router;
 }
 

@@ -162,16 +162,49 @@ Removing a member signs them out everywhere. The last admin cannot be removed or
 
 Jobs, runs and launches are kept indefinitely in one SQLite-backed Durable Object, which is [limited to 10 GB](https://developers.cloudflare.com/durable-objects/platform/limits/). Once it is full, writes fail. Nothing prunes old rows.
 
+## Email reports
+
+Optional. The installation can email a weekly report, a daily report and upgrade notices through [Cloudflare Email Service](https://developers.cloudflare.com/email-service/). Nothing is sent until an admin turns it on.
+
+### Turn it on
+
+The setup guide offers this as an optional last step, and admins find the same walkthrough under **Settings** > **Installation** > **Email setup**.
+
+1. Pick a subdomain just for these emails, such as `runners.example.com`. Its domain must use [Cloudflare DNS](https://developers.cloudflare.com/email-service/get-started/send-emails/) in the same account as the Worker. The DMARC record then goes on `_dmarc.runners.example.com`, so your main domain's mail policy is untouched.
+2. In the Cloudflare dashboard, go to **Compute** > **Email Service** > **Email Sending** and select **Onboard Domain**. Under **Select domain**, choose your domain in **Zone**, type the [subdomain](https://developers.cloudflare.com/email-service/configuration/subdomains/), such as `runners`, in **Subdomain** (blank uses the top level) and select **Continue**.
+3. **Verify DNS records** lists the [records](https://developers.cloudflare.com/email-service/configuration/domains/) Cloudflare adds: three `MX` records and an SPF `TXT` record on `cf-bounce.<sending domain>`, a DKIM `TXT` record on `cf-bounce._domainkey.<sending domain>`, and a DMARC `TXT` record on `_dmarc.<sending domain>`. Conflicting records can be removed there. Select **Activate**.
+
+    On a sending domain with no DMARC record, Cloudflare adds one with `p=reject`. [Keep it](https://developers.cloudflare.com/email-service/configuration/domains/) if Email Service is the only sender for that domain. If other services send from it too, change it to `p=none` until their mail passes SPF or DKIM alignment.
+
+4. The domain's **Configuration summary** then shows **Sending status** **Enabled** and **DNS records** **Configured**. This can be immediate; Cloudflare says usually 5 to 15 minutes and up to 24 hours. Under **Email Sending** > **Settings** each record shows **Locked** or **Unlocked**, and both mean it is configured.
+5. Save **Email for reports** for yourself, under **Your settings** or in the setup guide. Then enter the domain you onboarded as the **Sending domain**, pick a time zone and choose **Send test email**. Emails always come from `runners@<sending domain>`, named Defective Runners. Email turns on when Cloudflare accepts the test for sending. Changing the sending domain turns it off until another test succeeds.
+
+The Worker already has the [send binding](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/) in `wrangler.jsonc`. Sending to anyone but your account's verified addresses needs the [Workers Paid plan](https://developers.cloudflare.com/email-service/platform/pricing/).
+
+### Who gets what
+
+Each member enters **Email for reports** under **Settings** and confirms it with the link sent to that address, which works for 24 hours. Choosing a different address cancels earlier confirmation links, and unsubscribe links work only while the address they were sent to is the one selected. The field starts with the public email of their GitHub profile, if it has one. Only confirmed addresses of current members receive mail.
+
+| Email          | When                                                                  | Default                                   |
+| -------------- | --------------------------------------------------------------------- | ----------------------------------------- |
+| Weekly report  | Mondays at 08:00, covering the week before                            | On for the admin who first turns email on |
+| Daily report   | Every day at 08:00, covering the day before; skipped with no activity | Off                                       |
+| Upgrade notice | When a newer version of the installation is known; admins only        | On                                        |
+
+Times use the sending time zone. A report not sent on its day, for example because email was turned on later that day, is not sent afterwards. A send that Cloudflare refuses is retried twice; one that gets no answer is not repeated, so nothing arrives twice. A report that cannot be prepared is tried again later the same day. All three appear on the **Health** page. Estimated cost in reports is the same [estimate](#cost-estimates) the dashboard shows.
+
+Every report has an unsubscribe link and the [one-click unsubscribe headers](https://developers.cloudflare.com/email-service/reference/headers/). If you [protect the Worker with Cloudflare Access](#cloudflare-access), [make the `email` path public](#let-github-and-email-links-through-first), or recipients are asked to sign in to confirm or unsubscribe and mail providers cannot do either.
+
 # Cloudflare Access
 
 Optional. The dashboard already requires you to sign in. [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) adds a sign-in that Cloudflare checks before a request reaches your Worker. It needs [Zero Trust](https://developers.cloudflare.com/cloudflare-one/setup/) enabled on your account.
 
-## Let GitHub through first
+## Let GitHub and email links through first
 
-GitHub cannot sign in to Access, so its webhook path must be public. The Worker still verifies the signature on every webhook.
+GitHub cannot sign in to Access, so its webhook path must be public. The Worker still verifies the signature on every webhook. If you use [email reports](#email-reports), mail providers and mail apps cannot sign in either, so the confirm and unsubscribe links and the logo in emails must be public too. The Worker accepts those links only with a token it signed.
 
 1. Go to **Zero Trust** > **Access controls** > **Applications** and create a [self-hosted application](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/).
-2. Add your Worker’s hostname with the path `github/webhook`.
+2. Add your Worker’s hostname with the path `github/webhook`. For email reports, add the same hostname again with the path `email`.
 3. Give it a policy with the action **Bypass** that includes **Everyone**.
 
 Add every hostname GitHub might use. The app sends webhooks to the hostname you used when you created it. A [path application takes precedence](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#understand-access-hierarchy) over the protection of the whole Worker.
@@ -208,15 +241,26 @@ npx wrangler secret put ACCESS_AUD --name cloudflare-actions-runner
 
 Find the tag under **Zero Trust** > **Access controls** > **Applications**, in the application’s **Additional settings**. Use secrets rather than plain variables: a deploy [replaces variables set in the dashboard](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth), which would silently turn this off.
 
-With both set, the Worker answers `403` to everything except GitHub’s `POST /github/webhook`, unless the request carries a valid [Access token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) for that application. Every hostname you use must belong to the same application. Static files such as scripts and images [run through the Worker](https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first) first, so the same check covers them.
+With both set, the Worker answers `403` to everything except GitHub’s `POST /github/webhook`, the signed `/email/verify` and `/email/unsubscribe` links and the email logo at `/email/mark.png`, unless the request carries a valid [Access token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) for that application. Every hostname you use must belong to the same application. Static files such as scripts and images [run through the Worker](https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first) first, so the same check covers them.
 
-Set both values or neither. With only one of them set, the Worker answers `403` to everything except GitHub’s webhook.
+Set both values or neither. With only one of them set, the Worker answers `403` to everything except those public paths.
 
 If you are locked out, delete both secrets.
 
+# Runner version
+
+Each runner image is pinned to one [actions/runner release](https://github.com/actions/runner/releases). GitHub’s just-in-time runners do not update themselves, and GitHub [stops giving jobs](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#runner-software-updates-on-self-hosted-runners) to a runner 63 days after a newer release. From 14 days before then, each new container downloads the latest release from GitHub, checks its SHA-256 and runs that instead. The download and unpacking get 30% of the unclaimed timeout, 90 seconds by default; if they fail or run out, the built-in runner starts and **Health** says so. A downloaded runner lives in `/home/runner/latest`, with its `_work` and `_diag` directories linked to the usual ones in `/home/runner`. The download is about 220 MB and adds startup time, most on the smallest machine types. **Health** shows the version new runners use. [Updating](#updating) the installation builds the newer runner into the image and ends the download.
+
 # Updating
 
-Updates are manual for now. The Deploy button gave you your own copy of the repository, which does not follow the original. Bring the new changes from [the source repository](https://github.com/DefectiveCode/cloudflare-actions-runner) into your copy and push; Cloudflare [builds and deploys on push](https://developers.cloudflare.com/workers/ci-cd/builds/). Keep any names you changed in `wrangler.jsonc`.
+The installation checks once a day for a newer [release](https://github.com/DefectiveCode/cloudflare-actions-runner/releases) and shows admins **Update available** on the dashboard. Nothing updates itself.
+
+To update, bring the release into your copy of the repository:
+
+- If your copy is a fork, open it on GitHub and choose [**Sync fork**](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/syncing-a-fork).
+- The Deploy button makes a clone, not a fork, so pull [the source repository](https://github.com/DefectiveCode/cloudflare-actions-runner) into it and push.
+
+Cloudflare then [builds and deploys on push](https://developers.cloudflare.com/workers/ci-cd/builds/). Keep any names you changed in `wrangler.jsonc`. For a few seconds after a deploy the dashboard may show **Updating…** while Cloudflare moves to the new code.
 
 # Uninstalling
 
@@ -276,6 +320,8 @@ The dashboard lists runners that failed for reasons other than your workflow.
 | Hit time limit                       | The runner reached its maximum lifetime while its job was still running.            | Raise the maximum lifetime, or use a larger instance type.                                                                              |
 | Runner lost                          | The container stopped or stopped responding while its job was running.              | Memory and disk use. Try a larger instance type.                                                                                        |
 | Stopped: job didn’t match its runner | GitHub gave the runner a job from another run or a blocked fork, so it was stopped. | Which workflow named another run’s label. On public repositories, require approval for outside contributors.                            |
+
+Choose a problem to see the runner’s own output. Each container sends the last 16 KB it wrote to your Worker every 30 seconds and once more when it stops by itself, through an address [intercepted inside Cloudflare](https://developers.cloudflare.com/containers/configuration/outbound-traffic/). A container that never started, or that Cloudflare killed before its first report, leaves none. Anything running in the job can write to this output, so read it as the job’s own. It is kept with the launch and dropped for runners that finished their job.
 
 A runner that fails to start or is never claimed is retried with a growing delay. After more failures than your retry limit, that label is paused and probed with one runner every five minutes until one succeeds or you save the limits.
 

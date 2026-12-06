@@ -8,6 +8,7 @@ import { DemoRunner } from '~/components/dashboard/demo-run';
 import { External } from '~/components/dashboard/external';
 import { WorkflowBuilder } from '~/components/dashboard/workflow-builder';
 import { Help } from '~/components/dashboard/job-field';
+import { EmailSetupFlow, type EmailSettingsQuery } from '~/components/email/email-setup';
 import { LimitsForm } from '~/components/dashboard/limits-form';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
@@ -162,7 +163,7 @@ export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () =>
     );
 }
 
-export function TestStep({ firstJob }: { firstJob: Onboarding['firstJob'] }): ReactNode {
+export function TestStep({ firstJob, onContinue }: { firstJob: Onboarding['firstJob']; onContinue: () => void }): ReactNode {
     return (
         <>
             <p className="text-sm">
@@ -174,11 +175,40 @@ export function TestStep({ firstJob }: { firstJob: Onboarding['firstJob'] }): Re
             {firstJob === 'succeeded' && (
                 <>
                     <Complete>Installation verified</Complete>
+                    <div className="flex flex-wrap gap-2">
+                        <Button asChild variant="brand" className="min-h-11">
+                            <Link to="/">Go to dashboard</Link>
+                        </Button>
+                        <Button variant="outline" className="min-h-11" onClick={onContinue}>
+                            Set up email reports (optional)
+                        </Button>
+                    </div>
+                </>
+            )}
+        </>
+    );
+}
+
+export function EmailStep({ query }: { query: EmailSettingsQuery }): ReactNode {
+    return (
+        <>
+            <p className="text-sm">
+                Get weekly or daily reports on your runners by email, sent from your own Cloudflare account. Skip it now and set it up under Settings
+                → Installation whenever you like.
+            </p>
+            {query.data?.enabled ? (
+                <>
+                    <Complete>Email is on</Complete>
                     <Button asChild variant="brand" className="min-h-11">
                         <Link to="/">Go to dashboard</Link>
                     </Button>
                 </>
+            ) : (
+                <Button asChild variant="outline" className="min-h-11">
+                    <Link to="/">Skip email for now</Link>
+                </Button>
             )}
+            <EmailSetupFlow query={query} recipient />
         </>
     );
 }

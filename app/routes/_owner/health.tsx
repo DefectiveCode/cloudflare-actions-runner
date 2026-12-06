@@ -5,6 +5,8 @@ import { Shell } from '~/components/app/shell';
 import { AppPermissions } from '~/components/dashboard/app-permissions';
 import { HealthDetails } from '~/components/dashboard/health-details';
 import { HealthSkeleton } from '~/components/dashboard/skeletons';
+import { EmailFailures } from '~/components/email/email-failures';
+import { useIsAdmin } from '~/lib/member';
 import { snapshotQuery } from '~/lib/snapshot';
 
 export const Route = createFileRoute('/_owner/health')({
@@ -21,11 +23,13 @@ export const Route = createFileRoute('/_owner/health')({
 
 function HealthPage(): ReactNode {
     const { data } = useSuspenseQuery(snapshotQuery());
+    const admin = useIsAdmin();
     return (
         <Shell>
             <h1 className="page-title">Health</h1>
             <HealthDetails health={data.health} installation={data.installation} snapshotAt={data.snapshotAt} />
             <AppPermissions />
+            {admin && <EmailFailures />}
         </Shell>
     );
 }

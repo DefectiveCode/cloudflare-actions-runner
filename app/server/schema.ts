@@ -1,5 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { blob, check, index, integer, primaryKey, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+import { defaultSubscriptions, reportTypes } from '../lib/email';
+import { user } from './auth-schema';
 
 export const app = sqliteTable(
     'app',
@@ -78,6 +80,7 @@ export const jobs = sqliteTable(
         index('jobs_status_queued_at').on(table.status, table.queuedAt),
         index('jobs_runner').on(table.repoId, table.runnerId),
         index('jobs_run').on(table.repoId, table.runId),
+        index('jobs_commit').on(table.repoId, table.headSha),
         index('jobs_rerun')
             .on(table.repoId, table.runId)
             .where(sql`attempt > 1`),
@@ -118,6 +121,8 @@ export const launches = sqliteTable(
         retryAt: integer('retry_at'),
         exitedAt: integer('exited_at'),
         exitPending: integer('exit_pending'),
+        log: text(),
+        exitDetail: text('exit_detail'),
     },
     (table) => [
         primaryKey({ columns: [table.name], name: 'launches_pk' }),
@@ -165,4 +170,38 @@ export const setupCode = sqliteTable(
         expiresAt: integer('expires_at').notNull(),
     },
     (table) => [primaryKey({ columns: [table.hash], name: 'setup_code_pk' })]
+);
+
+const recipient = () =>
+    text('user_id')
+        .notNull()
+        .references(() => user.id, { onDelete: 'cascade' });
+
+export const emailRecipients = sqliteTable(
+    'email_recipients',
+    {
+        userId: recipient(),
+        address: text().notNull(),
+        selection: text().notNull(),
+        verifiedAt: integer('verified_at'),
+        weekly: integer({ mode: 'boolean' }).default(defaultSubscriptions.weekly).notNull(),
+        daily: integer({ mode: 'boolean' }).default(defaultSubscriptions.daily).notNull(),
+        upgrade: integer({ mode: 'boolean' }).default(defaultSubscriptions.upgrade).notNull(),
+    },
+    (table) => [primaryKey({ columns: [table.userId], name: 'email_recipients_pk' })]
+);
+
+export const emailSends = sqliteTable(
+    'email_sends',
+    {
+        type: text({ enum: reportTypes }).notNull(),
+        period: text().notNull(),
+        userId: recipient(),
+        status: text({ enum: ['sending', 'sent', 'failed', 'unprepared', 'skipped'] }).notNull(),
+        attempts: integer().default(1).notNull(),
+        error: text(),
+        claimedAt: integer('claimed_at').notNull(),
+        retryAt: integer('retry_at'),
+    },
+    (table) => [primaryKey({ columns: [table.type, table.period, table.userId], name: 'email_sends_pk' })]
 );

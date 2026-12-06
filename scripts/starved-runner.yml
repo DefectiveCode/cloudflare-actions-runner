@@ -1,0 +1,20 @@
+name: Starved runner check
+
+on: workflow_dispatch
+
+jobs:
+  starved:
+    runs-on: cloudflare=${{ github.run_id }}/runner=lite
+    timeout-minutes: 10
+    steps:
+      - name: Exhaust memory
+        run: |
+          free -m
+          kills() { awk '$1 == "oom_kill" { print $2 }' /sys/fs/cgroup/memory.events; }
+          before=$(kills)
+          status=0
+          tail /dev/zero || status=$?
+          after=$(kills)
+          if [ "$after" -gt "$before" ]; then echo "oom_kill rose from $before to $after"; fi
+          echo "exhaust-memory-exit=$status"
+          exit "$status"

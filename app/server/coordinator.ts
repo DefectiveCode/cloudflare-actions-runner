@@ -6,20 +6,25 @@ import { drizzle } from 'drizzle-orm/durable-sqlite';
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
 import { sortBy, throttle } from 'es-toolkit';
 import migrations from '../../drizzle/migrations';
-import { parseLabel, retryableReasons, type Profile, type StopReason } from '../lib/cloudflare';
+import { parseLabel, retryableReasons, runnerVersion, type Profile, type StopReason } from '../lib/cloudflare';
+import type { LinkPurpose, Subscriptions } from '../lib/email';
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
+import { jobStatuses } from '../lib/jobs';
 import { appEvents, appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { historyRows, type HistoryQuery } from '../lib/search';
 import { authPath, changedMessage, claimCookie, profileMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
-import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
-import type { RunnerRelease } from '../lib/runner-version';
+import { refusals, type Invite, type Member, type Role, type TeamRefusal } from '../lib/team';
+import { productUpdate, type ProductRelease } from '../lib/product';
+import type { RunnerOutput } from '../lib/runner-log';
+import { runnerDownload, type RunnerAttempt, type RunnerRelease } from '../lib/runner-version';
 import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { invite, rateLimit, session, user, verification } from './auth-schema';
 import { noteCommit, pruneChecks, publishChecks } from './checks';
+import { convertStoredSender, Mailer } from './email';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, rateLimitDelay, type GitHubClient } from './github';
-import { latestFork, readEstimates, readRunCommit, readSnapshot, readSpending, readWorkflows, searchRecords } from './queries';
+import { latestFork, readEstimates, readRunCommit, readRunnerOutput, readSnapshot, readSpending, readWorkflows, searchRecords } from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
 import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
 import type { Env } from './env';
@@ -46,7 +51,7 @@ const redeliveredEvents: string[] = [...appEvents.map(({ event }) => event), 'in
 const pullRequestEvents = ['pull_request', 'pull_request_target', 'pull_request_review', 'pull_request_review_comment'];
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
-WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
+WHERE instr('${jobStatuses.join(' ')}', excluded.status) > instr('${jobStatuses.join(' ')}', jobs.status)`;
 const pendingCleanup = 'stopped_at IS NOT NULL AND cleanup IS NULL AND runner_id IS NOT NULL';
 const claimedOutcome = (down: 'exited_at' | 'stopped_at') => `CASE
     WHEN launches.${down} >= launches.stop_by THEN 'lifetime_limit'
@@ -163,6 +168,7 @@ export class Coordinator extends DurableObject<Env> {
     protected passing?: Promise<void>;
     protected publishing?: Promise<void>;
     protected checkingReleases?: Promise<void>;
+    protected mailing?: Promise<void>;
     protected unpublished = false;
     protected draining?: Promise<Uninstalled>;
     protected changed = throttle(() => this.broadcast(), broadcastWindowMs, { edges: ['trailing'] });
@@ -183,6 +189,9 @@ export class Coordinator extends DurableObject<Env> {
         super(ctx, env);
         this.db = drizzle(ctx.storage);
         this.migrateStorage();
+        convertStoredSender(ctx.storage.kv);
+        const releases = ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [];
+        if (releases.some((release) => !('sha256' in release))) ctx.storage.kv.delete('releases_next_check');
         this.github = this.storedClient();
         if (!ctx.storage.kv.get('checks_since')) ctx.storage.kv.put('checks_since', Date.now());
         if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
@@ -294,6 +303,48 @@ export class Coordinator extends DurableObject<Env> {
 
     async uninstallAs(sessionId: string): Promise<Uninstalled | null> {
         return isAdminSession(this.db, sessionId) ? this.uninstall() : null;
+    }
+
+    async emailSettings(userId: string) {
+        return this.mailer().view(userId);
+    }
+
+    async saveReportAddress(userId: string, address: string, origin: string) {
+        if (!this.attempt(`email:${userId}`)) return 'Too many attempts. Try again in 15 minutes.';
+        return this.mailer().saveAddress(userId, address, origin);
+    }
+
+    async saveReportSubscriptions(userId: string, subscriptions: Subscriptions) {
+        this.mailer().subscribe(userId, subscriptions);
+    }
+
+    async saveEmailSender(sessionId: string, domain: string, timeZone: string): Promise<TeamRefusal | null> {
+        if (!isAdminSession(this.db, sessionId)) return 'not_admin';
+        this.mailer().saveSender(domain, timeZone);
+        return null;
+    }
+
+    async sendTestEmail(sessionId: string, userId: string, origin: string) {
+        if (!isAdminSession(this.db, sessionId)) return refusals.not_admin;
+        const refusal = await this.mailer().sendTest(userId, origin);
+        if (!refusal) await this.arm();
+        return refusal;
+    }
+
+    async emailLink(purpose: LinkPurpose, token: string) {
+        return this.mailer().readLink(purpose, token);
+    }
+
+    async confirmEmail(token: string) {
+        return this.mailer().confirm(token);
+    }
+
+    async unsubscribeEmail(token: string) {
+        return this.mailer().unsubscribe(token);
+    }
+
+    async emailFailures() {
+        return this.mailer().failures();
     }
 
     async webhookApp() {
@@ -433,6 +484,8 @@ export class Coordinator extends DurableObject<Env> {
             installed: this.ctx.storage.kv.get<string[]>('installed_repositories') ?? [],
             limitsConfirmed: this.ctx.storage.kv.get('settings') !== undefined,
             releases: this.ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [],
+            productRelease: this.ctx.storage.kv.get<ProductRelease | null>('product_release') ?? null,
+            attempt: this.ctx.storage.kv.get<RunnerAttempt>('runner_attempt'),
         });
     }
 
@@ -500,8 +553,31 @@ export class Coordinator extends DurableObject<Env> {
         await this.reconcile();
     }
 
-    async exited(name: string) {
-        if (!this.ctx.storage.sql.exec('SELECT 1 FROM launches WHERE name = ?', name).toArray().length) return;
+    async saveRunnerLog(name: string, log: string) {
+        this.ctx.storage.sql.exec('UPDATE launches SET log = ? WHERE name = ? AND stopped_at IS NULL', log, name);
+    }
+
+    async recordDownload(name: string, version: string, downloaded: boolean) {
+        const [launch] = this.ctx.storage.sql
+            .exec<{ launchedAt: number; row: number }>('SELECT launched_at AS launchedAt, rowid AS row FROM launches WHERE name = ?', name)
+            .toArray();
+        const latest = this.ctx.storage.kv.get<RunnerAttempt>('runner_attempt');
+        if (!launch || (latest && (latest.launchedAt - launch.launchedAt || latest.row - launch.row) > 0)) return;
+        this.ctx.storage.kv.put('runner_attempt', { version, downloaded, ...launch } satisfies RunnerAttempt);
+        this.changed();
+    }
+
+    async runnerOutput(name: string): Promise<RunnerOutput> {
+        return readRunnerOutput(this.ctx.storage.sql, name);
+    }
+
+    async exited(name: string, detail?: string) {
+        const known = this.ctx.storage.sql.exec(
+            'UPDATE launches SET exit_detail = COALESCE(exit_detail, ?) WHERE name = ? RETURNING name',
+            detail ?? null,
+            name
+        );
+        if (!known.toArray().length) return;
         this.recordExit(name);
         await this.arm();
     }
@@ -541,6 +617,27 @@ export class Coordinator extends DurableObject<Env> {
         if (isClaimed(this.db)) return { error: 'refused' };
         if (!this.attempt(`code:${client}`)) return { error: 'limited' };
         return { code: this.storeSetupCode() };
+    }
+
+    protected mailer() {
+        return new Mailer({
+            storage: this.ctx.storage,
+            db: this.db,
+            binding: this.env.EMAIL,
+            secret: () => this.authSecret(),
+            within: (call) => this.within(call),
+            upgrade: () => this.availableUpgrade(),
+        });
+    }
+
+    protected sendReports(now = Date.now()) {
+        this.mailing ??= this.mailer()
+            .deliver(now)
+            .catch((error) => console.error('Reports were not sent', error))
+            .finally(() => {
+                this.mailing = undefined;
+            });
+        return this.mailing;
     }
 
     protected app() {
@@ -659,7 +756,7 @@ export class Coordinator extends DurableObject<Env> {
     protected async drain(): Promise<Uninstalled> {
         const { kv, sql } = this.ctx.storage;
         kv.put('uninstalling', true);
-        await Promise.allSettled([this.passing, this.publishing, this.checkingReleases, ...this.launching.values()]);
+        await Promise.allSettled([this.passing, this.publishing, this.checkingReleases, this.mailing, ...this.launching.values()]);
         const live = sql.exec<{ name: string; stop_by: number }>('SELECT name, stop_by FROM launches WHERE stopped_at IS NULL').toArray();
         await settleOrThrow(live.map(({ name, stop_by }) => this.within(this.env.RUNNERS.getByName(name).stop(stop_by))));
         if (this.app()?.installation_id) {
@@ -688,6 +785,9 @@ export class Coordinator extends DurableObject<Env> {
         await this.arm();
         await this.maintain(decisions);
         pruneChecks(this.ctx.storage);
+        this.ctx.storage.sql.exec(
+            "UPDATE launches SET log = NULL, exit_detail = NULL WHERE stop_reason = 'completed' AND (log IS NOT NULL OR exit_detail IS NOT NULL)"
+        );
         if (tickDue) this.checkReleases();
         if (tickDue) await this.redeliverMissed().catch((error) => console.error('Missed webhooks were not redelivered', error));
         if (tickDue)
@@ -695,6 +795,7 @@ export class Coordinator extends DurableObject<Env> {
         await this.reconcile();
         kv.delete('recovery_at');
         await this.arm();
+        if (tickDue) this.sendReports();
     }
 
     protected async redeliverMissed() {
@@ -726,23 +827,35 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected checkReleases() {
-        const { kv } = this.ctx.storage;
-        if (this.checkingReleases || Date.now() < (kv.get<number>('releases_next_check') ?? 0)) return;
-        this.checkingReleases = this.within(this.github.runnerReleases())
-            .then(
-                (releases) => {
-                    kv.put('runner_releases', releases);
-                    kv.put('releases_next_check', Date.now() + releaseCheckMs);
-                    this.changed();
-                },
-                (error) => {
-                    kv.put('releases_next_check', Date.now() + releaseRetryMs);
-                    console.error('Runner releases were not checked', error);
-                }
-            )
+        this.checkingReleases ??= Promise.all([
+            this.checkDaily('releases_next_check', 'runner_releases', () => this.github.runnerReleases()),
+            this.checkDaily('product_next_check', 'product_release', () => this.github.productRelease()),
+        ])
+            .then(() => {})
             .finally(() => {
                 this.checkingReleases = undefined;
             });
+    }
+
+    protected async availableUpgrade(): Promise<ProductRelease | null> {
+        const update = productUpdate(this.ctx.storage.kv.get<ProductRelease | null>('product_release') ?? null, undefined);
+        return update && { version: update.latest, url: update.url };
+    }
+
+    protected async checkDaily<T>(due: string, key: string, read: () => Promise<T>) {
+        const { kv } = this.ctx.storage;
+        if (Date.now() < (kv.get<number>(due) ?? 0)) return;
+        await this.within(read()).then(
+            (found) => {
+                if (found !== null) kv.put(key, found);
+                kv.put(due, Date.now() + releaseCheckMs);
+                this.changed();
+            },
+            (error) => {
+                kv.put(due, Date.now() + releaseRetryMs);
+                console.error(`${key} was not checked`, error);
+            }
+        );
     }
 
     protected async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {
@@ -1219,10 +1332,12 @@ export class Coordinator extends DurableObject<Env> {
         const { stop_by } = this.ctx.storage.sql
             .exec<{ stop_by: number }>('UPDATE launches SET runner_id = ? WHERE name = ? RETURNING stop_by', runnerId, name)
             .one();
+        const releases = this.ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [];
+        const download = runnerDownload(runnerVersion, releases, new Date().toISOString(), this.currentSettings().unclaimed);
         if (this.capReached(this.currentSettings().spendingCap)) return this.release(name);
         const { sql } = this.ctx.storage;
         sql.exec('UPDATE launches SET started_at = ? WHERE name = ? AND stopped_at IS NULL AND stop_requested_at IS NULL', Date.now(), name);
-        await this.within(this.env.RUNNERS.getByName(name).start(encodedJitConfig, instance, lifetimeMs, stop_by)).catch(async (error) => {
+        await this.within(this.env.RUNNERS.getByName(name).start(encodedJitConfig, instance, lifetimeMs, stop_by, download)).catch(async (error) => {
             if (!(await this.running(name))) {
                 sql.exec('UPDATE launches SET started_at = NULL WHERE name = ?', name);
                 this.recordExit(name);

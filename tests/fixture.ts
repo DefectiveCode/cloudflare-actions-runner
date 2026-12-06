@@ -1,8 +1,11 @@
 import { RequestError } from '@octokit/request-error';
 import { Runner } from '../app/server/container';
+export { RunnerLog } from '../app/server/runner-log';
 import { Coordinator, type QueuedJobs } from '../app/server/coordinator';
 import type { CheckRequest, Delivery, GitHubClient, JitRequest } from '../app/server/github';
 import { route } from '../app/server/route';
+import { readReport } from '../app/server/report';
+import type { ReportWindow } from '../app/lib/schedule';
 import type { Env } from '../app/server/env';
 import { installationId, repository, webhookSecret } from './payloads';
 
@@ -72,6 +75,11 @@ export class TestCoordinator extends Coordinator {
         this.ctx.storage.kv.put('installed_repositories', repositories);
     }
 
+    async upgradeFor(release: object | null) {
+        this.ctx.storage.kv.put('product_release', release);
+        return this.availableUpgrade();
+    }
+
     async setClock(at: string) {
         const now = Date.parse(at);
         Date.now = () => now;
@@ -121,6 +129,7 @@ export class AdmissionCoordinator extends TestCoordinator {
     protected holding?: PromiseWithResolvers<void>;
     protected releaseChecks = 0;
     protected failingReleases = false;
+    protected productHidden = false;
     protected holdingReleases?: PromiseWithResolvers<void>;
     protected removals?: string[];
     protected checkRequests: CheckRequest[] = [];
@@ -180,6 +189,10 @@ export class AdmissionCoordinator extends TestCoordinator {
             if (job && !failing) await this.recordJob(original.guid, repository, job as never);
         },
         findUser: async () => null,
+        productRelease: async () =>
+            this.productHidden
+                ? null
+                : { version: '999.0.0', url: 'https://github.com/DefectiveCode/cloudflare-actions-runner/releases/tag/v999.0.0' },
         runnerReleases: async () => {
             this.releaseChecks++;
             if (this.holdingReleases) await this.holdingReleases.promise;
@@ -204,6 +217,19 @@ export class AdmissionCoordinator extends TestCoordinator {
         const names = this.ctx.storage.sql.exec<{ name: string }>('SELECT name FROM launches').toArray();
         const running = await Promise.all(names.map(({ name }) => this.env.RUNNERS.getByName(name).isRunning()));
         return running.filter(Boolean).length;
+    }
+
+    async restart() {
+        this.ctx.abort();
+    }
+
+    async seedReleases(releases: object[]) {
+        this.ctx.storage.kv.put('runner_releases', releases);
+    }
+
+    async hideProduct() {
+        this.productHidden = true;
+        this.ctx.storage.kv.put('product_next_check', 0);
     }
 
     async failReleases() {
@@ -367,10 +393,146 @@ export class AdmissionCoordinator extends TestCoordinator {
     }
 }
 
+type MailResult = 'sent' | 'refused' | 'unonboarded' | 'hung';
+
+class Outbox {
+    messages: EmailMessageBuilder[] = [];
+    next: MailResult[] = [];
+
+    async send(message: EmailMessageBuilder) {
+        const delivery = this.next.shift() ?? 'sent';
+        if (delivery === 'unonboarded') {
+            throw Object.assign(new Error('email from example.com not allowed because domain is not owned by the same account'), {
+                code: 'E_SENDER_DOMAIN_NOT_AVAILABLE',
+            });
+        }
+        if (delivery === 'refused') throw Object.assign(new Error('Quota reached'), { code: 'E_DAILY_LIMIT_EXCEEDED' });
+        this.messages.push(message);
+        if (delivery === 'hung') await new Promise(() => {});
+        return { messageId: crypto.randomUUID() };
+    }
+}
+
+export class MailCoordinator extends TestCoordinator {
+    protected outbox: Outbox;
+
+    constructor(ctx: DurableObjectState, env: Env) {
+        const outbox = new Outbox();
+        super(ctx, { ...env, EMAIL: outbox as unknown as SendEmail });
+        this.outbox = outbox;
+    }
+
+    protected interruption?: { userId: string; change: (due: { type: string; period: string }) => Promise<unknown> };
+
+    protected mailer() {
+        const mailer = super.mailer();
+        const target = mailer as unknown as { prepare: (...args: unknown[]) => Promise<unknown> };
+        const prepare = target.prepare.bind(mailer);
+        target.prepare = async (...args) => {
+            const prepared = await prepare(...args);
+            const interruption = this.interruption;
+            if (interruption?.userId !== args[2]) return prepared;
+            this.interruption = undefined;
+            await interruption!.change(args[0] as { type: string; period: string });
+            return prepared;
+        };
+        return mailer;
+    }
+
+    async overtakePreparation(userId: string, status: 'sending' | 'sent', then: 'finishes' | 'fails') {
+        this.interruption = {
+            userId,
+            change: async ({ type, period }) => {
+                this.ctx.storage.sql.exec(
+                    'INSERT INTO email_sends (type, period, user_id, status, attempts, claimed_at) VALUES (?, ?, ?, ?, 1, 1)',
+                    type,
+                    period,
+                    userId,
+                    status
+                );
+                if (then === 'fails') throw new Error('Rendering failed');
+            },
+        };
+    }
+
+    async interruptPreparation(userId: string, change: 'removed' | 'unsubscribed' | 'unconfirmed' | 'readdressed' | 'sender') {
+        const write = (statement: string) => async () => this.ctx.storage.sql.exec(statement, userId);
+        const changes = {
+            removed: () => this.removeMember('session-ada', userId),
+            unsubscribed: write('UPDATE email_recipients SET weekly = 0 WHERE user_id = ?'),
+            unconfirmed: write('UPDATE email_recipients SET verified_at = NULL WHERE user_id = ?'),
+            readdressed: write("UPDATE email_recipients SET address = 'elsewhere@example.com' WHERE user_id = ?"),
+            sender: () => this.saveEmailSender('session-ada', 'untested.example', 'UTC'),
+        };
+        this.interruption = { userId, change: changes[change] };
+    }
+
+    async addMember(id: string, role: 'admin' | 'viewer') {
+        this.ctx.storage.sql.exec(
+            'INSERT INTO user (id, name, email, role, contact_email) VALUES (?, ?, ?, ?, ?)',
+            id,
+            id,
+            `${id}@github.invalid`,
+            role,
+            `public-${id}@example.com`
+        );
+        this.ctx.storage.sql.exec(
+            'INSERT INTO session (id, token, user_id, expires_at) VALUES (?, ?, ?, ?)',
+            `session-${id}`,
+            `token-${id}`,
+            id,
+            Date.now() + 86_400_000
+        );
+    }
+
+    async storeLegacySender(from: string) {
+        this.ctx.storage.kv.put('email', { from, timeZone: 'UTC', enabledAt: 1, introduced: true, origin: 'https://runners.example' });
+    }
+
+    async storedSender() {
+        return this.ctx.storage.kv.get<object>('email');
+    }
+
+    async enabledSinceForever() {
+        const settings = this.ctx.storage.kv.get<object>('email');
+        this.ctx.storage.kv.put('email', { ...settings, enabledAt: 1 });
+    }
+
+    async deliveries(...next: MailResult[]) {
+        this.outbox.next = next;
+    }
+
+    async takeMail() {
+        return this.outbox.messages.splice(0);
+    }
+
+    async mailAt(now: number) {
+        await this.sendReports(now);
+    }
+
+    async startMail(now: number) {
+        void this.sendReports(now);
+        while (!this.outbox.messages.length) await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+
+    async mailSettled() {
+        await this.mailing;
+    }
+
+    async report(window: ReportWindow) {
+        return readReport(this.ctx.storage.sql, window, new Date(window.to).toISOString());
+    }
+
+    async recreate() {
+        this.ctx.abort();
+    }
+}
+
 function fakeContainer(ctx: DurableObjectState) {
     const starts: ContainerStartupOptions[] = [];
     const exit = Promise.withResolvers<void>();
     let jitConfig: unknown;
+    const intercepts = new Map<string, Fetcher>();
     const container = {
         running: false,
         images: { base: 'test-image' },
@@ -384,6 +546,9 @@ function fakeContainer(ctx: DurableObjectState) {
         setInactivityTimeout: async (durationMs: number) => {
             if (durationMs > 6 * 60 * 60 * 1000) throw new Error('Inactivity timeout above the platform maximum');
             if (jitConfig === 'test-late-rejection') throw new Error('Inactivity timeout fixture failure');
+        },
+        interceptOutboundHttp: async (address: string, binding: Fetcher) => {
+            intercepts.set(address, binding);
         },
         monitor: () => {
             if (jitConfig === 'test-early-exit') {
@@ -411,16 +576,28 @@ function fakeContainer(ctx: DurableObjectState) {
         },
     };
     Object.defineProperty(ctx, 'container', { value: container });
-    return starts;
+    return { starts, intercepts };
 }
 
 export class TestContainer extends Runner {
     protected started: ContainerStartupOptions[];
 
     constructor(ctx: DurableObjectState, env: Env) {
-        const started = fakeContainer(ctx);
+        const { starts, intercepts } = fakeContainer(ctx);
         super(ctx, env);
-        this.started = started;
+        this.started = starts;
+        this.intercepts = intercepts;
+    }
+
+    protected intercepts: Map<string, Fetcher>;
+
+    async post(log: string, method = 'POST', headers: Record<string, string> = {}) {
+        const body = method === 'POST' ? log : undefined;
+        return (await this.intercepts.get('192.0.2.1')!.fetch('http://192.0.2.1/', { method, body, headers })).status;
+    }
+
+    async skipReportWindow() {
+        this.reportedAt = 0;
     }
 
     async starts() {

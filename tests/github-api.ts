@@ -49,8 +49,7 @@ export function fakeGitHub() {
         beforeUser?: () => Promise<unknown>;
         beforeProfile?: () => Promise<unknown>;
         beforeConversion?: () => Promise<unknown>;
-        emails?: object[];
-        emailStatus?: number;
+        publicEmail?: string | null;
         userAuthorization?: string | null;
         releases?: object[];
         deliveryPages?: number;
@@ -66,15 +65,11 @@ export function fakeGitHub() {
             const code = new URLSearchParams(text).get('code');
             return Response.json({ access_token: `user-token-${code}`, token_type: 'bearer' });
         }
-        if (pathname === '/user/emails') {
-            if (state.emailStatus) return Response.json({ message: 'refused' }, { status: state.emailStatus });
-            const login = request.headers.get('Authorization')!.split('user-token-')[1];
-            return Response.json(state.emails ?? [{ email: `${login}@example.com`, primary: true, verified: true }]);
-        }
         if (pathname === '/user') {
             await state.beforeProfile?.();
             const login = request.headers.get('Authorization')!.split('user-token-')[1];
-            return Response.json(profile(githubUsers[login]));
+            const found = profile(githubUsers[login]);
+            return Response.json(state.publicEmail === undefined ? found : { ...found, email: state.publicEmail });
         }
         if (pathname === '/repos/actions/runner/releases') return Response.json(state.releases ?? []);
         const username = pathname.match(/^\/users\/(.+)$/)?.[1]?.toLowerCase();
