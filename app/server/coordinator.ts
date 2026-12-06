@@ -314,7 +314,13 @@ export class Coordinator extends DurableObject<Env> {
             if (login === undefined) continue;
             if (login !== null && login !== name) this.db.update(user).set({ name: login }).where(eq(user.id, id)).run();
             const verdict = login === null ? 'not_member' : await this.organizationMembership(login);
-            if (verdict === 'not_member' && !removeMember(this.db, id)) revoked++;
+            if (verdict !== 'not_member') continue;
+            const [still] = this.db
+                .select({ id: user.id })
+                .from(user)
+                .where(and(eq(user.id, id), eq(user.autoAdmitted, true)))
+                .all();
+            if (still && !removeMember(this.db, id)) revoked++;
         }
         if (revoked) {
             this.liveSockets();
