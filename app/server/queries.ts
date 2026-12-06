@@ -414,7 +414,6 @@ export function readSnapshot(
         productRelease,
         attempt,
         timeZone,
-        failedDeliveries,
     }: {
         limits: Limits;
         app?: { slug: string; owner: string };
@@ -424,7 +423,6 @@ export function readSnapshot(
         productRelease: ProductRelease | null;
         attempt: RunnerAttempt | undefined;
         timeZone: string;
-        failedDeliveries: number;
     }
 ): Snapshot {
     const snapshotAt = new Date().toISOString();
@@ -472,7 +470,7 @@ export function readSnapshot(
                     .map(({ repository, at }) => [repository, at])
             ),
         },
-        health: { status: onboardingHealth(onboarding), lastEventAt, failedDeliveries },
+        health: { status: onboardingHealth(onboarding), lastEventAt },
         limits,
         onboarding,
         liveRunners: sql

@@ -17,6 +17,7 @@ export const liveKeys = {
     runnerOutput: ['runner-output'],
     emailSettings: ['email-settings'],
     emailFailures: ['email-failures'],
+    systemHealth: ['system-health'],
     team: ['team'],
     registeredApp: ['registered-app'],
     appAccess: ['app-access'],

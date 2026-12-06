@@ -76,11 +76,6 @@ export class Mailer {
             .where(eq(user.id, userId))
             .all();
         const { weekly, daily, upgrade } = recipient ?? defaultSubscriptions;
-        const [{ sentAt } = { sentAt: null }] = this.options.db
-            .select({ sentAt: sql<number | null>`max(${emailSends.claimedAt})` })
-            .from(emailSends)
-            .where(eq(emailSends.status, 'sent'))
-            .all();
         return {
             enabled: Boolean(settings?.enabledAt),
             domain: settings?.domain ?? null,
@@ -89,8 +84,16 @@ export class Mailer {
             verified: Boolean(recipient?.verifiedAt),
             suggested,
             subscriptions: { weekly, daily, upgrade },
-            lastSentAt: sentAt === null ? null : new Date(sentAt).toISOString(),
         };
+    }
+
+    lastSentAt(): string | null {
+        const [{ sentAt } = { sentAt: null }] = this.options.db
+            .select({ sentAt: sql<number | null>`max(${emailSends.claimedAt})` })
+            .from(emailSends)
+            .where(eq(emailSends.status, 'sent'))
+            .all();
+        return sentAt === null ? null : new Date(sentAt).toISOString();
     }
 
     saveSender(domain: string, timeZone: string) {

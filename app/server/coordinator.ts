@@ -16,6 +16,7 @@ import { historyRows, type HistoryQuery } from '../lib/search';
 import { liveKeys, publishWindows, type AppLiveKey } from '../lib/live/keys';
 import { sessionEnded, signedOutMessage } from '../lib/live/protocol';
 import { authPath, claimCookie } from '../lib/session';
+import type { SystemHealthData } from '../lib/system-health';
 import { refusals, type Invite, type Member, type MemberSignIn, type Role, type Team, type TeamRefusal } from '../lib/team';
 import { productUpdate, type ProductRelease } from '../lib/product';
 import type { RunnerOutput } from '../lib/runner-log';
@@ -567,8 +568,15 @@ export class Coordinator extends DurableObject<Env> {
             releases: this.ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [],
             productRelease: this.ctx.storage.kv.get<ProductRelease | null>('product_release') ?? null,
             attempt: this.ctx.storage.kv.get<RunnerAttempt>('runner_attempt'),
-            failedDeliveries: Object.keys(this.ctx.storage.kv.get<DeliveryProgress>('deliveries')?.failed ?? {}).length,
         });
+    }
+
+    async systemHealth(): Promise<SystemHealthData> {
+        const { kv } = this.ctx.storage;
+        return {
+            failedDeliveries: Object.keys(kv.get<DeliveryProgress>('deliveries')?.failed ?? {}).length,
+            lastEmailSentAt: this.mailer().lastSentAt(),
+        };
     }
 
     async repositorySource(repoId: number) {
@@ -710,7 +718,7 @@ export class Coordinator extends DurableObject<Env> {
             secret: () => this.authSecret(),
             within: (call) => this.within(call),
             upgrade: () => this.availableUpgrade(),
-            recorded: () => this.publishLive([liveKeys.emailFailures], 'admins'),
+            recorded: () => this.publishLive([liveKeys.emailFailures, liveKeys.systemHealth], 'admins'),
         });
     }
 
@@ -939,6 +947,7 @@ export class Coordinator extends DurableObject<Env> {
             );
         }
         kv.put('deliveries', progress);
+        this.publishLive([liveKeys.systemHealth], 'admins');
     }
 
     protected checkReleases() {
