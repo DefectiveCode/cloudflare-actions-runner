@@ -201,7 +201,7 @@ test('a departed member is removed only if that same user is still auto-admitted
     github.state.beforeMembership = async () => {
         github.state.beforeMembership = undefined;
         github.state.organizationMembers = [];
-        (await storage(runtime)).exec("UPDATE user SET auto_admitted = 0 WHERE name = 'hubot'");
+        await (await storage(runtime)).exec("UPDATE user SET auto_admitted = 0 WHERE name = 'hubot'");
     };
     expect((await authorize(base, 'hubot')).cookie).toBeUndefined();
     expect(await roleOf('hubot')).toBe('viewer');
@@ -213,10 +213,12 @@ test('the daily review deletes the removed member’s sessions and ends their li
     const leaving = (await authorize(base, 'hubot')).cookie!;
     const heard: string[] = [];
     await listenLive(runtime, base, { Cookie: leaving, Origin: base.origin }, (data) => heard.push(data));
-    expect(await total('session', "user_id IN (SELECT id FROM user WHERE name = 'hubot')")).toBe(1);
+    const id = (await team()).members.find(({ name }) => name === 'hubot')!.id;
+    expect(await total('session', `user_id = '${id}'`)).toBe(1);
     github.state.organizationMembers = [];
     expect(await (await coordinator(runtime)).reviewMembers(nextDay())).toBe(1);
-    expect(await total('session', "user_id IN (SELECT id FROM user WHERE name = 'hubot')")).toBe(0);
+    expect(await roleOf('hubot')).toBeUndefined();
+    expect(await total('session', `user_id = '${id}'`)).toBe(0);
     for (let attempt = 0; attempt < 40 && !heard.includes(signedOutMessage); attempt++) await Bun.sleep(50);
     expect(heard).toContain(signedOutMessage);
 });
