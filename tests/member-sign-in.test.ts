@@ -198,9 +198,9 @@ test('a refused sign-in leaves no user, account or session behind', async () => 
 test('a departed member is removed only if that same user is still auto-admitted when the check returns', async () => {
     await enable('viewer');
     expect((await authorize(base, 'hubot')).cookie).toBeDefined();
-    github.state.organizationMembers = [];
     github.state.beforeMembership = async () => {
         github.state.beforeMembership = undefined;
+        github.state.organizationMembers = [];
         (await storage(runtime)).exec("UPDATE user SET auto_admitted = 0 WHERE name = 'hubot'");
     };
     expect((await authorize(base, 'hubot')).cookie).toBeUndefined();
