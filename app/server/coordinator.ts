@@ -567,6 +567,7 @@ export class Coordinator extends DurableObject<Env> {
             releases: this.ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [],
             productRelease: this.ctx.storage.kv.get<ProductRelease | null>('product_release') ?? null,
             attempt: this.ctx.storage.kv.get<RunnerAttempt>('runner_attempt'),
+            failedDeliveries: Object.keys(this.ctx.storage.kv.get<DeliveryProgress>('deliveries')?.failed ?? {}).length,
         });
     }
 

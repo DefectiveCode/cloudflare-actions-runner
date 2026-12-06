@@ -98,9 +98,9 @@ export const history = {
 };
 
 export const health: Record<'needs_setup' | 'connected' | 'verified', Health> = {
-    needs_setup: { status: 'needs_setup', lastEventAt: null },
-    connected: { status: 'connected', lastEventAt: iso(45) },
-    verified: { status: 'verified', lastEventAt: iso(120) },
+    needs_setup: { status: 'needs_setup', lastEventAt: null, failedDeliveries: 0 },
+    connected: { status: 'connected', lastEventAt: iso(45), failedDeliveries: 0 },
+    verified: { status: 'verified', lastEventAt: iso(120), failedDeliveries: 0 },
 };
 
 export function installation(changes: Partial<Installation> = {}): Installation {

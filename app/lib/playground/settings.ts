@@ -13,12 +13,13 @@ export const emailSettings = (changes: Partial<EmailSettings> = {}): EmailSettin
     verified: false,
     suggested: 'octocat@users.noreply.github.com',
     subscriptions: { weekly: true, daily: false, upgrade: true },
+    lastSentAt: null,
     ...changes,
 });
 
 export const emailSaved = emailSettings({ domain: 'runners.example.com', timeZone: 'America/Chicago', address: 'octocat@example.com' });
 
-export const emailDone = emailSettings({ ...emailSaved, enabled: true, verified: true });
+export const emailDone = emailSettings({ ...emailSaved, enabled: true, verified: true, lastSentAt: iso(3 * day) });
 
 export const emailLong = emailSettings({
     enabled: true,

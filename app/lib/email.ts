@@ -36,6 +36,7 @@ export type EmailSettings = Readonly<{
     verified: boolean;
     suggested: string | null;
     subscriptions: Subscriptions;
+    lastSentAt: string | null;
 }>;
 
 export type EmailLink = Readonly<{ address?: string; type?: ReportType }>;

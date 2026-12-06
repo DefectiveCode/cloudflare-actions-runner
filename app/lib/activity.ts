@@ -53,7 +53,11 @@ export type ProblemLaunch = Launch & { stoppedAt: string; stopReason: ProblemRea
 
 export type RunnerState = 'starting' | 'waiting' | 'running' | 'stopping';
 
-export type Health = Readonly<{ status: 'needs_setup' | 'connected' | 'verified'; lastEventAt: string | null }>;
+export type Health = Readonly<{
+    status: 'needs_setup' | 'connected' | 'verified';
+    lastEventAt: string | null;
+    failedDeliveries: number;
+}>;
 
 export type Installation = Readonly<{
     organization: string;
