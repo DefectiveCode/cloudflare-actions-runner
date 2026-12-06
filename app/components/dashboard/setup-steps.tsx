@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { RepositoryLink } from '~/components/app/github-link';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
 import { PermissionCheck } from '~/components/dashboard/app-permissions';
@@ -11,10 +11,13 @@ import { WorkflowBuilder } from '~/components/dashboard/workflow-builder';
 import { Help } from '~/components/dashboard/job-field';
 import { EmailSetupFlow, type EmailSettingsQuery } from '~/components/email/email-setup';
 import { LimitsForm } from '~/components/dashboard/limits-form';
+import { InviteForm, Invites, Members } from '~/components/dashboard/team';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { appEvents, appInstallUrl, appPermissions } from '~/lib/github-app';
+import { registeredAppQuery } from '~/lib/auth';
 import { startInstallation } from '~/lib/snapshot';
+import { teamQuery } from '~/lib/team-actions';
 import type { Installation } from '~/lib/activity';
 import { forks, limitsIntro, type Limits } from '~/lib/limits';
 import type { Onboarding } from '~/lib/onboarding';
@@ -176,7 +179,68 @@ export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () =>
     );
 }
 
-export function TestStep({ firstJob, onContinue }: { firstJob: Onboarding['firstJob']; onContinue: () => void }): ReactNode {
+export function TeamStep({ onContinue }: { onContinue: () => void }): ReactNode {
+    const { data: team } = useQuery(teamQuery());
+    const { data: registered } = useQuery(registeredAppQuery());
+    const invited = (team?.members.length ?? 1) > 1 || (team?.invites.length ?? 0) > 0;
+    return (
+        <>
+            <p className="text-sm">
+                Everyone signs in with GitHub. Invite teammates now, or skip this and do it later under Settings → Team. You can always invite more
+                people later.
+            </p>
+            {registered && <InviteForm app={registered.app} />}
+            {team && (
+                <section aria-label="Team so far" className="space-y-3">
+                    <h3 className="text-sm font-semibold">Team so far</h3>
+                    <Members members={team.members} />
+                    {team.invites.length > 0 && (
+                        <>
+                            <h3 className="text-sm font-semibold">Pending invites</h3>
+                            <Invites invites={team.invites} />
+                        </>
+                    )}
+                </section>
+            )}
+            <div className="flex flex-wrap gap-2">
+                {invited && (
+                    <Button variant="brand" className="min-h-11" onClick={onContinue}>
+                        Continue
+                    </Button>
+                )}
+                <Button variant="outline" className="min-h-11" onClick={onContinue}>
+                    Skip for now
+                </Button>
+            </div>
+        </>
+    );
+}
+
+export function EmailStep({ query, onContinue }: { query: EmailSettingsQuery; onContinue: () => void }): ReactNode {
+    return (
+        <>
+            <p className="text-sm">
+                Get weekly or daily reports on your runners by email, sent from your own Cloudflare account. Skip it now and set it up under Settings
+                → Installation whenever you like.
+            </p>
+            {query.data?.enabled ? (
+                <>
+                    <Complete>Email is on</Complete>
+                    <Button variant="brand" className="min-h-11" onClick={onContinue}>
+                        Continue
+                    </Button>
+                </>
+            ) : (
+                <Button variant="outline" className="min-h-11" onClick={onContinue}>
+                    Skip for now
+                </Button>
+            )}
+            <EmailSetupFlow query={query} recipient />
+        </>
+    );
+}
+
+export function TestStep({ firstJob }: { firstJob: Onboarding['firstJob'] }): ReactNode {
     return (
         <>
             <p className="text-sm">
@@ -188,40 +252,11 @@ export function TestStep({ firstJob, onContinue }: { firstJob: Onboarding['first
             {firstJob === 'succeeded' && (
                 <>
                     <Complete>Installation verified</Complete>
-                    <div className="flex flex-wrap gap-2">
-                        <Button asChild variant="brand" className="min-h-11">
-                            <Link to="/">Go to dashboard</Link>
-                        </Button>
-                        <Button variant="outline" className="min-h-11" onClick={onContinue}>
-                            Set up email reports (optional)
-                        </Button>
-                    </div>
-                </>
-            )}
-        </>
-    );
-}
-
-export function EmailStep({ query }: { query: EmailSettingsQuery }): ReactNode {
-    return (
-        <>
-            <p className="text-sm">
-                Get weekly or daily reports on your runners by email, sent from your own Cloudflare account. Skip it now and set it up under Settings
-                → Installation whenever you like.
-            </p>
-            {query.data?.enabled ? (
-                <>
-                    <Complete>Email is on</Complete>
-                    <Button asChild variant="brand" className="min-h-11">
+                    <Button asChild variant="brand" className="min-h-11 self-start">
                         <Link to="/">Go to dashboard</Link>
                     </Button>
                 </>
-            ) : (
-                <Button asChild variant="outline" className="min-h-11">
-                    <Link to="/">Skip email for now</Link>
-                </Button>
             )}
-            <EmailSetupFlow query={query} recipient />
         </>
     );
 }

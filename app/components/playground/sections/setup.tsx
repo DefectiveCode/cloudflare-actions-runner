@@ -10,7 +10,7 @@ import { CreateAppForm } from '~/components/dashboard/create-app-form';
 import { DemoRunner, Missing, Refused } from '~/components/dashboard/demo-run';
 import { LimitsForm } from '~/components/dashboard/limits-form';
 import { OrganizationStatus, type OrganizationState } from '~/components/dashboard/organization-status';
-import { EmailStep } from '~/components/dashboard/setup-steps';
+import { EmailStep, TeamStep } from '~/components/dashboard/setup-steps';
 import { SetupWizard } from '~/components/dashboard/setup-wizard';
 import { UninstallDialog } from '~/components/dashboard/uninstall-dialog';
 import { UninstallSteps } from '~/components/dashboard/uninstall-steps';
@@ -26,7 +26,18 @@ import { snapshot } from '~/lib/playground/run';
 import { onboardingHealth } from '~/lib/onboarding';
 import { limitsIntro } from '~/lib/limits';
 import { unbroken } from '~/lib/playground/names';
-import { access, demoRepositories, emailDone, emailLong, emailSaved, emailSettings, longApp, registeredApp } from '~/lib/playground/settings';
+import {
+    access,
+    demoRepositories,
+    invites,
+    members,
+    emailDone,
+    emailLong,
+    emailSaved,
+    emailSettings,
+    longApp,
+    registeredApp,
+} from '~/lib/playground/settings';
 import type { EmailSettings } from '~/lib/email';
 import type { AppAccess } from '~/lib/github-app';
 
@@ -86,7 +97,7 @@ const emailStates: readonly (readonly [string, EmailSettings | undefined | Error
 ];
 
 function EmailStepFixture(): ReactNode {
-    return <EmailStep query={useQuery(emailSettingsQuery())} />;
+    return <EmailStep query={useQuery(emailSettingsQuery())} onContinue={() => {}} />;
 }
 
 function Panel({ children }: { children: ReactNode }): ReactNode {
@@ -127,6 +138,25 @@ export function SetupSection(): ReactNode {
                     <Fixtures answers={[[['email-settings'], value]]}>
                         <Panel>
                             <EmailStepFixture />
+                        </Panel>
+                    </Fixtures>
+                </Specimen>
+            ))}
+            {(
+                [
+                    ['only you', { members: members.slice(0, 1), invites: [] }],
+                    ['members and pending invites', { members, invites }],
+                ] as const
+            ).map(([title, team]) => (
+                <Specimen key={title} title={`Setup invite step: ${title}`}>
+                    <Fixtures
+                        answers={[
+                            [['team'], team],
+                            [['registered-app'], registeredApp],
+                        ]}
+                    >
+                        <Panel>
+                            <TeamStep onContinue={() => {}} />
                         </Panel>
                     </Fixtures>
                 </Specimen>
