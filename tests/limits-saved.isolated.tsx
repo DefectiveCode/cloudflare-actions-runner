@@ -4,7 +4,13 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator';
 GlobalRegistrator.register({ url: 'http://127.0.0.1/settings/limits' });
 
 const chain = () => {
-    const builder = { middleware: () => builder, validator: () => builder, server: () => builder, client: () => builder, handler: () => async () => undefined };
+    const builder = {
+        middleware: () => builder,
+        validator: () => builder,
+        server: () => builder,
+        client: () => builder,
+        handler: () => async () => undefined,
+    };
     return builder;
 };
 mock.module('@tanstack/react-start', () => ({
