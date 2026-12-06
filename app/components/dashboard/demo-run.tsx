@@ -1,8 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
-import { External } from '~/components/dashboard/external';
+import { DemoProgress } from '~/components/dashboard/demo-progress';
 import { failingChecks, PermissionFix, PermissionProblem } from '~/components/dashboard/permission-fix';
 import { Button } from '~/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
@@ -11,24 +10,6 @@ import { demoWorkflowPath, type DemoRepository, type DemoRun } from '~/lib/demo'
 import type { AppAccess } from '~/lib/github-app';
 import { demoRepositoriesQuery, runDemo } from '~/lib/demo-actions';
 import { liveKeys } from '~/lib/live/keys';
-import { snapshotQuery } from '~/lib/snapshot';
-
-function Started({ run }: { run: Extract<DemoRun, { state: 'started' }> }): ReactNode {
-    const navigate = useNavigate();
-    const { data: listed } = useQuery({
-        ...snapshotQuery(),
-        select: ({ jobs }) => jobs.some((job) => job.repoId === run.repoId && job.runId === run.runId),
-    });
-    useEffect(() => {
-        if (listed) void navigate({ to: '/runs/$repoId/$runId', params: { repoId: run.repoId, runId: run.runId } });
-    }, [listed, navigate, run]);
-    return (
-        <div role="status" className="text-sm">
-            <p>Demo started. This page opens the run as soon as GitHub reports its first job.</p>
-            <External href={run.url}>Watch it on GitHub</External>
-        </div>
-    );
-}
 
 function Problem({ children }: { children: ReactNode }): ReactNode {
     return (
@@ -97,7 +78,7 @@ function Dispatch({ repositories }: { repositories: readonly DemoRepository[] })
             {run.error && <Problem>{run.error.message}</Problem>}
             {run.data?.state === 'missing' && <Missing repository={repositories.find((own) => own.repoId === repoId)?.repository} />}
             {run.data?.state === 'forbidden' && <Refused access={run.data.access} />}
-            {run.data?.state === 'started' && <Started run={run.data} />}
+            {run.data?.state === 'started' && <DemoProgress run={run.data} onAgain={() => run.reset()} />}
         </>
     );
 }

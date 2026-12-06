@@ -7,6 +7,7 @@ import { SignOutOthers } from '~/components/app/sign-out-others';
 import { TimezonePicker } from '~/components/app/timezone-picker';
 import { ClaimInstallation } from '~/components/dashboard/claim-installation';
 import { CreateAppForm } from '~/components/dashboard/create-app-form';
+import { DemoProgress } from '~/components/dashboard/demo-progress';
 import { DemoRunner, Missing, Refused } from '~/components/dashboard/demo-run';
 import { LimitsForm } from '~/components/dashboard/limits-form';
 import { OrganizationStatus, type OrganizationState } from '~/components/dashboard/organization-status';
@@ -22,7 +23,8 @@ import { Card, CardContent } from '~/components/ui/card';
 import { Fixtures, githubLookups, Reveal, Specimen } from '~/components/playground/kit';
 import type { Answers } from '~/lib/playground/client';
 import { health, installation, limits } from '~/lib/playground/activity';
-import { snapshot } from '~/lib/playground/run';
+import { graphJob, panelJobs, runGraph, snapshot } from '~/lib/playground/run';
+import { liveKeys } from '~/lib/live/keys';
 import { onboardingHealth } from '~/lib/onboarding';
 import { limitsIntro } from '~/lib/limits';
 import { unbroken } from '~/lib/playground/names';
@@ -78,6 +80,21 @@ const wizard = [
     ['Step 4: run a test', { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'running' }, installation(), false],
     ['Step 4: verified', { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'succeeded' }, installation(), false],
 ] as const satisfies readonly (readonly [string, object, object, boolean, AppAccess?])[];
+
+const demoRun = { state: 'started', repoId: 1, runId: 900, url: 'https://github.com/acme/widgets/actions/runs/900' } as const;
+
+const inlineDemos = [
+    ['waiting for GitHub to report its first job', undefined],
+    ['running, with an estimate', runGraph({ status: 'in_progress', conclusion: null }, { unplaced: [panelJobs.running, panelJobs.queued] })],
+    ['succeeded', runGraph({}, { unplaced: [graphJob(1, { name: 'first' }), graphJob(2, { name: 'second' })] })],
+    [
+        'failed',
+        runGraph(
+            { conclusion: 'failure' },
+            { unplaced: [graphJob(1, { name: 'first', conclusion: 'failure' }), graphJob(2, { name: 'second', conclusion: 'skipped' })] }
+        ),
+    ],
+] as const;
 
 const demoStates = [
     ['one repository', demoRepositories.slice(0, 1)],
@@ -157,6 +174,15 @@ export function SetupSection(): ReactNode {
                     >
                         <Panel>
                             <TeamStep onContinue={() => {}} />
+                        </Panel>
+                    </Fixtures>
+                </Specimen>
+            ))}
+            {inlineDemos.map(([title, graph]) => (
+                <Specimen key={title} title={`Demo run inline: ${title}`} note="Stays on the step; Open run and View on GitHub open new tabs.">
+                    <Fixtures answers={[[liveKeys.runGraphFor(demoRun.repoId, demoRun.runId), graph]]}>
+                        <Panel>
+                            <DemoProgress run={demoRun} onAgain={() => {}} />
                         </Panel>
                     </Fixtures>
                 </Specimen>
