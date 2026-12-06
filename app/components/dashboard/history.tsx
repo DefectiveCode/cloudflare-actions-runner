@@ -1,53 +1,44 @@
 import { useMemo, type ReactNode } from 'react';
 import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
-import { Segmented, ToggleButtons } from '~/components/app/segmented';
-import {
-    createColumnHelper,
-    flexRender,
-    getCoreRowModel,
-    getFilteredRowModel,
-    getPaginationRowModel,
-    useReactTable,
-    type ColumnDef,
-    type FilterFn,
-} from '@tanstack/react-table';
+import { Segmented } from '~/components/app/segmented';
+import { createColumnHelper, flexRender, getCoreRowModel, getPaginationRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
 import { Link } from '@tanstack/react-router';
 import { JobBadge } from '~/components/dashboard/job-badge';
 import { Help } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
 import { Card } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
+import { Skeleton } from '~/components/ui/skeleton';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import {
-    changeOutcomes,
-    claimedLaunches,
-    cost,
-    costHelp,
-    historyPeriod,
-    money,
-    result,
-    results,
-    runKey,
-    type Change,
-    type Launch,
-    type Records,
-    type Snapshot,
-} from '~/lib/activity';
-import { clock, commitUrl, duration, pullRequestUrl, quantity, runtime, shortDate } from '~/lib/jobs';
-import { historyViews, type HistoryView } from '~/lib/search';
+import { cost, costHelp, money, result, type Change } from '~/lib/activity';
+import { useDates, type Dates } from '~/lib/dates';
+import { commitUrl, duration, pullRequestUrl, quantity, runtime } from '~/lib/jobs';
+import { historyOutcomes, historyViews, type HistoryJob, type HistoryRows, type HistoryView } from '~/lib/search';
 import { cn } from '~/lib/utils';
-import type { Job } from '~/lib/proof';
-
-type Row = { job: Job; launch: Launch | undefined };
 
 const numeric = ['duration', 'cost', 'seconds'];
-const column = createColumnHelper<Row>();
 
-const oneOf: FilterFn<any> = (row, id, values: string[]) => values.includes(row.getValue(id));
+const primary = ['name', 'key'];
+const column = createColumnHelper<HistoryJob>();
 
-type RunCellProps = { repoId: number; runId: number; jobId?: number; prefix?: ReactNode; label?: string; name?: string; children: ReactNode };
+function runText(job: HistoryJob['job'], snapshotAt: string) {
+    const seconds = runtime(job, snapshotAt);
+    return seconds === null ? 'Not started' : duration(seconds);
+}
 
-function RunCell({ repoId, runId, jobId, prefix, label, name, children }: RunCellProps): ReactNode {
+type RunCellProps = {
+    repoId: number;
+    runId: number;
+    jobId?: number;
+    prefix?: ReactNode;
+    label?: string;
+    name?: string;
+    summary: ReactNode;
+    children: ReactNode;
+};
+
+function RunCell({ repoId, runId, jobId, prefix, label, name, summary, children }: RunCellProps): ReactNode {
     return (
         <div className="flex min-h-14 flex-col items-start justify-center gap-0.5 px-2 [&_a:not([data-primary])]:relative [&_a:not([data-primary])]:z-10">
             <span className="flex flex-wrap items-center gap-x-2 font-semibold">
@@ -65,6 +56,7 @@ function RunCell({ repoId, runId, jobId, prefix, label, name, children }: RunCel
                 </Link>
             </span>
             {children}
+            <span className="flex items-center gap-2 py-0.5 text-xs tabular-nums sm:hidden">{summary}</span>
         </div>
     );
 }
@@ -80,67 +72,85 @@ function GitHubButton({ href, label }: { href: string; label: string }): ReactNo
 }
 
 type CardProps = {
-    filter: string | null;
-    onClearFilter: () => void;
     toggle: ReactNode;
-    selected: readonly string[];
-    onSelectOutcomes: (outcomes: string[]) => void;
+    outcome: string | undefined;
+    onOutcome: (outcome: string | undefined) => void;
+    error?: Error | null;
+    onRetry?: () => void;
 };
 
 type TableCardProps<T> = CardProps & {
     title: string;
     noun: string;
-    data: T[];
+    data: T[] | undefined;
     columns: ColumnDef<T, any>[];
     outcomes: readonly string[];
 };
 
-function TableCard<T>({
-    title,
-    noun,
-    data,
-    columns,
-    outcomes,
-    filter,
-    onClearFilter,
-    toggle,
-    selected,
-    onSelectOutcomes,
-}: TableCardProps<T>): ReactNode {
-    const chosen = selected.filter((outcome) => outcomes.includes(outcome));
-    const columnFilters = useMemo(() => (chosen.length ? [{ id: 'outcome', value: chosen }] : []), [chosen.join()]);
-    const table = useReactTable({
-        data,
+const allOutcomes = 'all';
+
+const noRows: never[] = [];
+
+function Pending({ error, onRetry }: Pick<CardProps, 'error' | 'onRetry'>): ReactNode {
+    if (error) {
+        return (
+            <div role="alert" className="flex flex-wrap items-center gap-3 px-5 py-8 text-sm">
+                <p className="text-destructive">History could not be loaded.</p>
+                <Button variant="outline" size="sm" onClick={onRetry}>
+                    Try again
+                </Button>
+            </div>
+        );
+    }
+    return (
+        <div role="status" aria-label="Loading history" className="space-y-3 px-5 py-5">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+        </div>
+    );
+}
+
+function TableCard<T>({ title, noun, data, columns, outcomes, toggle, outcome, onOutcome, error, onRetry }: TableCardProps<T>): ReactNode {
+    const table = useReactTable<T>({
+        data: data ?? noRows,
         columns,
-        state: { columnFilters },
         getCoreRowModel: getCoreRowModel(),
-        getFilteredRowModel: getFilteredRowModel(),
         getPaginationRowModel: getPaginationRowModel(),
         initialState: { pagination: { pageSize: 10 } },
     });
     return (
-        <Card id="history" role="region" aria-labelledby="history-title" className="gap-0 overflow-hidden py-0">
+        <Card role="region" aria-labelledby="history-title" className="gap-0 overflow-hidden py-0">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4 sm:p-5">
                 <div>
                     <p className="eyebrow">History</p>
                     <h2 id="history-title" className="section-title mt-2">
                         {title}
                     </h2>
-                    {filter && <p className="text-muted-foreground mt-2 text-xs">Matches from all {historyPeriod} days, not just the range above.</p>}
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
                     {toggle}
-                    {filter && (
-                        <Button variant="secondary" className="h-auto min-h-10 max-w-full whitespace-normal" onClick={onClearFilter}>
-                            <span className="min-w-0 wrap-anywhere">{filter}</span>
-                            <span className="sr-only">, remove filter</span>
-                            <Icon name="xmark" size={12} />
-                        </Button>
-                    )}
-                    <ToggleButtons label="Outcome" values={chosen} options={outcomes} onChange={onSelectOutcomes} />
+                    <Select
+                        value={outcome && outcomes.includes(outcome) ? outcome : allOutcomes}
+                        onValueChange={(value) => onOutcome(value === allOutcomes ? undefined : value)}
+                    >
+                        <SelectTrigger aria-label="Outcome" className="bg-card min-w-40 data-[size=default]:h-10.5 max-sm:min-w-0 max-sm:flex-1">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value={allOutcomes}>All outcomes</SelectItem>
+                            {outcomes.map((option) => (
+                                <SelectItem key={option} value={option}>
+                                    {option}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
                 </div>
             </div>
-            {table.getRowModel().rows.length ? (
+            {!data ? (
+                <Pending error={error} onRetry={onRetry} />
+            ) : table.getRowModel().rows.length ? (
                 <Table containerProps={{ role: 'region', 'aria-label': title, tabIndex: 0, className: 'focus-visible:-outline-offset-2' }}>
                     <TableHeader className="bg-muted">
                         {table.getHeaderGroups().map((group) => (
@@ -149,7 +159,10 @@ function TableCard<T>({
                                     <TableHead
                                         key={header.id}
                                         data-numeric={numeric.includes(header.column.id) || undefined}
-                                        className="text-muted-foreground px-3 text-xs font-semibold tracking-wide uppercase first:ps-5 last:pe-5 data-[numeric]:text-right"
+                                        className={cn(
+                                            'text-muted-foreground px-3 text-xs font-semibold tracking-wide uppercase first:ps-5 last:pe-5 data-[numeric]:text-right',
+                                            !primary.includes(header.column.id) && 'max-sm:hidden'
+                                        )}
                                     >
                                         {flexRender(header.column.columnDef.header, header.getContext())}
                                     </TableHead>
@@ -166,7 +179,11 @@ function TableCard<T>({
                                 {row.getVisibleCells().map((cell) => (
                                     <TableCell
                                         key={cell.id}
-                                        className={cn('px-3 first:ps-3 last:pe-5', numeric.includes(cell.column.id) && 'text-right tabular-nums')}
+                                        className={cn(
+                                            'px-3 first:ps-3 last:pe-5',
+                                            numeric.includes(cell.column.id) && 'text-right tabular-nums',
+                                            primary.includes(cell.column.id) ? 'whitespace-normal' : 'max-sm:hidden'
+                                        )}
                                     >
                                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                                     </TableCell>
@@ -176,16 +193,11 @@ function TableCard<T>({
                     </TableBody>
                 </Table>
             ) : (
-                <p className="text-muted-foreground px-5 py-8 text-sm">
-                    {filter
-                        ? `Nothing in the last ${historyPeriod} days matches this selection. Open older jobs from search.`
-                        : 'Nothing matches this selection.'}
-                </p>
+                <p className="text-muted-foreground px-5 py-8 text-sm">Nothing matches this selection.</p>
             )}
             <nav aria-label="History pages" className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5">
                 <p role="status" className="text-muted-foreground text-xs tabular-nums">
-                    {quantity(table.getFilteredRowModel().rows.length, noun)} · page {table.getState().pagination.pageIndex + 1} of{' '}
-                    {Math.max(table.getPageCount(), 1)}
+                    {quantity(data?.length ?? 0, noun)} · page {table.getState().pagination.pageIndex + 1} of {Math.max(table.getPageCount(), 1)}
                 </p>
                 <div className="flex gap-2">
                     <Button variant="outline" className="min-h-10" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>
@@ -202,26 +214,31 @@ function TableCard<T>({
     );
 }
 
-type JobTableProps = CardProps & { records: Records; runs: Snapshot['runs']; snapshotAt: string };
+type JobTableProps = CardProps & { rows: HistoryRows | undefined };
 
-function JobTable({ records, runs, snapshotAt, ...card }: JobTableProps): ReactNode {
-    const data = useMemo(() => {
-        const claimed = claimedLaunches(records.launches);
-        return records.jobs
-            .filter((job) => job.status === 'completed')
-            .map((job) => ({ job, launch: claimed.get(job.id) }))
-            .reverse();
-    }, [records]);
+function JobTable({ rows, ...card }: JobTableProps): ReactNode {
+    const { shortDate, clock } = useDates();
+    const snapshotAt = rows?.snapshotAt ?? '';
     const columns = useMemo(
         () => [
             column.accessor((row) => row.job.name, {
                 id: 'name',
                 header: 'Job',
                 cell: ({ row }) => {
-                    const { job } = row.original;
-                    const pullRequest = runs[runKey(job)].pullRequest;
+                    const { job, pullRequest } = row.original;
                     return (
-                        <RunCell repoId={job.repoId} runId={job.runId} jobId={job.id} label={job.name}>
+                        <RunCell
+                            repoId={job.repoId}
+                            runId={job.runId}
+                            jobId={job.id}
+                            label={job.name}
+                            summary={
+                                <>
+                                    <JobBadge result={result(job, row.original.launch)} compact />
+                                    {runText(job, snapshotAt)} · {money(cost(row.original.launch, snapshotAt))}
+                                </>
+                            }
+                        >
                             <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 font-mono text-xs">
                                 <RepositoryLink repository={job.repository} /> · {shortDate(job.createdAt)} {clock(job.createdAt)}
                             </span>
@@ -236,16 +253,12 @@ function JobTable({ records, runs, snapshotAt, ...card }: JobTableProps): ReactN
             column.accessor((row) => result(row.job, row.launch), {
                 id: 'outcome',
                 header: 'Outcome',
-                filterFn: oneOf,
                 cell: ({ getValue }) => <JobBadge result={getValue()} />,
             }),
             column.display({
                 id: 'duration',
                 header: 'Duration',
-                cell: ({ row }) => {
-                    const seconds = runtime(row.original.job, snapshotAt);
-                    return <span className="tabular-nums">{seconds === null ? 'Not started' : duration(seconds)}</span>;
-                },
+                cell: ({ row }) => <span className="tabular-nums">{runText(row.original.job, snapshotAt)}</span>,
             }),
             column.display({
                 id: 'cost',
@@ -263,14 +276,14 @@ function JobTable({ records, runs, snapshotAt, ...card }: JobTableProps): ReactN
                 cell: ({ row }) => <GitHubButton href={row.original.job.htmlUrl} label={`View ${row.original.job.name} on GitHub`} />,
             }),
         ],
-        [runs, snapshotAt]
+        [snapshotAt, shortDate, clock]
     );
-    return <TableCard title="Recent jobs" noun="job" data={data} columns={columns} outcomes={results} {...card} />;
+    return <TableCard title="Recent jobs" noun="job" data={rows?.jobs} columns={columns} outcomes={historyOutcomes.jobs} {...card} />;
 }
 
 const change = createColumnHelper<Change>();
 
-const changeColumns = [
+const changeColumns = ({ shortDate, clock }: Dates) => [
     change.accessor('key', {
         header: 'Pull request or branch',
         cell: ({ row }) => {
@@ -288,6 +301,12 @@ const changeColumns = [
                     }
                     label={pullRequest?.title}
                     name={pullRequest?.title ? undefined : `Latest run on ${branch}`}
+                    summary={
+                        <>
+                            <JobBadge result={row.original.outcome} compact />
+                            {duration(row.original.seconds)}
+                        </>
+                    }
                 >
                     <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 font-mono text-xs">
                         <RepositoryLink repository={repository} /> · <CommitLink repository={repository} sha={sha} /> ·{' '}
@@ -300,7 +319,7 @@ const changeColumns = [
             );
         },
     }),
-    change.accessor('outcome', { header: 'Outcome', filterFn: oneOf, cell: ({ getValue }) => <JobBadge result={getValue()} /> }),
+    change.accessor('outcome', { header: 'Outcome', cell: ({ getValue }) => <JobBadge result={getValue()} /> }),
     change.accessor('seconds', { header: 'Job time', cell: ({ getValue }) => <span className="tabular-nums">{duration(getValue())}</span> }),
     change.display({
         id: 'github',
@@ -320,20 +339,22 @@ const changeColumns = [
     }),
 ];
 
-type HistoryProps = JobTableProps & Omit<CardProps, 'toggle'> & { view: HistoryView; onViewChange: (view: HistoryView) => void; changes: Change[] };
+type HistoryProps = Omit<JobTableProps, 'toggle'> & { view: HistoryView; onViewChange: (view: HistoryView) => void };
 
-export function History({ view, onViewChange, changes, records, runs, snapshotAt, ...card }: Omit<HistoryProps, 'toggle'>): ReactNode {
+export function History({ view, onViewChange, rows, ...card }: HistoryProps): ReactNode {
+    const dates = useDates();
+    const columns = useMemo(() => changeColumns(dates), [dates]);
     const toggle = <Segmented label="History view" value={view} options={historyViews} onChange={onViewChange} />;
     return view === 'jobs' ? (
-        <JobTable key={view} records={records} runs={runs} snapshotAt={snapshotAt} toggle={toggle} {...card} />
+        <JobTable key={view} rows={rows} toggle={toggle} {...card} />
     ) : (
         <TableCard
             key={view}
             title="Recent pull requests"
             noun="row"
-            data={changes}
-            columns={changeColumns}
-            outcomes={changeOutcomes}
+            data={rows?.changes}
+            columns={columns}
+            outcomes={historyOutcomes.pulls}
             toggle={toggle}
             {...card}
         />

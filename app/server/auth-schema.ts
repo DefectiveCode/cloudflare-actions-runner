@@ -23,6 +23,7 @@ export const user = sqliteTable(
         emailVerified: integer('email_verified', { mode: 'boolean' }).default(false).notNull(),
         image: text(),
         contactEmail: text('contact_email'),
+        timezone: text(),
         role: text({ enum: roles }).default('viewer').notNull(),
         createdAt: createdAt(),
         updatedAt: updatedAt(),

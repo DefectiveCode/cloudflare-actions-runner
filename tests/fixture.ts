@@ -80,6 +80,9 @@ export class AdmissionCoordinator extends TestCoordinator {
     protected duringDelete?: () => Promise<void>;
     protected holdingDelete?: PromiseWithResolvers<void>;
     protected holding?: PromiseWithResolvers<void>;
+    protected releaseChecks = 0;
+    protected failingReleases = false;
+    protected holdingReleases?: PromiseWithResolvers<void>;
     protected removals?: string[];
     protected checkRequests: CheckRequest[] = [];
     protected checkOutcomes: ('refused' | 'error' | 'sent')[] = [];
@@ -109,6 +112,12 @@ export class AdmissionCoordinator extends TestCoordinator {
         },
         queuedJobs: async () => [],
         findUser: async () => null,
+        runnerReleases: async () => {
+            this.releaseChecks++;
+            if (this.holdingReleases) await this.holdingReleases.promise;
+            if (this.failingReleases) throw new Error('Releases unavailable');
+            return [{ version: '999.0.0', publishedAt: new Date().toISOString() }];
+        },
         access: async () => ({ checks: [], installationUrl: '' }),
         publishCheck: async (request) => {
             this.checkRequests.push(request);
@@ -127,6 +136,35 @@ export class AdmissionCoordinator extends TestCoordinator {
         const names = this.ctx.storage.sql.exec<{ name: string }>('SELECT name FROM launches').toArray();
         const running = await Promise.all(names.map(({ name }) => this.env.RUNNERS.getByName(name).isRunning()));
         return running.filter(Boolean).length;
+    }
+
+    async failReleases() {
+        this.failingReleases = true;
+    }
+
+    async holdReleases() {
+        this.holdingReleases = Promise.withResolvers();
+    }
+
+    async releaseReleases() {
+        this.holdingReleases!.resolve();
+        this.holdingReleases = undefined;
+    }
+
+    async releasesSettled() {
+        await (this as unknown as { checkingReleases?: Promise<void> }).checkingReleases;
+    }
+
+    async releaseCheckDueIn() {
+        return this.ctx.storage.kv.get<number>('releases_next_check')! - Date.now();
+    }
+
+    async expireReleaseCheck() {
+        this.ctx.storage.kv.put('releases_next_check', 0);
+    }
+
+    async releaseCheckCount() {
+        return this.releaseChecks;
     }
 
     async watchRemovals() {

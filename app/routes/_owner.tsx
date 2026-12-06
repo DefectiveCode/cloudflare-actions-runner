@@ -3,6 +3,7 @@ import { createFileRoute, Outlet } from '@tanstack/react-router';
 import { signedInMember } from '~/lib/auth';
 import { useLiveUpdates } from '~/lib/live';
 import { limitsQuery } from '~/lib/snapshot';
+import { useDetectedTimezone } from '~/lib/use-timezone';
 
 export const Route = createFileRoute('/_owner')({
     beforeLoad: signedInMember,
@@ -12,5 +13,6 @@ export const Route = createFileRoute('/_owner')({
 
 function Owner(): ReactNode {
     useLiveUpdates();
+    useDetectedTimezone();
     return <Outlet />;
 }

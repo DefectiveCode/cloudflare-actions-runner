@@ -1,6 +1,7 @@
 import { maxBy } from 'es-toolkit';
 import { conclusions, type PullRequest } from './activity';
 import type { Estimate } from './estimate';
+import { rerunConclusions } from './jobs';
 
 export type NodeKind = 'job' | 'matrix' | 'reusable';
 
@@ -64,7 +65,7 @@ export type RunGraph = Readonly<{
     reason: string | null;
 }>;
 
-const conclusionPrecedence = ['failure', 'timed_out', 'startup_failure', 'cancelled', 'action_required', 'success'];
+const conclusionPrecedence = [...rerunConclusions, 'action_required', 'success'];
 
 function rank({ name, pattern, kind }: NodeDefinition, job: string) {
     const tier = (value: number, length: number) => value * 10_000 + length;
@@ -132,6 +133,12 @@ export function displayState({ status, conclusion }: { status: string; conclusio
     if (status === 'in_progress') return 'running';
     return status === 'starting' || status === 'waiting' || status === 'not_run' ? status : 'queued';
 }
+
+export const preferredJob = (jobs: readonly GraphJob[]) =>
+    jobs.find((job) => displayState(job) === 'failed') ?? jobs.find(({ status }) => status === 'in_progress') ?? jobs[0];
+
+export const childName = (node: Pick<GraphNode, 'name'>, { name }: Pick<GraphJob, 'name'>) =>
+    (name.startsWith(`${node.name} `) && name.slice(node.name.length).replace(/^\s*(\/\s*)?/, '')) || name;
 
 export const nodeState = (node: GraphNode): DisplayState => (node.jobs.some((job) => displayState(job) === 'failed') ? 'failed' : displayState(node));
 

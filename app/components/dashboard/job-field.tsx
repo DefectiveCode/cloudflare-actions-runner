@@ -23,16 +23,20 @@ export function useTapToggle() {
     };
 }
 
-export function Help({ field, children }: { field: string; children: ReactNode }): ReactNode {
+type HelpProps = { field: string; icon?: string; className?: string; children: ReactNode };
+
+export function Help({ field, icon = 'circle-info', className, children }: HelpProps): ReactNode {
     const tap = useTapToggle();
     return (
         <Tooltip open={tap.open} onOpenChange={tap.setOpen}>
             <TooltipTrigger asChild>
-                <Button type="button" variant="ghost" size="icon-xs" aria-label={`About ${field}`} {...tap.triggerProps}>
-                    <Icon name="circle-info" size={12} />
+                <Button type="button" variant="ghost" size="icon-xs" aria-label={`About ${field}`} className={className} {...tap.triggerProps}>
+                    <Icon name={icon} size={12} />
                 </Button>
             </TooltipTrigger>
-            <TooltipContent className="w-64 px-3 py-2 text-xs font-normal">{children}</TooltipContent>
+            <TooltipContent className="w-64 max-w-[calc(100vw-2rem)] px-3 py-2 text-xs font-normal" onMouseDown={(event) => event.preventDefault()}>
+                {children}
+            </TooltipContent>
         </Tooltip>
     );
 }

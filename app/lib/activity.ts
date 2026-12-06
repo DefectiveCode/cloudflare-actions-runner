@@ -1,4 +1,6 @@
-import { countBy, groupBy, sortBy } from 'es-toolkit';
+import { TZDate } from '@date-fns/tz';
+import { addDays, startOfDay, subDays } from 'date-fns';
+import { countBy, groupBy, range, sortBy } from 'es-toolkit';
 import { z } from 'zod';
 import type { Estimate } from './estimate';
 import type { DisplayState } from './graph';
@@ -7,6 +9,7 @@ import { elapsedMs } from './jobs';
 import type { Limits } from './limits';
 import type { Onboarding } from './onboarding';
 import type { Job } from './proof';
+import type { RunnerSupport } from './runner-version';
 
 export const problemReasons = {
     failed_to_start: {
@@ -52,6 +55,7 @@ export type Installation = Readonly<{
     appSlug: string | null;
     repositories: readonly string[];
     runnerVersion: string;
+    runnerSupport: RunnerSupport | null;
     lastJobs: Readonly<Record<string, string>>;
 }>;
 
@@ -80,6 +84,8 @@ export type Workflow = Readonly<{ runId: number; name: string; state: DisplaySta
 
 export type Snapshot = Readonly<{
     snapshotAt: string;
+    timeZone: string;
+    series: Readonly<Partial<Record<Period, readonly Bucket[]>>>;
     installation: Installation;
     health: Health;
     limits: Readonly<Limits>;
@@ -181,8 +187,8 @@ export const boardShows = [
 ] as const;
 
 export const boardGroups = [
-    ['pr', 'By PR'],
-    ['job', 'By job'],
+    ['pr', 'By PR', 'PR'],
+    ['job', 'By job', 'Job'],
 ] as const;
 
 export type BoardQuery = Readonly<{ show: (typeof boardShows)[number][0]; group: (typeof boardGroups)[number][0]; page: number }>;
@@ -269,13 +275,16 @@ export const periodSchema = z.object({ days: z.literal(periods) });
 
 export type Records = Readonly<{ jobs: readonly Job[]; launches: readonly Launch[] }>;
 
-export const periodStart = (snapshotAt: string, days: number) =>
-    new Date(Date.parse(`${snapshotAt.slice(0, 10)}T00:00:00Z`) - (days - 1) * 86_400_000).toISOString();
+export const periodStart = (snapshotAt: string, days: number, timeZone: string) =>
+    new Date(startOfDay(subDays(new TZDate(Date.parse(snapshotAt), timeZone), days - 1)).getTime()).toISOString();
 
 const jobTime = (job: Job, claimed: ReturnType<typeof claimedLaunches>) => claimed.get(job.id)?.launchedAt ?? job.createdAt;
 
-export function periodRecords({ jobs, launches, snapshotAt }: Snapshot, days: number): Records {
-    const from = periodStart(snapshotAt, days);
+export function periodRecords(
+    { jobs, launches, snapshotAt, timeZone }: Pick<Snapshot, 'jobs' | 'launches' | 'snapshotAt' | 'timeZone'>,
+    days: number
+): Records {
+    const from = periodStart(snapshotAt, days, timeZone);
     const claimed = claimedLaunches(launches);
     const within = (time: string) => time >= from && time <= snapshotAt;
     return {
@@ -299,18 +308,24 @@ export function summarize({ jobs, launches }: Records, snapshotAt: string) {
     };
 }
 
-export function buckets({ jobs, launches }: Records, snapshotAt: string, days: number) {
-    const hourly = days === 1;
-    const step = hourly ? 3_600_000 : 86_400_000;
-    const length = hourly ? 13 : 10;
-    const count = hourly ? Number(snapshotAt.slice(11, 13)) + 1 : days;
+export type Bucket = ReturnType<typeof summarize> & { at: string };
+
+const hour = 3_600_000;
+
+export function buckets({ jobs, launches }: Records, snapshotAt: string, days: number, timeZone: string): Bucket[] {
+    const from = periodStart(snapshotAt, days, timeZone);
+    const first = new TZDate(Date.parse(from), timeZone);
+    const starts =
+        days === 1
+            ? range(Date.parse(from), Date.parse(snapshotAt) + 1, hour)
+            : range(days).map((index) => startOfDay(addDays(first, index)).getTime());
     const claimed = claimedLaunches(launches);
-    return Array.from({ length: count }, (_, index) => {
-        const at = new Date(Date.parse(snapshotAt) - (count - 1 - index) * step).toISOString();
-        const key = at.slice(0, length);
-        const own = jobs.filter((job) => jobTime(job, claimed).startsWith(key));
+    return starts.map((start, index) => {
+        const end = starts[index + 1] ?? Infinity;
+        const within = (time: string) => Date.parse(time) >= start && Date.parse(time) < end;
+        const own = jobs.filter((job) => within(jobTime(job, claimed)));
         const outcomes = summarize({ jobs: own, launches: own.flatMap((job) => claimed.get(job.id) ?? []) }, snapshotAt);
-        const opened = launches.filter((launch) => launch.launchedAt.startsWith(key));
-        return { at, ...outcomes, problems: opened.filter(isProblem).length, cost: totalCost(opened, snapshotAt) };
+        const opened = launches.filter((launch) => within(launch.launchedAt));
+        return { at: new Date(start).toISOString(), ...outcomes, problems: opened.filter(isProblem).length, cost: totalCost(opened, snapshotAt) };
     });
 }

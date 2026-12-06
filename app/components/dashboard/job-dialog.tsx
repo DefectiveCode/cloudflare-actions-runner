@@ -1,19 +1,21 @@
 import type { ReactNode } from 'react';
-import { BranchLink, CommitLink, RepositoryLink } from '~/components/app/github-link';
 import { DetailDialog, Section, type DetailControl } from '~/components/dashboard/detail-dialog';
 import { JobBadge } from '~/components/dashboard/job-badge';
+import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
 import { Field, Help, Truncated } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
 import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
 import { conclusions, cost, costHelp, money, result, type Launch, type PullRequest } from '~/lib/activity';
 import { instanceSpec, profileText } from '~/lib/cloudflare';
-import { duration, outcome, pullRequestUrl, runtime, secondsBetween, shortRefs, started, utc, wait } from '~/lib/jobs';
+import { duration, outcome, runtime, secondsBetween, shortRefs, started, wait } from '~/lib/jobs';
+import { useDates } from '~/lib/dates';
 import type { Job } from '~/lib/proof';
 
 type JobDialogProps = DetailControl & { job: Job; pullRequest: PullRequest | undefined; launch: Launch | undefined; snapshotAt: string };
 
 export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: JobDialogProps): ReactNode {
+    const { dateTime } = useDates();
     const run = runtime(job, snapshotAt);
     const start = started(job) ? job.startedAt : null;
     const canceled = conclusions[job.conclusion!] === 'Canceled';
@@ -23,11 +25,11 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: 
           ? ['In queue before cancellation', 'Time from GitHub queuing the job until it was canceled. No runner started it.']
           : ['Time in queue', 'Time since GitHub queued the job. No runner started it.'];
     const timeline = [
-        ['Queued', utc(job.createdAt), 'When GitHub queued the job.'],
-        ['Started', start ? utc(start) : 'Not started', 'When a runner started the job.'],
+        ['Queued', dateTime(job.createdAt), 'When GitHub queued the job.'],
+        ['Started', start ? dateTime(start) : 'Not started', 'When a runner started the job.'],
         [
             canceled ? 'Canceled' : 'Finished',
-            job.completedAt ? utc(job.completedAt) : 'Not finished',
+            job.completedAt ? dateTime(job.completedAt) : 'Not finished',
             canceled ? 'When GitHub recorded the job as canceled.' : 'When GitHub recorded the job as complete.',
         ],
     ] as const;
@@ -48,28 +50,20 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: 
             <Section title="Overview">
                 <dl className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
                     <Field label="Repository" help="The GitHub repository whose workflow queued this job.">
-                        <RepositoryLink repository={job.repository} />
+                        <RepositoryLink repository={job.repository} truncate />
                     </Field>
                     <Field label="Branch" help="The branch the workflow ran against.">
-                        <BranchLink repository={job.repository} branch={job.branch} />
+                        <BranchLink repository={job.repository} branch={job.branch} truncate />
                     </Field>
                     <Field label="Pull request" help="The pull request GitHub linked to this workflow run, if any." className="sm:col-span-2">
                         {pullRequest ? (
-                            <a
-                                href={pullRequestUrl(job.repository, pullRequest.number)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 underline underline-offset-4"
-                            >
-                                #{pullRequest.number} {pullRequest.title}
-                                <Icon name="arrow-up-right-from-square" size={11} />
-                            </a>
+                            <PullRequestLink repository={job.repository} number={pullRequest.number} title={pullRequest.title} truncate />
                         ) : (
                             'None'
                         )}
                     </Field>
                     <Field label="Commit" help="The commit the run checked out, shown as its first seven characters.">
-                        <CommitLink repository={job.repository} sha={job.headSha} />
+                        <CommitLink repository={job.repository} sha={job.headSha} truncate />
                     </Field>
                     <Field label="Trigger" help="The GitHub event that started the run, and the account behind it.">
                         <Truncated value={`${job.event} by ${job.actor}`} />

@@ -11,7 +11,7 @@ export function parseLog(log: string): LogEntry[] {
         .replace(/^\uFEFF/, '')
         .trimEnd()
         .split(/\r?\n/)) {
-        const [, time = '', rest = raw] = raw.match(/^\d{4}-\d\d-\d\dT(\d\d:\d\d:\d\d)(?:\.\d+)?Z ?(.*)$/) ?? [];
+        const [, time = '', rest = raw] = raw.match(/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z) ?(.*)$/) ?? [];
         const [, marker, text = rest] = rest.match(/^##\[(group|endgroup|command|error|warning)\](.*)$/) ?? [];
         if (marker === 'group') {
             group = { time, title: text, lines: [] };

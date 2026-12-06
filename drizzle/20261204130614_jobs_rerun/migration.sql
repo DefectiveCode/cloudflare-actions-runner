@@ -1,0 +1,1 @@
+CREATE INDEX `jobs_rerun` ON `jobs` (`repo_id`,`run_id`) WHERE attempt > 1;

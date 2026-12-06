@@ -1,0 +1,32 @@
+import { expect, test } from 'bun:test';
+import { runnerSupport } from '../app/lib/runner-version';
+
+const day = 86_400_000;
+const start = Date.parse('2026-09-01T00:00:00Z');
+const at = (days: number) => new Date(start + days * day).toISOString();
+const release = (version: string, days: number) => ({ version, publishedAt: at(days) });
+
+test('no release list means no verdict, and the newest version is current with no deadline', () => {
+    expect(runnerSupport('2.338.2', [], at(0))).toBeNull();
+    expect(runnerSupport('2.338.2', [release('2.338.2', 0), release('2.338.0', -20)], at(400))).toEqual({
+        state: 'current',
+        latest: '2.338.2',
+        deadline: null,
+    });
+});
+
+test('a newer release within seven days of the installed one stays current, and an eighth day warns', () => {
+    const verdict = (gap: number) => runnerSupport('2.338.2', [release('2.339.0', gap), release('2.338.2', 0)], at(gap));
+    expect(verdict(7)).toMatchObject({ state: 'current', latest: '2.339.0' });
+    expect(verdict(8)).toMatchObject({ state: 'behind', latest: '2.339.0' });
+});
+
+test('support ends 63 days after the first newer release, even when later ones are fresh', () => {
+    const releases = [release('2.340.0', 70), release('2.339.0', 10), release('2.338.2', 0)];
+    expect(runnerSupport('2.338.2', releases, at(73))).toEqual({ state: 'behind', latest: '2.340.0', deadline: at(73) });
+    expect(runnerSupport('2.338.2', releases, at(74))).toMatchObject({ state: 'unsupported' });
+});
+
+test('versions compare numerically and a version missing from the list warns', () => {
+    expect(runnerSupport('2.99.0', [release('2.100.0', 0)], at(1))).toMatchObject({ state: 'behind', latest: '2.100.0' });
+});

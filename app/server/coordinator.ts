@@ -1,7 +1,7 @@
 import type { EmitterWebhookEvent } from '@octokit/webhooks';
 import { parseCookies } from 'better-auth/cookies';
 import { DurableObject } from 'cloudflare:workers';
-import { and, eq, gt, sql as query } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql as query } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/durable-sqlite';
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator';
 import { throttle } from 'es-toolkit';
@@ -10,8 +10,10 @@ import { parseLabel, retryableReasons, type Profile, type StopReason } from '../
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
 import { appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
-import { authPath, changedMessage, claimCookie, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
+import { historyRows, type HistoryQuery } from '../lib/search';
+import { authPath, changedMessage, claimCookie, profileMessage, sessionEnded, signedOutMessage, type RunSignal } from '../lib/session';
 import type { Invite, Member, Role, TeamRefusal } from '../lib/team';
+import type { RunnerRelease } from '../lib/runner-version';
 import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { invite, rateLimit, session, user, verification } from './auth-schema';
@@ -33,6 +35,8 @@ const backoffCapMs = 5 * 60 * 1000;
 const broadcastWindowMs = 100;
 const runSignalWindowMs = 1000;
 const githubStateMs = 60 * 60 * 1000;
+const releaseCheckMs = 24 * 60 * 60 * 1000;
+const releaseRetryMs = 60 * 60 * 1000;
 const advanceJob = `DO UPDATE SET status = excluded.status, conclusion = excluded.conclusion, started_at = excluded.started_at,
     completed_at = excluded.completed_at, runner_id = COALESCE(excluded.runner_id, jobs.runner_id), queued_since = COALESCE(excluded.queued_since, jobs.queued_since)
 WHERE instr('waiting queued in_progress completed', excluded.status) > instr('waiting queued in_progress completed', jobs.status)`;
@@ -145,6 +149,7 @@ export class Coordinator extends DurableObject<Env> {
     protected launching = new Map<string, Promise<void>>();
     protected passing?: Promise<void>;
     protected publishing?: Promise<void>;
+    protected checkingReleases?: Promise<void>;
     protected unpublished = false;
     protected draining?: Promise<Uninstalled>;
     protected changed = throttle(() => this.broadcast(), broadcastWindowMs, { edges: ['trailing'] });
@@ -192,8 +197,29 @@ export class Coordinator extends DurableObject<Env> {
     async member(cookie: string, origin: string): Promise<Member | null> {
         const found = await this.authFor(origin).api.getSession({ headers: new Headers({ cookie }) });
         if (!found) return null;
-        const { id, name, image, role } = found.user;
-        return { id, name, image: image ?? null, role: role as Role, sessionId: found.session.id };
+        const { id, name, image, role, timezone } = found.user;
+        return { id, name, image: image ?? null, role: role as Role, timezone: timezone ?? null, sessionId: found.session.id };
+    }
+
+    async saveTimezone(userId: string, timezone: string, detected: boolean) {
+        const saved = this.db
+            .update(user)
+            .set({ timezone })
+            .where(and(eq(user.id, userId), detected ? isNull(user.timezone) : undefined))
+            .returning({ id: user.id })
+            .all();
+        if (!saved.length) return;
+        const own = new Set(
+            this.db
+                .select({ id: session.id })
+                .from(session)
+                .where(eq(session.userId, userId))
+                .all()
+                .map(({ id }) => id)
+        );
+        for (const socket of this.liveSockets()) {
+            if (own.has(this.ctx.getTags(socket)[0])) socket.send(profileMessage);
+        }
     }
 
     async claimant(cookie: string) {
@@ -376,13 +402,15 @@ export class Coordinator extends DurableObject<Env> {
         return this.currentSettings();
     }
 
-    async snapshot(days: number) {
+    async snapshot(days: number, timeZone = 'UTC') {
         const app = this.app();
         return readSnapshot(this.ctx.storage.sql, days, {
+            timeZone,
             limits: this.currentSettings(),
             app: app && { slug: app.slug, owner: app.owner },
             installed: this.ctx.storage.kv.get<string[]>('installed_repositories') ?? [],
             limitsConfirmed: this.ctx.storage.kv.get('settings') !== undefined,
+            releases: this.ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [],
         });
     }
 
@@ -430,6 +458,10 @@ export class Coordinator extends DurableObject<Env> {
 
     async board(query: BoardQuery) {
         return boardPage(await this.snapshot(1), new Date().toISOString(), query);
+    }
+
+    async history(query: HistoryQuery, timeZone: string) {
+        return historyRows(await this.snapshot(query.days, timeZone), query);
     }
 
     async search(query: string) {
@@ -605,7 +637,7 @@ export class Coordinator extends DurableObject<Env> {
     protected async drain(): Promise<Uninstalled> {
         const { kv, sql } = this.ctx.storage;
         kv.put('uninstalling', true);
-        await Promise.allSettled([this.passing, this.publishing, ...this.launching.values()]);
+        await Promise.allSettled([this.passing, this.publishing, this.checkingReleases, ...this.launching.values()]);
         const live = sql.exec<{ name: string; stop_by: number }>('SELECT name, stop_by FROM launches WHERE stopped_at IS NULL').toArray();
         await settleOrThrow(live.map(({ name, stop_by }) => this.within(this.env.RUNNERS.getByName(name).stop(stop_by))));
         if (this.app()?.installation_id) {
@@ -634,11 +666,32 @@ export class Coordinator extends DurableObject<Env> {
         await this.arm();
         await this.maintain(decisions);
         pruneChecks(this.ctx.storage);
+        if (tickDue) this.checkReleases();
         if (tickDue)
             await this.backfillQueued(() => this.within(this.github.queuedJobs())).catch((error) => console.error('Backfill skipped', error));
         await this.reconcile();
         kv.delete('recovery_at');
         await this.arm();
+    }
+
+    protected checkReleases() {
+        const { kv } = this.ctx.storage;
+        if (this.checkingReleases || Date.now() < (kv.get<number>('releases_next_check') ?? 0)) return;
+        this.checkingReleases = this.within(this.github.runnerReleases())
+            .then(
+                (releases) => {
+                    kv.put('runner_releases', releases);
+                    kv.put('releases_next_check', Date.now() + releaseCheckMs);
+                    this.changed();
+                },
+                (error) => {
+                    kv.put('releases_next_check', Date.now() + releaseRetryMs);
+                    console.error('Runner releases were not checked', error);
+                }
+            )
+            .finally(() => {
+                this.checkingReleases = undefined;
+            });
     }
 
     protected async backfillQueued(listQueued: () => Promise<QueuedJobs[]>) {

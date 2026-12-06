@@ -4,6 +4,7 @@ import { RequestError } from '@octokit/request-error';
 import { escapeRegExp } from 'es-toolkit';
 import type { PullRequest } from '../lib/activity';
 import type { Estimate } from '../lib/estimate';
+import { supersededJobs } from '../lib/jobs';
 import { buildGraph, withStarting, type GraphJob, type NodeDefinition, type NodeKind, type RunGraph } from '../lib/graph';
 
 export type RunSource = {
@@ -29,9 +30,15 @@ async function fetchRun(client: Octokit, owner: string, repo: string, runId: num
     const target = { owner, repo, run_id: runId };
     const [{ data: run }, listed] = await Promise.all([
         client.request('GET /repos/{owner}/{repo}/actions/runs/{run_id}', target),
-        composePaginateRest(client, 'GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs', { ...target, filter: 'latest', per_page: 100 }),
+        composePaginateRest(client, 'GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs', { ...target, filter: 'all', per_page: 100 }),
     ]);
-    return { run, listed };
+    const superseded = supersededJobs(listed, ({ id, name, run_attempt, conclusion }) => ({
+        key: name,
+        attempt: run_attempt ?? 1,
+        id: Number(id),
+        conclusion,
+    }));
+    return { run, listed: listed.filter((job) => !superseded.has(job)) };
 }
 
 function sharedRun(client: Octokit, owner: string, repo: string, runId: number, since: number) {

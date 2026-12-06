@@ -13,9 +13,9 @@ const tones: Record<Result | 'Failed', string> = {
     Queued: '',
 };
 
-export function JobBadge({ result }: { result: Result | 'Failed' }): ReactNode {
+export function JobBadge({ result, compact = false }: { result: Result | 'Failed'; compact?: boolean }): ReactNode {
     return (
-        <Badge variant="secondary" className={cn('px-2.5 py-1', tones[result])}>
+        <Badge variant="secondary" className={cn(compact ? 'px-1.5 py-0 text-[11px]' : 'px-2.5 py-1', tones[result])}>
             <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
             {result}
         </Badge>

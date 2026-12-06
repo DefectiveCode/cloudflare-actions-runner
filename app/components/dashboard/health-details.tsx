@@ -2,21 +2,26 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { GitHubLink, RepositoryLink } from '~/components/app/github-link';
 import { SectionCard } from '~/components/app/section-card';
-import { statuses, type RunnerUpdate } from '~/components/dashboard/health-strip';
+import { statuses } from '~/components/dashboard/health-strip';
+import { RunnerVersionStatus, supportStates, supportText } from '~/components/dashboard/runner-version-status';
 import { Badge } from '~/components/ui/badge';
-import { ago, quantity, utc } from '~/lib/jobs';
+import { useDates } from '~/lib/dates';
+import { ago, quantity } from '~/lib/jobs';
 import { useIsAdmin } from '~/lib/member';
 import { useNow } from '~/lib/live';
+import { runnerPolicyUrl, runnerReleaseUrl } from '~/lib/runner-version';
 import { cn } from '~/lib/utils';
 import type { Health, Installation } from '~/lib/activity';
 
-type HealthDetailsProps = { health: Health; installation: Installation; snapshotAt: string; update?: RunnerUpdate };
+type HealthDetailsProps = { health: Health; installation: Installation; snapshotAt: string };
 
-export function HealthDetails({ health, installation, snapshotAt, update }: HealthDetailsProps): ReactNode {
+export function HealthDetails({ health, installation, snapshotAt }: HealthDetailsProps): ReactNode {
     const status = statuses[health.status];
     const admin = useIsAdmin();
     const now = useNow(snapshotAt);
-    const { repositories, lastJobs, runnerVersion } = installation;
+    const dates = useDates();
+    const { dateTime } = dates;
+    const { repositories, lastJobs, runnerVersion, runnerSupport: support } = installation;
     return (
         <>
             <SectionCard title="Installation status">
@@ -32,7 +37,9 @@ export function HealthDetails({ health, installation, snapshotAt, update }: Heal
                 )}
             </SectionCard>
             <SectionCard title="Last GitHub event">
-                <p className="font-medium">{health.lastEventAt ? `${ago(health.lastEventAt, now)} · ${utc(health.lastEventAt)}` : 'No jobs yet'}</p>
+                <p className="font-medium">
+                    {health.lastEventAt ? `${ago(health.lastEventAt, now)} · ${dateTime(health.lastEventAt)}` : 'No jobs yet'}
+                </p>
                 <p className="text-muted-foreground text-sm">When GitHub last delivered a webhook to this installation.</p>
             </SectionCard>
             <SectionCard title="GitHub App access">
@@ -45,7 +52,7 @@ export function HealthDetails({ health, installation, snapshotAt, update }: Heal
                             <li key={repository} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2.5 text-sm">
                                 <RepositoryLink repository={repository} />
                                 <span className="text-muted-foreground text-xs">
-                                    {lastJobs[repository] ? `Last job ${utc(lastJobs[repository])}` : 'No jobs recorded'}
+                                    {lastJobs[repository] ? `Last job ${dateTime(lastJobs[repository])}` : 'No jobs recorded'}
                                 </span>
                             </li>
                         ))}
@@ -55,18 +62,21 @@ export function HealthDetails({ health, installation, snapshotAt, update }: Heal
             <SectionCard title="Runner version">
                 <p className="flex flex-wrap items-center gap-2 font-medium">
                     {runnerVersion}
-                    {update && (
-                        <Badge variant="secondary" className="bg-warning-surface text-warning px-2.5 py-1">
-                            Update available: {update.version}
-                        </Badge>
+                    {support && (
+                        <span className={cn('inline-flex items-center gap-1 text-sm', supportStates[support.state].tone)}>
+                            <RunnerVersionStatus support={support} />
+                            {supportStates[support.state].label}
+                        </span>
                     )}
                 </p>
                 <p className="text-muted-foreground text-sm">The GitHub Actions runner version built into new containers.</p>
-                {update && (
-                    <p className="text-sm">
-                        Deploy a version of this Worker that uses the newer runner image. <GitHubLink href={update.href}>Release notes</GitHubLink>
-                    </p>
-                )}
+                <p className="text-sm">{support ? supportText(support, dates) : 'The latest runner release has not been checked yet.'}</p>
+                <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                    {support && support.latest !== runnerVersion && (
+                        <GitHubLink href={runnerReleaseUrl(support.latest)}>Release notes for {support.latest}</GitHubLink>
+                    )}
+                    <GitHubLink href={runnerPolicyUrl}>GitHub’s update rule</GitHubLink>
+                </p>
             </SectionCard>
         </>
     );

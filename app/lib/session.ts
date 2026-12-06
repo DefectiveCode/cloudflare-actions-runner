@@ -15,5 +15,6 @@ export function returnPath(requested: string) {
 export const sessionEnded = 1008;
 export const changedMessage = 'changed';
 export const signedOutMessage = 'signed-out';
+export const profileMessage = 'profile';
 export type RunSignal = Readonly<{ repoId: number; runId: number; at: number }>;
 export const fallbackRefetchMs = 60_000;

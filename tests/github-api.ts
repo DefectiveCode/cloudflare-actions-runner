@@ -52,6 +52,7 @@ export function fakeGitHub() {
         emails?: object[];
         emailStatus?: number;
         userAuthorization?: string | null;
+        releases?: object[];
     } = { deleted: false };
 
     async function handle(request: Request) {
@@ -74,6 +75,7 @@ export function fakeGitHub() {
             const login = request.headers.get('Authorization')!.split('user-token-')[1];
             return Response.json(profile(githubUsers[login]));
         }
+        if (pathname === '/repos/actions/runner/releases') return Response.json(state.releases ?? []);
         const username = pathname.match(/^\/users\/(.+)$/)?.[1]?.toLowerCase();
         if (username) {
             state.userAuthorization = request.headers.get('Authorization');

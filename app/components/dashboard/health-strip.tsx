@@ -1,13 +1,11 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { Badge } from '~/components/ui/badge';
+import { RunnerVersionStatus } from '~/components/dashboard/runner-version-status';
 import { Card } from '~/components/ui/card';
 import { ago, quantity } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
 import type { Health, Installation } from '~/lib/activity';
-
-export type RunnerUpdate = { version: string; href: string };
 
 export const statuses = {
     needs_setup: {
@@ -33,18 +31,18 @@ export const statuses = {
     },
 };
 
-type HealthStripProps = { health: Health; installation: Installation; snapshotAt: string; update?: RunnerUpdate };
+type HealthStripProps = { health: Health; installation: Installation; snapshotAt: string };
 
 const opens = 'rounded underline-offset-4 hover:underline';
 
-export function HealthStrip({ health, installation, snapshotAt, update }: HealthStripProps): ReactNode {
+export function HealthStrip({ health, installation, snapshotAt }: HealthStripProps): ReactNode {
     const status = statuses[health.status];
     const now = useNow(snapshotAt);
     const facts = [
         ['Last GitHub event', health.lastEventAt ? ago(health.lastEventAt, now) : 'No jobs yet'],
         ['GitHub App access', quantity(installation.repositories.length, 'repository', 'repositories')],
-        ['Runner version', installation.runnerVersion],
-    ];
+        ['Runner version', installation.runnerVersion, installation.runnerSupport && <RunnerVersionStatus support={installation.runnerSupport} />],
+    ] as const;
     return (
         <Card role="region" aria-label="Installation health" className="flex-row flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-5">
             <dl className="divide-border grid w-full grid-cols-2 gap-x-4 gap-y-3 sm:flex sm:w-auto sm:flex-wrap sm:items-stretch sm:gap-x-0 sm:divide-x">
@@ -60,22 +58,18 @@ export function HealthStrip({ health, installation, snapshotAt, update }: Health
                         </Link>
                     </dd>
                 </div>
-                {facts.map(([label, value]) => (
+                {facts.map(([label, value, indicator]) => (
                     <div key={label} className="flex flex-col items-start gap-0.5 sm:px-6">
                         <dt className="text-muted-foreground text-[13px]">{label}</dt>
-                        <dd className="text-sm font-medium">
+                        <dd className="flex items-center gap-1 text-sm font-medium">
                             <Link to="/health" className={opens} aria-label={`${label}: ${value}, open health`}>
                                 {value}
                             </Link>
+                            {indicator}
                         </dd>
                     </div>
                 ))}
             </dl>
-            {update && (
-                <Badge asChild variant="secondary" className="bg-warning-surface text-warning px-2.5 py-1">
-                    <Link to="/health">Update available: {update.version}</Link>
-                </Badge>
-            )}
         </Card>
     );
 }

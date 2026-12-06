@@ -4,6 +4,7 @@ import { faGithub } from '@fortawesome/free-brands-svg-icons';
 import {
     faArrowUpRightFromSquare,
     faBan,
+    faBars,
     faDownload,
     faFileLines,
     faForwardStep,
@@ -13,11 +14,16 @@ import {
     faChevronRight,
     faChevronUp,
     faCircleInfo,
+    faCirclePlay,
+    faCodeBranch,
+    faCodePullRequest,
+    faGear,
     faCircleUser,
     faCopy,
     faMagnifyingGlass,
     faMinus,
     faSliders,
+    faTriangleExclamation,
     faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 
@@ -25,9 +31,11 @@ const iconMap: Record<string, typeof faXmark> = {
     github: faGithub,
     xmark: faXmark,
     sliders: faSliders,
+    'triangle-exclamation': faTriangleExclamation,
     check: faCheck,
     minus: faMinus,
     ban: faBan,
+    bars: faBars,
     download: faDownload,
     'file-lines': faFileLines,
     'forward-step': faForwardStep,
@@ -39,6 +47,10 @@ const iconMap: Record<string, typeof faXmark> = {
     search: faMagnifyingGlass,
     'chevron-up': faChevronUp,
     'circle-info': faCircleInfo,
+    'circle-play': faCirclePlay,
+    'code-branch': faCodeBranch,
+    'code-pull-request': faCodePullRequest,
+    gear: faGear,
     'arrow-up-right-from-square': faArrowUpRightFromSquare,
 };
 export interface IconProps {

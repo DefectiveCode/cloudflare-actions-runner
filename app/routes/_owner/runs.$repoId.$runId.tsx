@@ -1,19 +1,17 @@
-import { lazy, Suspense, type ReactNode } from 'react';
-import { BranchLink, CommitLink, RepositoryLink } from '~/components/app/github-link';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Shell } from '~/components/app/shell';
-import { Artifacts } from '~/components/dashboard/artifacts';
 import { GraphJobs } from '~/components/dashboard/graph-jobs';
-import { GraphStatus, StateGlyph, stateLabel } from '~/components/dashboard/graph-status';
+import { StateGlyph } from '~/components/dashboard/graph-status';
 import { JobPanel } from '~/components/dashboard/job-panel';
-import { GraphSkeleton, RunSkeleton } from '~/components/dashboard/skeletons';
+import { jobsOf, RunHeader } from '~/components/dashboard/run-header';
+import { GraphSkeleton, RunHeaderSkeleton, RunSkeleton } from '~/components/dashboard/skeletons';
 import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import type { Snapshot } from '~/lib/activity';
-import { displayState, runState, stateLabels, type RunGraph } from '~/lib/graph';
-import { pullRequestUrl } from '~/lib/jobs';
+import { displayState, preferredJob, runState, stateLabels, type RunGraph } from '~/lib/graph';
 import { runGraphQuery, runWorkflowsQuery } from '~/lib/run-graph';
 import { runSearchSchema } from '~/lib/search';
 import { runRecordsQuery } from '~/lib/snapshot';
@@ -35,7 +33,8 @@ export const Route = createFileRoute('/_owner/runs/$repoId/$runId')({
     ),
 });
 
-const jobsOf = ({ nodes, unplaced }: RunGraph) => [...nodes.flatMap(({ jobs }) => jobs), ...unplaced];
+const tab =
+    'text-muted-foreground min-h-11 shrink-0 rounded-none border-0 border-b-2 border-transparent bg-transparent px-1 data-[state=active]:border-brand data-[state=active]:bg-transparent data-[state=active]:shadow-none';
 
 function Run(): ReactNode {
     const { repoId, runId } = Route.useParams();
@@ -45,6 +44,7 @@ function Run(): ReactNode {
     const navigate = Route.useNavigate();
     const current = data && displayState(runState(data.run, jobsOf(data)));
     const search = Route.useSearch();
+    const tabbed = workflows && workflows.length > 1;
     const view = data ? (
         <RunView key={data.run.id} graph={data} snapshot={snapshot} />
     ) : error ? (
@@ -56,91 +56,64 @@ function Run(): ReactNode {
     );
     return (
         <Shell>
-            <Link to="/" className="inline-flex items-center gap-1.5 text-sm underline underline-offset-4">
-                <Icon name="chevron-left" size={11} />
-                Dashboard
-            </Link>
-            <Tabs
-                value={`${runId}`}
-                onValueChange={(value) => void navigate({ to: '/runs/$repoId/$runId', params: { repoId, runId: Number(value) }, search: {} })}
-            >
-                <div className="min-h-10">
-                    {workflows && workflows.length > 1 && (
-                        <TabsList aria-label="Workflows on this commit" className="flex-wrap">
-                            {workflows.map((workflow) => {
-                                const state = (workflow.runId === runId && current) || workflow.state;
-                                return (
-                                    <TabsTrigger key={workflow.runId} value={`${workflow.runId}`}>
-                                        {state && <StateGlyph state={state} />}
-                                        {workflow.name}
-                                        {state && <span className="sr-only">, {stateLabels[state]}</span>}
-                                    </TabsTrigger>
-                                );
-                            })}
-                        </TabsList>
+            <div className="space-y-3">
+                <Link to="/" className="inline-flex items-center gap-1.5 text-sm underline underline-offset-4">
+                    <Icon name="chevron-left" size={11} />
+                    Dashboard
+                </Link>
+                <Tabs
+                    value={`${runId}`}
+                    onValueChange={(value) => void navigate({ to: '/runs/$repoId/$runId', params: { repoId, runId: Number(value) }, search: {} })}
+                    className="gap-4 sm:gap-5"
+                >
+                    {(data || tabbed) && (
+                        <Card className="gap-0 overflow-hidden py-0">
+                            {data ? <RunHeader graph={data} repoId={repoId} /> : <RunHeaderSkeleton />}
+                            {tabbed && (
+                                <TabsList aria-label="Workflows on this commit" className="gap-5 overflow-x-auto border-t px-4 sm:px-5">
+                                    {workflows.map((workflow) => {
+                                        const state = (workflow.runId === runId && current) || workflow.state;
+                                        return (
+                                            <TabsTrigger key={workflow.runId} value={`${workflow.runId}`} className={tab}>
+                                                {state && <StateGlyph state={state} />}
+                                                {workflow.name}
+                                                {state && <span className="sr-only">, {stateLabels[state]}</span>}
+                                            </TabsTrigger>
+                                        );
+                                    })}
+                                </TabsList>
+                            )}
+                        </Card>
                     )}
-                </div>
-                <TabsContent value={`${runId}`} className="space-y-4 sm:space-y-5">
-                    {view}
-                </TabsContent>
-            </Tabs>
+                    <TabsContent value={`${runId}`} className="space-y-4 sm:space-y-5">
+                        {view}
+                    </TabsContent>
+                </Tabs>
+            </div>
         </Shell>
     );
 }
 
 function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | undefined }): ReactNode {
-    const { repository, run, pullRequest, nodes, unplaced, reason } = graph;
-    const state = runState(run, jobsOf(graph));
+    const { pullRequest, nodes, unplaced, reason } = graph;
     const { repoId } = Route.useParams();
     const search = Route.useSearch();
     const navigate = Route.useNavigate();
     const select = (next: { node?: string; job?: number }) => void navigate({ search: next, replace: true, resetScroll: false });
     const node = nodes.find(({ id, jobs }) => (search.job ? jobs.some((job) => job.id === search.job) : id === search.node));
-    const job = [...(node?.jobs ?? []), ...unplaced].find(({ id }) => id === search.job);
+    const chosen = [...(node?.jobs ?? []), ...unplaced].find(({ id }) => id === search.job);
+    const [opened, setOpened] = useState<{ node: string; job: number | undefined }>();
+    if (node && opened?.node !== node.id) setOpened({ node: node.id, job: preferredJob(node.jobs)?.id });
+    const job = chosen ?? node?.jobs.find(({ id }) => id === opened?.job) ?? (node && preferredJob(node.jobs));
     return (
         <>
-            <header className="space-y-1.5">
-                <p className="eyebrow">Workflow run{run.attempt > 1 && ` / Attempt ${run.attempt}`}</p>
-                <h1 className="page-title wrap-anywhere">{run.workflow}</h1>
-                <p className="flex items-center gap-2 text-sm">
-                    <GraphStatus {...state} />
-                    {stateLabel(state)}
-                    <span className="text-muted-foreground wrap-anywhere">· {run.title}</span>
-                </p>
-                <p className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 text-xs">
-                    <RepositoryLink repository={repository} /> · <BranchLink repository={repository} branch={run.branch} /> ·{' '}
-                    <CommitLink repository={repository} sha={run.sha} />
-                </p>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                    <Artifacts repoId={repoId} runId={run.id} attempt={run.attempt} completed={run.status === 'completed'} />
-                    {pullRequest && (
-                        <a
-                            href={pullRequestUrl(repository, pullRequest.number)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 wrap-anywhere underline underline-offset-4"
-                        >
-                            #{pullRequest.number} {pullRequest.title}
-                            <Icon name="arrow-up-right-from-square" size={11} />
-                        </a>
-                    )}
-                    <a
-                        href={run.htmlUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 underline underline-offset-4"
-                    >
-                        View run on GitHub
-                        <Icon name="arrow-up-right-from-square" size={11} />
-                    </a>
-                </div>
-            </header>
             {reason && <p className="bg-warning-surface text-warning rounded-lg p-3 text-sm">{reason}</p>}
             {nodes.length > 0 && (
                 <Suspense fallback={<GraphSkeleton />}>
                     <RunGraphCanvas
                         nodes={nodes}
                         selected={node?.id}
+                        selectedJob={job}
                         onSelect={(id) => select(id === node?.id ? {} : { node: id })}
                         onLogs={(id) => select({ node: id })}
                     />
@@ -163,7 +136,7 @@ function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | un
                 <Card className="gap-2 py-4 shadow-none">
                     <CardContent className="px-4">
                         <h2 className="mb-1 font-semibold">{reason ? 'Jobs' : 'Jobs not on the graph'}</h2>
-                        <GraphJobs jobs={unplaced} selected={job?.id} onSelect={(id) => select(id === search.job ? {} : { job: id })} />
+                        <GraphJobs jobs={unplaced} selected={chosen?.id} onSelect={(id) => select(id === search.job ? {} : { job: id })} />
                     </CardContent>
                 </Card>
             )}

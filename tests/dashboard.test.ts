@@ -62,7 +62,7 @@ test('a requested setup code is logged and leaves earlier codes usable', async (
 });
 
 test('signed-out pages and server functions are sent to sign-in', async () => {
-    for (const path of ['/', '/setup', '/health', '/builder', '/team', '/uninstall']) {
+    for (const path of ['/', '/setup', '/health', '/builder', '/team', '/uninstall', '/settings']) {
         const response = await fetch(new URL(path, origin), { redirect: 'manual', headers: { Cookie: `${sessionCookie}=forged` } });
         const back = path === '/' ? '' : `?redirect=${encodeURIComponent(path)}`;
         expect([path, response.status, response.headers.get('Location')]).toEqual([path, 307, `/sign-in${back}`]);
@@ -75,6 +75,7 @@ test('signed-out pages and server functions are sent to sign-in', async () => {
     for (const [name, data] of [
         ['getSnapshot', { days: 30 }],
         ['search', { query: workflowJob.head_branch }],
+        ['getHistory', { days: 30, view: 'jobs' }],
     ] as const) {
         const refused = await (await call(name, 'GET', {}, data)).text();
         expect(refused).toContain('/sign-in');
@@ -496,6 +497,48 @@ test('static assets are served by the Worker, behind the Access check', async ()
     expect((await fetch(new URL('/favicon.ico', await guarded.ready))).status).toBe(403);
     await guarded.dispose();
 });
+
+test('the detected time zone is stored once, a chosen one replaces it, and the dashboard follows it', async () => {
+    const fresh = deploy();
+    const base = await fresh.ready;
+    const { cookie: token, owner } = await claim(fresh);
+    const headers = { Cookie: token };
+    const stored = async () => (await owner.member(token, base.origin))!.timezone;
+    const save = async (timezone: string, detected: boolean, own: Record<string, string> = headers) =>
+        (await call('saveTimezone', 'POST', own, { timezone, detected }, base)).text();
+
+    expect(await stored()).toBeNull();
+    expect(await save('Asia/Tokyo', true, {})).toContain('/sign-in');
+    expect(await save('Mars/Olympus', false)).toContain('Unknown time zone.');
+    expect(await stored()).toBeNull();
+    await save('Asia/Tokyo', true);
+    expect(await stored()).toBe('Asia/Tokyo');
+    await save('Europe/Paris', true);
+    expect(await stored()).toBe('Asia/Tokyo');
+    await save('Europe/Paris', false);
+    expect(await stored()).toBe('Europe/Paris');
+    expect(await (await call('getSnapshot', 'GET', headers, { days: 7 }, base)).text()).toContain('Europe/Paris');
+    expect((await fetch(new URL('/settings', base), { headers })).status).toBe(200);
+    await fresh.dispose();
+});
+
+test.concurrent(
+    'saving a time zone tells that user’s sessions to refetch, and a detected zone that changes nothing is silent',
+    async () => {
+        const { fresh, base, owner, token, other, session } = await twoSessions();
+        const staying = await connect(fresh, base, session(other));
+        await call('saveTimezone', 'POST', { Cookie: token }, { timezone: 'Asia/Tokyo', detected: false }, base);
+        await Promise.race([staying.next(), Bun.sleep(3000)]);
+        expect(staying.messages).toEqual(['profile']);
+        await call('saveTimezone', 'POST', { Cookie: token }, { timezone: 'Europe/Paris', detected: true }, base);
+        await owner.recordJob('after-zone', repository, workflowJob as never);
+        await Promise.race([staying.next(), Bun.sleep(3000)]);
+        expect(staying.messages).toEqual(['profile', changedMessage]);
+        staying.socket.close();
+        await fresh.dispose();
+    },
+    60_000
+);
 
 test('uninstalling needs the typed word on the server', async () => {
     const fresh = deploy();

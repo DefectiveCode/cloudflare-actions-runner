@@ -5,10 +5,10 @@ import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import { defaultPeriod, historyPeriod, periodSchema, type Board, type BoardQuery, type Period, type Snapshot } from './activity';
 import { adminOnlyMessage, forbid, requireAdmin, requireAppCreator, requireMember } from './auth';
-import { boardKey, limitsKey, runRecordsKey, searchKey, snapshotKey } from './live-refresh';
+import { boardKey, historyKey, limitsKey, runRecordsKey, searchKey, snapshotKey } from './live-refresh';
 import { appManifest, appSchema, registrationUrl, type AppAccess } from './github-app';
 import { limitsSchema, type Limits } from './limits';
-import { searchSchema, type SearchResults } from './search';
+import { historySchema, searchSchema, type HistoryQuery, type HistoryRows, type SearchResults } from './search';
 import { fallbackRefetchMs } from './session';
 import { installation } from '../server/coordinator';
 import type { Env } from '../server/env';
@@ -18,12 +18,24 @@ const coordinator = () => installation(env as unknown as Env);
 export const getSnapshot = createServerFn({ method: 'GET' })
     .middleware([requireMember])
     .validator(periodSchema)
-    .handler(async ({ data }): Promise<Snapshot> => await coordinator().snapshot(data.days));
+    .handler(async ({ data, context }): Promise<Snapshot> => await coordinator().snapshot(data.days, context.member.timezone ?? 'UTC'));
 
 export const search = createServerFn({ method: 'GET' })
     .middleware([requireMember])
     .validator(searchSchema)
     .handler(async ({ data }): Promise<SearchResults> => await coordinator().search(data.query));
+
+export const getHistory = createServerFn({ method: 'GET' })
+    .middleware([requireMember])
+    .validator(historySchema)
+    .handler(async ({ data, context }): Promise<HistoryRows> => await coordinator().history(data, context.member.timezone ?? 'UTC'));
+
+export const historyQuery = (query: HistoryQuery) =>
+    queryOptions({
+        queryKey: [...historyKey, query],
+        queryFn: () => getHistory({ data: query }),
+        refetchInterval: fallbackRefetchMs,
+    });
 
 const boardSchema = z.object({
     show: z.enum(['all', 'running', 'pending']),
@@ -87,7 +99,12 @@ export const snapshotQuery = (days: Period = defaultPeriod) =>
     queryOptions({ queryKey: [...snapshotKey, days], queryFn: () => getSnapshot({ data: { days } }), refetchInterval: fallbackRefetchMs });
 
 export const searchQuery = (query: string) =>
-    queryOptions({ queryKey: [...searchKey, query], queryFn: () => search({ data: { query } }), refetchInterval: fallbackRefetchMs });
+    queryOptions({
+        queryKey: [...searchKey, query],
+        queryFn: () => search({ data: { query } }),
+        refetchInterval: fallbackRefetchMs,
+        placeholderData: keepPreviousData,
+    });
 
 export const runRecordsQuery = () =>
     queryOptions({ queryKey: runRecordsKey, queryFn: () => getSnapshot({ data: { days: historyPeriod } }), refetchInterval: fallbackRefetchMs });

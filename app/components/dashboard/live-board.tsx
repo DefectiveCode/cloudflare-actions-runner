@@ -6,7 +6,6 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Help } from '~/components/dashboard/job-field';
 import { EstimateBar } from '~/components/dashboard/estimate-bar';
 import { StatusDot } from '~/components/dashboard/status-dot';
-import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
@@ -50,6 +49,16 @@ const dots: Record<QueueState | 'running', string> = {
 };
 
 const rowLimit = 4;
+
+const groupOptions = boardGroups.map(([value, label, short]) => {
+    const text = (
+        <>
+            <span className="sm:hidden">{short}</span>
+            <span className="max-sm:hidden">{label}</span>
+        </>
+    );
+    return [value, text] as const;
+});
 
 const presence = { layout: 'position', initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0 } } as const;
 
@@ -166,7 +175,7 @@ function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode 
                     <External href={runUrl(job)} label={`View ${job.workflowName} run on GitHub`} />
                 </h3>
                 <p className="text-muted-foreground flex items-center gap-x-1.5 overflow-hidden font-mono text-[13px] whitespace-nowrap [&_a]:relative [&_a]:z-10">
-                    <RepositoryLink repository={job.repository} /> · <CommitLink repository={job.repository} sha={job.headSha} />
+                    <RepositoryLink repository={job.repository} truncate /> · <CommitLink repository={job.repository} sha={job.headSha} />
                 </p>
                 <p className="flex items-center gap-x-2 overflow-hidden text-xs whitespace-nowrap [&_a]:relative [&_a]:z-10">
                     {pullRequest && <PullRequestLink repository={job.repository} number={pullRequest.number} />}
@@ -219,6 +228,35 @@ function useScroller(content: unknown) {
     return { element, edges, measure, scroll };
 }
 
+type ScrollArrowsProps = { edges: { start: boolean; end: boolean }; onScroll: (direction: 1 | -1) => void };
+
+function ScrollArrows({ edges, onScroll }: ScrollArrowsProps): ReactNode {
+    return (
+        <div className="flex gap-1">
+            <Button
+                variant="outline"
+                size="icon"
+                className="size-10.5 max-sm:w-8"
+                aria-label="Scroll board left"
+                disabled={edges.start}
+                onClick={() => onScroll(-1)}
+            >
+                <Icon name="chevron-left" size={12} />
+            </Button>
+            <Button
+                variant="outline"
+                size="icon"
+                className="size-10.5 max-sm:w-8"
+                aria-label="Scroll board right"
+                disabled={edges.end}
+                onClick={() => onScroll(1)}
+            >
+                <Icon name="chevron-right" size={12} />
+            </Button>
+        </div>
+    );
+}
+
 type LiveBoardProps = {
     board: Board;
     query: BoardQuery;
@@ -243,41 +281,52 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
     }, [element, page, query.show, query.group]);
     return (
         <Card role="region" aria-labelledby="live-title" className="min-w-0 gap-3 py-4 sm:py-5">
-            <CardHeader className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 sm:px-5">
-                <div>
+            <CardHeader className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 px-4 sm:px-5">
+                <div className="min-w-0">
                     <p className="eyebrow">Right now</p>
                     <CardTitle className="section-title mt-2">
                         <h2 id="live-title">Live board</h2>
                     </CardTitle>
+                    <ul
+                        aria-label="Runner counts"
+                        className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] tabular-nums"
+                    >
+                        <li className="flex items-center gap-1.5">
+                            <StatusDot className={dots.running} />
+                            {running} running
+                        </li>
+                        <li className="flex items-center gap-1.5">
+                            <StatusDot className={dots.waiting} />
+                            {pending} pending
+                        </li>
+                        <li>limit {limits.concurrent}</li>
+                        {idle > 0 && (
+                            <li className="flex items-center gap-1">
+                                {quantity(idle, 'idle runner')} holding a slot
+                                <Help field="idle runners">
+                                    Runners counted against the concurrent limit with no job on this board: booting or waiting with no queued job to
+                                    take, or stopping.
+                                </Help>
+                            </li>
+                        )}
+                    </ul>
                 </div>
-                <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                    {idle > 0 && (
-                        <p className="text-muted-foreground flex items-center gap-1 text-xs">
-                            {quantity(idle, 'idle runner')} holding a slot
-                            <Help field="idle runners">
-                                Runners counted against the concurrent limit with no job on this board: booting or waiting with no queued job to take,
-                                or stopping.
-                            </Help>
-                        </p>
-                    )}
-                    <Badge variant="outline" className="text-muted-foreground font-mono">
-                        {running} running · {pending} pending · limit {limits.concurrent}
-                    </Badge>
-                    <Segmented label="Show jobs" value={query.show} options={boardShows} onChange={(show) => onQuery({ ...query, show, page: 1 })} />
+                <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-between max-sm:gap-1">
                     <Segmented
+                        label="Show jobs"
+                        value={query.show}
+                        options={boardShows}
+                        className="max-sm:*:px-1.5"
+                        onChange={(show) => onQuery({ ...query, show, page: 1 })}
+                    />
+                    <Segmented
+                        className="max-sm:*:px-1.5"
                         label="Group cards"
                         value={query.group}
-                        options={boardGroups}
+                        options={groupOptions}
                         onChange={(group) => onQuery({ ...query, group, page: 1 })}
                     />
-                    <div className="flex gap-1">
-                        <Button variant="outline" size="icon" aria-label="Scroll board left" disabled={edges.start} onClick={() => scroll(-1)}>
-                            <Icon name="chevron-left" size={12} />
-                        </Button>
-                        <Button variant="outline" size="icon" aria-label="Scroll board right" disabled={edges.end} onClick={() => scroll(1)}>
-                            <Icon name="chevron-right" size={12} />
-                        </Button>
-                    </div>
+                    <ScrollArrows edges={edges} onScroll={scroll} />
                 </div>
             </CardHeader>
             <CardContent className="px-4 sm:px-5">
@@ -295,7 +344,7 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoa
                                 <motion.li
                                     key={key}
                                     {...presence}
-                                    className={cn('w-[min(22rem,85vw)] shrink-0 snap-start', query.group === 'job' ? 'h-48' : 'h-[26rem]')}
+                                    className={cn('w-[min(22rem,88%)] shrink-0 snap-start', query.group === 'job' ? 'h-48' : 'h-[26rem]')}
                                 >
                                     <RunCard rows={rows} pullRequest={pullRequest} group={query.group} now={now} lifetime={limits.lifetime} />
                                 </motion.li>

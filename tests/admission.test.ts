@@ -701,3 +701,45 @@ test('uninstalling waits for a runner that is still launching', async () => {
     expect((await container(launch.name).stored()).keys).toContain('stopped');
     expect((await stub.stored()).rows).toBe(0);
 });
+
+test('runner releases are checked on a tick at most once a day and reach the snapshot', async () => {
+    const { stub, query } = await installation('releases');
+    expect((await stub.snapshot(1)).installation.runnerSupport).toBeNull();
+    for (let pass = 0; pass < 2; pass++) {
+        await stub.makeTickDue();
+        await stub.tick();
+        await stub.releasesSettled();
+    }
+    expect(await stub.releaseCheckCount()).toBe(1);
+    expect((await stub.snapshot(1)).installation.runnerSupport).toMatchObject({ latest: '999.0.0' });
+    expect(await query('SELECT 1 FROM launches')).toEqual([]);
+});
+
+test('a hanging release check does not hold up the maintenance pass', async () => {
+    const { stub } = await installation('releases-hang');
+    await stub.holdReleases();
+    await stub.makeTickDue();
+    const passed = await Promise.race([stub.tick().then(() => 'passed'), Bun.sleep(3000).then(() => 'blocked')]);
+    await stub.releaseReleases();
+    await stub.releasesSettled();
+    expect(passed).toBe('passed');
+});
+
+test('a failed release check keeps the last good result and waits at least an hour to retry', async () => {
+    const { stub } = await installation('releases-fail');
+    const check = async () => {
+        await stub.makeTickDue();
+        await stub.tick();
+        await stub.releasesSettled();
+    };
+    await check();
+    await stub.failReleases();
+    await stub.expireReleaseCheck();
+    await check();
+    expect(await stub.releaseCheckCount()).toBe(2);
+    expect((await stub.snapshot(1)).installation.runnerSupport).toMatchObject({ latest: '999.0.0' });
+    expect(await stub.releaseCheckDueIn()).toBeGreaterThan(59 * 60_000);
+    expect(await stub.releaseCheckDueIn()).toBeLessThanOrEqual(60 * 60_000);
+    await check();
+    expect(await stub.releaseCheckCount()).toBe(2);
+});

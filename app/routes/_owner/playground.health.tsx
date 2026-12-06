@@ -7,7 +7,7 @@ import type { Health, Installation } from '~/lib/activity';
 
 export const Route = createFileRoute('/_owner/playground/health')({ ssr: false, component: Playground });
 
-const update = { version: '2.339.0', href: 'https://github.com/actions/runner/releases' };
+const states = ['current', 'behind', 'unsupported'] as const;
 
 function mock(now: number) {
     const health: Health = { status: 'verified', lastEventAt: new Date(now - 120_000).toISOString() };
@@ -17,6 +17,7 @@ function mock(now: number) {
         repositories: ['example/api', 'example/website'],
         lastJobs: { 'example/api': new Date(now - 3_600_000).toISOString() },
         runnerVersion: '2.338.2',
+        runnerSupport: { state: 'behind', latest: '2.339.0', deadline: new Date(now + 30 * 86_400_000).toISOString() },
     };
     return { health, installation, snapshotAt: new Date(now).toISOString() };
 }
@@ -27,13 +28,19 @@ function Playground(): ReactNode {
         <Shell>
             <div>
                 <p className="eyebrow">Playground</p>
-                <h1 className="page-title">Runner version out of date</h1>
-                <p className="text-muted-foreground mt-1 text-sm">Mock data only. Nothing checks for new releases yet.</p>
+                <h1 className="page-title">Runner version states</h1>
+                <p className="text-muted-foreground mt-1 text-sm">Mock data only.</p>
             </div>
             <h2 className="text-xl font-semibold">Dashboard strip</h2>
-            <HealthStrip {...data} update={update} />
+            {states.map((state) => (
+                <HealthStrip
+                    key={state}
+                    {...data}
+                    installation={{ ...data.installation, runnerSupport: { ...data.installation.runnerSupport!, state } }}
+                />
+            ))}
             <h2 className="text-xl font-semibold">Health page</h2>
-            <HealthDetails {...data} update={update} />
+            <HealthDetails {...data} />
         </Shell>
     );
 }

@@ -3,13 +3,14 @@ import { useQuery } from '@tanstack/react-query';
 import Anser from 'anser';
 import { logBox, LogSkeleton } from '~/components/dashboard/skeletons';
 import { Button } from '~/components/ui/button';
+import { useDates } from '~/lib/dates';
 import { failingGroup, parseLog, type LogEntry, type LogLine } from '~/lib/log';
 import { jobLogQuery } from '~/lib/run-graph';
 import { cn } from '~/lib/utils';
 
 const levels = { command: 'text-sky-300', error: 'bg-red-500/20 text-red-200', warning: 'bg-amber-500/20 text-amber-200' };
 
-function colored(entries: readonly LogEntry[]) {
+function colored(entries: readonly LogEntry[], clock: (value: string) => string) {
     const anser = new Anser();
     const spans = (text: string) =>
         anser.ansiToJson(text, { json: true, remove_empty: true }).map(({ content, fg, bg, decorations }, index) => (
@@ -26,7 +27,9 @@ function colored(entries: readonly LogEntry[]) {
         ));
     const line = ({ time, text, level }: LogLine, key: number) => (
         <div key={key} data-error={level === 'error' || undefined} className={cn('flex gap-3 px-3', level && levels[level])}>
-            <time className="shrink-0 text-white/50 select-none">{time}</time>
+            <time dateTime={time || undefined} className="shrink-0 text-white/50 select-none">
+                {time && clock(time)}
+            </time>
             <span className="min-w-0 wrap-anywhere whitespace-pre-wrap">{spans(text)}</span>
         </div>
     );
@@ -46,7 +49,8 @@ function colored(entries: readonly LogEntry[]) {
 
 export default function JobLog({ repoId, jobId, failed }: { repoId: number; jobId: number; failed: boolean }): ReactNode {
     const { data, error, refetch, isFetching } = useQuery(jobLogQuery(repoId, jobId));
-    const content = useMemo(() => (data === undefined ? null : colored(parseLog(data))(failed)), [data, failed]);
+    const { time } = useDates();
+    const content = useMemo(() => (data === undefined ? null : colored(parseLog(data), time)(failed)), [data, failed, time]);
     const box = useRef<HTMLDivElement>(null);
     useEffect(() => {
         const target = failed && box.current?.querySelector<HTMLElement>('[data-error]');

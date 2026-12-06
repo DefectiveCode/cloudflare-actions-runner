@@ -24,7 +24,7 @@ let fetched: ReturnType<typeof spyOn> | undefined;
 
 afterEach(() => fetched?.mockRestore());
 
-test('a log keeps its groups, short times and markers, and a failure points at the step group before it', () => {
+test('a log keeps its groups, timestamps and markers, and a failure points at the step group before it', () => {
     const entries = parseLog(log);
     expect(entries.map((entry) => ('lines' in entry ? [entry.title, entry.lines.length] : entry.text))).toEqual([
         'Current runner version',
@@ -34,7 +34,7 @@ test('a log keeps its groups, short times and markers, and a failure points at t
         'Process completed with exit code 1.',
         ['Post job', 0],
     ]);
-    expect(entries[0]).toEqual({ time: '20:46:13', text: 'Current runner version', level: null });
+    expect(entries[0]).toEqual({ time: '2026-12-02T20:46:13.3525980Z', text: 'Current runner version', level: null });
     expect(entries[4]).toMatchObject({ level: 'error' });
     expect(failingGroup(entries)?.title).toBe('Run exit 1');
     expect(failingGroup(parseLog('no failure here'))).toBeUndefined();
