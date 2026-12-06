@@ -39,6 +39,8 @@ import {
     emailSettings,
     longApp,
     registeredApp,
+    signIns,
+    teamOf,
 } from '~/lib/playground/settings';
 import type { EmailSettings } from '~/lib/email';
 import type { AppAccess } from '~/lib/github-app';
@@ -156,7 +158,7 @@ export function SetupSection(): ReactNode {
     const base: Answers = [
         [['email-settings'], emailSettings()],
         [['demo-repositories'], demoRepositories],
-        [['team'], { members: members.slice(0, 1), invites: [] }],
+        [['team'], teamOf(signIns.off, members.slice(0, 1))],
         [['registered-app'], registeredApp],
     ];
     return (
@@ -184,7 +186,7 @@ export function SetupSection(): ReactNode {
                 <Fixtures
                     answers={[
                         ...base,
-                        [['team'], { members, invites }],
+                        [['team'], teamOf(signIns.viewer, members, invites)],
                         [['email-settings'], emailDone],
                         [['app-deleted', completed.installation.appSlug], false],
                         [['app-access'], access.ok],
@@ -195,14 +197,18 @@ export function SetupSection(): ReactNode {
             </Specimen>
             {(
                 [
-                    ['only you', { members: members.slice(0, 1), invites: [] }],
-                    ['members and pending invites', { members, invites }],
+                    ['only you, organization sign-in off', teamOf(signIns.off, members.slice(0, 1)), access.ok],
+                    ['members and pending invites, sign-in as Viewer', teamOf(signIns.viewer, members, invites), access.ok],
+                    ['sign-in as Admin', teamOf(signIns.admin, members.slice(0, 1)), access.ok],
+                    ['Members permission missing', teamOf(signIns.off, members.slice(0, 1)), access.appWithoutMembers],
+                    ['personal account: no organization setting', teamOf(signIns.personal, members.slice(0, 1)), access.ok],
                 ] as const
-            ).map(([title, team]) => (
+            ).map(([title, team, granted]) => (
                 <Specimen key={title} title={`Setup invite step: ${title}`}>
                     <Fixtures
                         answers={[
                             [['team'], team],
+                            [['app-access'], granted],
                             [['registered-app'], registeredApp],
                         ]}
                     >

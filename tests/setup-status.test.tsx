@@ -9,7 +9,7 @@ const { SetupWizard } = await import('../app/components/dashboard/setup-wizard')
 const { Fixtures } = await import('../app/components/playground/kit');
 const { TooltipProvider } = await import('../app/components/ui/tooltip');
 const { health, installation } = await import('../app/lib/playground/activity');
-const { access, emailSettings, members, registeredApp } = await import('../app/lib/playground/settings');
+const { access, emailSettings, members, registeredApp, signIns, teamOf } = await import('../app/lib/playground/settings');
 const { snapshot } = await import('../app/lib/playground/run');
 
 const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
@@ -19,7 +19,7 @@ const onboardings = {
     first: { githubApp: 'registered', repositories: 2, limitsConfirmed: false, firstJob: 'none' },
 } as const;
 
-const render = (onboarding: (typeof onboardings)[keyof typeof onboardings], granted = access.ok) => {
+const render = (onboarding: (typeof onboardings)[keyof typeof onboardings], granted = access.ok, signIn = signIns.viewer) => {
     const data = snapshot({ onboarding: { ...onboarding }, installation: installation(), health: health.verified });
     return renderToStaticMarkup(
         <RouterContextProvider router={router}>
@@ -29,7 +29,7 @@ const render = (onboarding: (typeof onboardings)[keyof typeof onboardings], gran
                         [['app-access'], granted],
                         [['app-deleted', data.installation.appSlug], false],
                         [['email-settings'], emailSettings()],
-                        [['team'], { members, invites: [] }],
+                        [['team'], teamOf(signIn, members)],
                         [['registered-app'], registeredApp],
                     ]}
                 >
@@ -66,4 +66,11 @@ test('during first-time setup the wizard is unchanged', () => {
     expect(markup).toContain('Set up your runners');
     expect(markup).toContain('role="tablist"');
     expect(markup).not.toContain('Setup status');
+});
+
+test('the Team row says whether organization members can sign in without an invite', () => {
+    expect(render(onboardings.complete)).toContain('Org members can sign in as Viewer');
+    expect(render(onboardings.complete, access.ok, signIns.admin)).toContain('Org members can sign in as Admin');
+    expect(render(onboardings.complete, access.ok, signIns.off)).toContain('Invite only');
+    expect(render(onboardings.complete, access.ok, signIns.personal)).not.toContain('Invite only');
 });

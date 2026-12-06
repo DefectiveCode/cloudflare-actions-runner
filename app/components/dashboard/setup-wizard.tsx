@@ -26,7 +26,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
         ...snapshot.onboarding,
         ...(deleted && { githubApp: 'none', repositories: 0 }),
         emailOn: email.data?.enabled,
-        teamInvited: (team?.members.length ?? 1) > 1 || (team?.invites.length ?? 0) > 0,
+        teamInvited: (team?.members.length ?? 1) > 1 || (team?.invites.length ?? 0) > 0 || team?.signIn.enabled === true,
         permissionsMissing: access?.checks.some(({ state }) => state !== 'ok') ?? false,
     };
     const [selected, setSelected] = useState<StepId | null>(null);

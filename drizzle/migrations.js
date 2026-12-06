@@ -8,6 +8,7 @@ import m0006 from './20261204133744_launch_started/migration.sql';
 import m0007 from './20261204150145_launch_output/migration.sql';
 import m0008 from './20261204150848_email_reports/migration.sql';
 import m0009 from './20261205032532_job_search/migration.sql';
+import m0010 from './20261206032405_member_sign_in/migration.sql';
 
   export default {
     migrations: {
@@ -20,7 +21,8 @@ import m0009 from './20261205032532_job_search/migration.sql';
 "20261204133744_launch_started": m0006,
 "20261204150145_launch_output": m0007,
 "20261204150848_email_reports": m0008,
-"20261205032532_job_search": m0009
+"20261205032532_job_search": m0009,
+"20261206032405_member_sign_in": m0010
 }
   }
   

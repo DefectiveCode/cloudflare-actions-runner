@@ -6,7 +6,7 @@ import { accessLevelNames, permissionRequestUrl, type AccessCheck, type AppAcces
 import { appAccessQuery } from '~/lib/snapshot';
 
 export const failingChecks = ({ checks }: AppAccess, only?: readonly string[]) =>
-    checks.filter(({ key, state }) => state !== 'ok' && (!only || only.includes(key)));
+    checks.filter(({ key, state, optional }) => state !== 'ok' && (only ? only.includes(key) : !optional));
 
 const levelName = (level: string) => accessLevelNames[level] ?? level;
 

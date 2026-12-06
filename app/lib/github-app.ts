@@ -52,6 +52,13 @@ export const appPermissions = [
         reason: 'Reads the workflow file to draw how a run\u2019s jobs connect.',
     },
     {
+        permission: 'members',
+        access: 'read',
+        scope: 'Organization permissions',
+        name: 'Members',
+        reason: 'Checks that someone who signs in belongs to your organization. Only used when you let members sign in without an invite.',
+    },
+    {
         permission: 'metadata',
         access: 'read',
         scope: 'Repository permissions',
@@ -104,6 +111,7 @@ export type AccessCheck = {
     has: string;
     reason: string;
     state: AccessState;
+    optional?: boolean;
 };
 
 export type InstalledAccess = { checks: AccessCheck[]; installationUrl: string };
@@ -118,6 +126,13 @@ export const accessLevelNames: Record<string, string> = {
     subscribed: 'Subscribed',
     'not subscribed': 'Not subscribed',
 };
+
+export const memberSignInPermission = 'members';
+
+export const withMemberSignIn = (checks: readonly AccessCheck[], organization: boolean, enabled: boolean): AccessCheck[] =>
+    checks
+        .filter(({ key }) => key !== memberSignInPermission || organization)
+        .map((check) => (check.key === memberSignInPermission ? { ...check, optional: !enabled } : check));
 
 export const permissionRequestUrl = (installationUrl: string) => `${installationUrl}/permissions/update`;
 

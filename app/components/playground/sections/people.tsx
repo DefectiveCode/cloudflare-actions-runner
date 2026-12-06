@@ -9,7 +9,20 @@ import { TeamSections } from '~/components/dashboard/team-sections';
 import { JobSearch } from '~/components/dashboard/job-search';
 import { Button } from '~/components/ui/button';
 import { Fixtures, Specimen } from '~/components/playground/kit';
-import { invites, lastAdmin, longApp, longMembers, manyMembers, members, noResults, registeredApp, searchResults } from '~/lib/playground/settings';
+import {
+    invites,
+    lastAdmin,
+    longApp,
+    longMembers,
+    manyMembers,
+    members,
+    noResults,
+    access,
+    registeredApp,
+    searchResults,
+    signIns,
+    teamOf,
+} from '~/lib/playground/settings';
 
 export function TeamSection(): ReactNode {
     return (
@@ -41,19 +54,28 @@ export function TeamSection(): ReactNode {
                     </SectionCard>
                 </Specimen>
             ))}
-            <Specimen title="Settings → Team tab" note="The same sections the Team tab renders, under the settings tabs.">
-                <Fixtures
-                    answers={[
-                        [['team'], { members, invites }],
-                        [['registered-app'], registeredApp],
-                    ]}
-                >
-                    <div className="space-y-4 sm:space-y-5">
-                        <SettingsHeader />
-                        <TeamSections />
-                    </div>
-                </Fixtures>
-            </Specimen>
+            {(
+                [
+                    ['sign-in on as Viewer', teamOf(signIns.viewer, members, invites), access.ok],
+                    ['sign-in off, Members permission missing', teamOf(signIns.off, members, invites), access.appWithoutMembers],
+                    ['personal account', teamOf(signIns.personal, members, invites), access.ok],
+                ] as const
+            ).map(([title, team, granted]) => (
+                <Specimen key={title} title={`Settings → Team tab: ${title}`} note="The same sections the Team tab renders, under the settings tabs.">
+                    <Fixtures
+                        answers={[
+                            [['team'], team],
+                            [['app-access'], granted],
+                            [['registered-app'], registeredApp],
+                        ]}
+                    >
+                        <div className="space-y-4 sm:space-y-5">
+                            <SettingsHeader />
+                            <TeamSections />
+                        </div>
+                    </Fixtures>
+                </Specimen>
+            ))}
             <Specimen title="Pending invites">
                 <SectionCard title="Pending invites">
                     <Invites invites={invites} />

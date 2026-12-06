@@ -202,6 +202,7 @@ export class AdmissionCoordinator extends TestCoordinator {
             return [{ version: '999.0.0', publishedAt: new Date().toISOString() }];
         },
         access: async () => ({ checks: [], installationUrl: '' }),
+        organizationMembership: async () => 'not_member',
         publishCheck: async (request) => {
             this.checkRequests.push(request);
             const outcome = this.checkOutcomes.shift();

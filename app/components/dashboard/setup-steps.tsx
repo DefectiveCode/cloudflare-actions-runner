@@ -11,6 +11,7 @@ import { WorkflowBuilder } from '~/components/dashboard/workflow-builder';
 import { Help } from '~/components/dashboard/job-field';
 import { EmailSetupFlow, type EmailSettingsQuery } from '~/components/email/email-setup';
 import { LimitsForm } from '~/components/dashboard/limits-form';
+import { MemberSignIn } from '~/components/dashboard/member-sign-in';
 import { InviteForm, Invites, Members } from '~/components/dashboard/team';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
@@ -182,13 +183,19 @@ export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () =>
 export function TeamStep({ onContinue }: { onContinue: () => void }): ReactNode {
     const { data: team } = useQuery(teamQuery());
     const { data: registered } = useQuery(registeredAppQuery());
-    const invited = (team?.members.length ?? 1) > 1 || (team?.invites.length ?? 0) > 0;
+    const invited = (team?.members.length ?? 1) > 1 || (team?.invites.length ?? 0) > 0 || team?.signIn.enabled === true;
     return (
         <>
             <p className="text-sm">
                 Everyone signs in with GitHub. Invite teammates now, or skip this and do it later under Settings → Team. You can always invite more
                 people later.
             </p>
+            {team?.signIn.available && (
+                <section aria-label="Sign in without an invite" className="space-y-3">
+                    <h3 className="text-sm font-semibold">Sign in without an invite</h3>
+                    <MemberSignIn signIn={team.signIn} />
+                </section>
+            )}
             {registered && <InviteForm app={registered.app} />}
             {team && (
                 <section aria-label="Team so far" className="space-y-3">

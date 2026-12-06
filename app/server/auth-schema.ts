@@ -25,6 +25,7 @@ export const user = sqliteTable(
         contactEmail: text('contact_email'),
         timezone: text(),
         role: text({ enum: roles }).default('viewer').notNull(),
+        autoAdmitted: integer('auto_admitted', { mode: 'boolean' }).default(false).notNull(),
         createdAt: createdAt(),
         updatedAt: updatedAt(),
     },

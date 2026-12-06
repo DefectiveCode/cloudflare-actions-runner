@@ -458,6 +458,7 @@ test('the manifest asks only for permissions GitHub accepts in a manifest', () =
         'checks',
         'actions',
         'contents',
+        'members',
         'metadata',
     ]);
 });

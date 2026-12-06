@@ -9,7 +9,7 @@ import { Icon } from '~/components/ui/icon';
 import { appInstallUrl } from '~/lib/github-app';
 import { quantity } from '~/lib/format';
 import { pages } from '~/lib/pages';
-import type { Team } from '~/lib/team';
+import { roleNames, type Team } from '~/lib/team';
 import type { EmailSettings } from '~/lib/email';
 import type { Installation } from '~/lib/activity';
 import type { Limits } from '~/lib/limits';
@@ -70,6 +70,11 @@ export function SetupStatus({ installation, limits, onboarding, team, email, per
     const [rerunning, setRerunning] = useState(false);
     const registered = onboarding.githubApp === 'registered';
     const invited = team ? team.members.length - 1 + team.invites.length : 0;
+    const orgSignIn = team?.signIn.available
+        ? team.signIn.enabled
+            ? `Org members can sign in as ${roleNames[team.signIn.role]}`
+            : 'Invite only'
+        : undefined;
     return (
         <Card role="region" aria-labelledby="setup-status-title">
             <CardHeader>
@@ -112,10 +117,15 @@ export function SetupStatus({ installation, limits, onboarding, team, email, per
                     />
                     <Row
                         title="Team"
-                        state={invited > 0 ? 'done' : 'optional'}
+                        state={invited > 0 || team?.signIn.enabled ? 'done' : 'optional'}
                         detail={
                             team
-                                ? `${quantity(team.members.length, 'member')}${team.invites.length ? `, ${quantity(team.invites.length, 'pending invite')}` : ''}.`
+                                ? [
+                                      orgSignIn,
+                                      `${quantity(team.members.length, 'member')}${team.invites.length ? `, ${quantity(team.invites.length, 'pending invite')}` : ''}`,
+                                  ]
+                                      .filter(Boolean)
+                                      .join(' · ') + '.'
                                 : 'Loading the team…'
                         }
                         action={go(pages.team.to, 'Manage team')}

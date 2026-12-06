@@ -17,6 +17,8 @@ export type JitRequest = RepositoryName & { name: string; labels: string[] };
 
 export type Deletion = 'deleted' | 'absent';
 
+export type Membership = 'member' | 'not_member' | 'unknown';
+
 export type CheckRequest = RepositoryName & {
     checkRunId: number | undefined;
     headSha: string;
@@ -45,6 +47,7 @@ export interface GitHubClient {
     queuedJobs(): Promise<QueuedJobs[]>;
     uninstall(): Promise<Deletion>;
     access(): Promise<InstalledAccess>;
+    organizationMembership(organization: string, login: string): Promise<Membership>;
     runnerReleases(): Promise<RunnerRelease[]>;
     productRelease(): Promise<ProductRelease | null>;
 }
@@ -77,6 +80,7 @@ export const disconnected: GitHubClient = {
     queuedJobs: refuse,
     uninstall: refuse,
     access: refuse,
+    organizationMembership: refuse,
     publishCheck: refuse,
     webhookDeliveries: refuse,
     redeliver: refuse,
@@ -305,6 +309,16 @@ export function connectGitHub({ appId, privateKey, installationId }: Credentials
                 if (error instanceof RequestError && error.status === 403 && /not accessible by integration/i.test(error.message)) return undefined;
                 throw error;
             });
+        },
+        async organizationMembership(organization: string, login: string): Promise<Membership> {
+            const client = await octokit();
+            return client.request('GET /orgs/{org}/members/{username}', { org: organization, username: login, request: { redirect: 'manual' } }).then(
+                ({ status }) => ((status as number) === 204 ? 'member' : 'unknown'),
+                (error) => {
+                    if (error instanceof RequestError && error.status === 404) return 'not_member';
+                    throw error;
+                }
+            );
         },
         async access(): Promise<InstalledAccess> {
             const [{ data: own }, { data: installation }] = await Promise.all([
