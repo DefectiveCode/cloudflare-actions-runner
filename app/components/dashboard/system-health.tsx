@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { GitHubLink, RepositoryLink } from '~/components/app/github-link';
@@ -14,7 +14,6 @@ import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '~/components/ui/collapsible';
-import { Icon } from '~/components/ui/icon';
 import { money, quantity } from '~/lib/format';
 import { problemReasons, type Snapshot } from '~/lib/activity';
 import { useDates } from '~/lib/dates';
@@ -72,46 +71,67 @@ function RunnerVersionCard({ snapshot }: { snapshot: Snapshot }): ReactNode {
     );
 }
 
+export const visibleRepositories = 5;
+
+function RepositoryRow({ repository, snapshot }: { repository: string; snapshot: Snapshot }): ReactNode {
+    const last = snapshot.installation.lastJobs[repository];
+    return (
+        <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2.5 text-sm">
+            <RepositoryLink repository={repository} />
+            <span className="text-muted-foreground text-xs">
+                {last ? (
+                    <>
+                        Last job <RelativeTime value={last} since={snapshot.snapshotAt} />
+                    </>
+                ) : (
+                    'No jobs recorded'
+                )}
+            </span>
+        </li>
+    );
+}
+
 function Repositories({ snapshot }: { snapshot: Snapshot }): ReactNode {
-    const { repositories, lastJobs } = snapshot.installation;
+    const { repositories } = snapshot.installation;
+    const [open, setOpen] = useState(false);
+    const shown = repositories.slice(0, visibleRepositories);
+    const rest = repositories.slice(visibleRepositories);
     return (
         <Card>
-            <Collapsible>
-                <CardHeader className="flex-row items-center justify-between gap-3">
-                    <CardTitle className="section-title">
-                        <h2>GitHub App access</h2>
-                    </CardTitle>
-                    <CollapsibleTrigger asChild>
-                        <Button variant="ghost" className="group text-muted-foreground min-h-11 gap-2 text-sm font-normal">
-                            {quantity(repositories.length, 'repository', 'repositories')}
-                            <Icon name="chevron-down" size={12} className="transition-transform group-data-[state=open]:rotate-180" />
-                        </Button>
-                    </CollapsibleTrigger>
-                </CardHeader>
-                <CollapsibleContent>
-                    <CardContent className="space-y-3 pt-4">
-                        <p className="text-muted-foreground text-sm">The repositories the GitHub App can run jobs for.</p>
-                        {repositories.length > 0 && (
-                            <ul aria-label="Repositories" className="divide-y rounded-lg border">
-                                {repositories.map((repository) => (
-                                    <li key={repository} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2.5 text-sm">
-                                        <RepositoryLink repository={repository} />
-                                        <span className="text-muted-foreground text-xs">
-                                            {lastJobs[repository] ? (
-                                                <>
-                                                    Last job <RelativeTime value={lastJobs[repository]} since={snapshot.snapshotAt} />
-                                                </>
-                                            ) : (
-                                                'No jobs recorded'
-                                            )}
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
+            <CardHeader className="flex-row items-baseline justify-between gap-3">
+                <CardTitle className="section-title">
+                    <h2>GitHub App access</h2>
+                </CardTitle>
+                <span className="text-muted-foreground text-sm">{quantity(repositories.length, 'repository', 'repositories')}</span>
+            </CardHeader>
+            <CardContent className="space-y-3">
+                <p className="text-muted-foreground text-sm">The repositories the GitHub App can run jobs for.</p>
+                {repositories.length > 0 && (
+                    <Collapsible open={open} onOpenChange={setOpen} className="space-y-2">
+                        <ul aria-label="Repositories" className="divide-y rounded-lg border">
+                            {shown.map((repository) => (
+                                <RepositoryRow key={repository} repository={repository} snapshot={snapshot} />
+                            ))}
+                            <CollapsibleContent asChild>
+                                <li className="p-0">
+                                    <ul className="divide-y border-t">
+                                        {rest.map((repository) => (
+                                            <RepositoryRow key={repository} repository={repository} snapshot={snapshot} />
+                                        ))}
+                                    </ul>
+                                </li>
+                            </CollapsibleContent>
+                        </ul>
+                        {rest.length > 0 && (
+                            <CollapsibleTrigger asChild>
+                                <Button variant="link" className="h-auto min-h-11 px-0">
+                                    {open ? 'Show fewer' : `Show ${rest.length} more`}
+                                </Button>
+                            </CollapsibleTrigger>
                         )}
-                    </CardContent>
-                </CollapsibleContent>
-            </Collapsible>
+                    </Collapsible>
+                )}
+            </CardContent>
         </Card>
     );
 }

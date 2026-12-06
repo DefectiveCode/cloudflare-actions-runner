@@ -113,6 +113,14 @@ const systemHealthStates: readonly (readonly [string, Scenario])[] = [
             access: undefined,
         },
     ],
+    [
+        'five repositories, no button',
+        {
+            snapshot: verifiedSnapshot({
+                installation: installation({ repositories: ['acme/api', 'acme/web', 'acme/docs', 'acme/infra', 'acme/mobile'] }),
+            }),
+        },
+    ],
     ['forty repositories', { snapshot: verifiedSnapshot({ installation: manyRepositories }) }],
 ];
 

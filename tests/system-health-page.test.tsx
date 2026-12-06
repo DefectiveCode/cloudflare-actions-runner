@@ -51,7 +51,7 @@ const row = (markup: string, title: string) => {
 const queued = (age: number) =>
     job({ status: 'queued', conclusion: null, startedAt: null, completedAt: null, runnerId: null, runnerName: null, createdAt: iso(age) });
 
-test('what is out of date comes first, then what is broken, then status, and the repositories come last and start collapsed', () => {
+test('what is out of date comes first, then what is broken, then status, and the repositories come last', () => {
     const markup = render(
         {
             installation: installation({ update: updates[0], runnerSupport: versions[5][1].runnerSupport }),
@@ -69,8 +69,19 @@ test('what is out of date comes first, then what is broken, then status, and the
     ].map((text) => markup.indexOf(text));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(markup).toContain('data-state="closed"');
     expect(markup).not.toContain('Everything is up to date and working');
+});
+
+const named = (count: number) => Array.from({ length: count }, (_, index) => `acme/repo-${index + 1}`);
+
+test('the first five repositories are always listed, and the rest sit behind a button that counts them', () => {
+    const few = render({ installation: installation({ repositories: named(5) }) });
+    for (const repository of named(5)) expect(few).toContain(repository);
+    expect(few).not.toContain('Show ');
+    const many = render({ installation: installation({ repositories: named(8) }) });
+    expect(many).toContain('acme/repo-5');
+    expect(many).toContain('Show 3 more');
+    expect(many).toContain('data-state="closed"');
 });
 
 test('when nothing is out of date or broken, the attention cards collapse into one line', () => {
@@ -161,7 +172,7 @@ test('admins can open System health from the strip, and viewers see the same str
     admin = true;
 });
 
-test('the strip’s link labels use plain text, and the repository heading stays outside the collapsible trigger', () => {
+test('the strip’s link labels use plain text', () => {
     const strip = renderToStaticMarkup(
         <RouterContextProvider router={router}>
             <TooltipProvider>
@@ -171,12 +182,6 @@ test('the strip’s link labels use plain text, and the repository heading stays
     );
     expect(strip).not.toContain('[object Object]');
     expect(strip).toContain('aria-label="Last GitHub event: 2 minutes ago, open system health"');
-    const page = render();
-    const heading = page.indexOf('<h2>GitHub App access</h2>');
-    const trigger = page.indexOf('data-slot="collapsible-trigger"');
-    expect(heading).toBeGreaterThan(-1);
-    expect(heading).toBeLessThan(trigger);
-    expect(page.slice(page.lastIndexOf('<button', trigger), trigger + 400)).not.toContain('<h2>');
 });
 
 test('the last send reads Checking while System health is pending, and nothing sent yet only when it succeeded empty', () => {
