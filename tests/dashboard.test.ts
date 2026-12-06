@@ -545,6 +545,12 @@ test.concurrent(
     60_000
 );
 
+test('the old team page sends an admin to the Team tab in Settings', async () => {
+    const admin = await signIn(origin);
+    expect((await open(origin, '/team', admin)).slice(0, 2)).toEqual([307, '/settings/team']);
+    expect((await open(origin, '/settings/team', admin))[0]).toBe(200);
+});
+
 test('uninstalling needs the typed word on the server', async () => {
     const fresh = deploy();
     const base = await fresh.ready;
@@ -560,9 +566,4 @@ test('uninstalling needs the typed word on the server', async () => {
     const sql = await storage(fresh);
     expect(await sql.exec('SELECT 1 FROM user UNION ALL SELECT 1 FROM session UNION ALL SELECT 1 FROM account')).toEqual([]);
     await fresh.dispose();
-});
-
-test('the old team page sends an admin to the Team tab in Settings, and a viewer back to the dashboard', async () => {
-    expect((await open(origin, '/team', cookie)).slice(0, 2)).toEqual([307, '/settings/team']);
-    expect((await open(origin, '/settings/team', cookie))[0]).toBe(200);
 });

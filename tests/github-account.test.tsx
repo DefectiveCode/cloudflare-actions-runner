@@ -6,8 +6,7 @@ import { OrganizationStatus, type OrganizationState } from '../app/components/da
 import { appSchema, appSettingsUrl, registrationUrl } from '../app/lib/github-app';
 import { lookUpOrganization } from '../app/lib/github-account';
 
-mock.module('@tanstack/react-start', () => ({ useServerFn: (fn: unknown) => fn }));
-mock.module('~/lib/snapshot', () => ({ startManifest: async () => {} }));
+mock.module('cloudflare:workers', () => ({ env: {}, DurableObject: class {}, WorkerEntrypoint: class {}, RpcTarget: class {} }));
 
 const acme = { login: 'Acme', name: 'Acme Inc', avatar_url: 'https://avatars.example/1', type: 'Organization' };
 

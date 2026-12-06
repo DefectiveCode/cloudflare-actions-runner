@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useDates } from '~/lib/dates';
 import { relativeTime } from '~/lib/format';
-import { useNow } from '~/lib/live';
+import { useNow } from '~/lib/now';
 
 const subscribe = () => () => {};
 
