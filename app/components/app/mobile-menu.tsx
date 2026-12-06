@@ -1,14 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { Separator } from '~/components/ui/separator';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '~/components/ui/dialog';
-import type { Limits } from '~/lib/limits';
 import { useIsAdmin, useMember } from '~/lib/member';
 import { roleNames } from '~/lib/team';
 import { useSignOut } from '~/lib/use-sign-out';
+import { pages, pagesFor, type Page } from '~/lib/pages';
 
 const item = 'min-h-11 w-full justify-start px-2 text-[15px]';
 
@@ -17,26 +16,25 @@ const drawer =
 
 const desktop = '(min-width: 48rem)';
 
-function Item({ to, children }: { to: '/builder' | '/setup' | '/team' | '/health' | '/settings' | '/uninstall'; children: ReactNode }): ReactNode {
+const listed = [pages.builder, pages.setup, pages.team, pages.health, pages.settings, pages.uninstall];
+
+function Item({ to, title }: Pick<Page, 'to' | 'title'>): ReactNode {
     return (
         <li>
             <DialogClose asChild>
                 <Button asChild variant="ghost" className={item}>
-                    <Link to={to}>{children}</Link>
+                    <Link to={to}>{title}</Link>
                 </Button>
             </DialogClose>
         </li>
     );
 }
 
-export function MobileMenu({ limits }: { limits: Limits | undefined }): ReactNode {
+export function MobileMenu(): ReactNode {
     const member = useMember();
     const admin = useIsAdmin();
     const signOut = useSignOut();
     const [open, setOpen] = useState(false);
-    const [editingLimits, setEditingLimits] = useState(false);
-    const openingLimits = useRef(false);
-    const trigger = useRef<HTMLButtonElement>(null);
 
     useEffect(() => {
         if (!open) return;
@@ -46,27 +44,15 @@ export function MobileMenu({ limits }: { limits: Limits | undefined }): ReactNod
         return () => wide.removeEventListener('change', close);
     }, [open]);
 
-    function editLimits(): void {
-        openingLimits.current = true;
-        setOpen(false);
-        setEditingLimits(true);
-    }
-
     return (
         <div className="md:hidden">
             <Dialog open={open} onOpenChange={setOpen}>
                 <DialogTrigger asChild>
-                    <Button ref={trigger} variant="outline" size="icon" className="size-10.5" aria-label="Menu">
+                    <Button variant="outline" size="icon" className="size-10.5" aria-label="Menu">
                         <Icon name="bars" size={18} />
                     </Button>
                 </DialogTrigger>
-                <DialogContent
-                    className={drawer}
-                    onCloseAutoFocus={(event) => {
-                        if (openingLimits.current) event.preventDefault();
-                        openingLimits.current = false;
-                    }}
-                >
+                <DialogContent className={drawer}>
                     <header className="pr-12">
                         <DialogTitle className="text-base wrap-anywhere">{member?.name ?? 'Menu'}</DialogTitle>
                         <DialogDescription className="text-xs">{member ? roleNames[member.role] : 'Navigation'}</DialogDescription>
@@ -74,19 +60,9 @@ export function MobileMenu({ limits }: { limits: Limits | undefined }): ReactNod
                     <Separator />
                     <nav aria-label="Menu">
                         <ul>
-                            <Item to="/builder">Workflow builder</Item>
-                            {admin && limits && (
-                                <li>
-                                    <Button variant="ghost" className={item} onClick={editLimits}>
-                                        Runner limits
-                                    </Button>
-                                </li>
-                            )}
-                            {admin && <Item to="/setup">Setup guide</Item>}
-                            {admin && <Item to="/team">Team</Item>}
-                            <Item to="/health">Health</Item>
-                            <Item to="/settings">Settings</Item>
-                            {admin && <Item to="/uninstall">Uninstall</Item>}
+                            {pagesFor<Page>(admin, listed).map(({ to, title }) => (
+                                <Item key={to} to={to} title={title} />
+                            ))}
                         </ul>
                     </nav>
                     <Separator />
@@ -95,17 +71,6 @@ export function MobileMenu({ limits }: { limits: Limits | undefined }): ReactNod
                     </Button>
                 </DialogContent>
             </Dialog>
-            {limits && (
-                <LimitsDialog
-                    limits={limits}
-                    open={editingLimits}
-                    onOpenChange={setEditingLimits}
-                    onCloseAutoFocus={(event) => {
-                        event.preventDefault();
-                        trigger.current?.focus();
-                    }}
-                />
-            )}
         </div>
     );
 }

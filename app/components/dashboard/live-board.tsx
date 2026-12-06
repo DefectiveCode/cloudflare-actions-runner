@@ -14,6 +14,8 @@ import { lifetimeWarning, progressOf, progressText } from '~/lib/estimate';
 import { branchUrl, duration, elapsedMs, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
 import { forks } from '~/lib/limits';
 import { useNow } from '~/lib/live';
+import { useIsAdmin } from '~/lib/member';
+import { pages } from '~/lib/pages';
 import { cn } from '~/lib/utils';
 import {
     boardGroups,
@@ -53,8 +55,6 @@ const dots: Record<QueueState | 'running', string> = {
     capped: 'bg-muted-foreground/40',
 };
 
-const rowLimit = 4;
-
 const groupOptions = boardGroups.map(([value, label, short]) => {
     const text = (
         <>
@@ -67,9 +67,10 @@ const groupOptions = boardGroups.map(([value, label, short]) => {
 
 const presence = { layout: 'position', initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0 } } as const;
 
-type JobRowProps = BoardRow & { now: string; lifetime: number; onLimits?: () => void };
+type JobRowProps = BoardRow & { now: string; lifetime: number };
 
-function JobRow({ job, launch, state, estimate, now, lifetime, onLimits, name = job.name }: JobRowProps & { name?: string }): ReactNode {
+function JobRow({ job, launch, state, estimate, now, lifetime, name = job.name }: JobRowProps & { name?: string }): ReactNode {
+    const admin = useIsAdmin();
     const succeeded = result(job, launch) === 'Succeeded';
     const ran = runtime(job, now);
     const queue = state === 'running' || state === 'finished' ? null : queueCopy[state];
@@ -126,9 +127,11 @@ function JobRow({ job, launch, state, estimate, now, lifetime, onLimits, name = 
                 </Button>
                 {queue?.help && <Help field={queue.label}>{queue.help}</Help>}
             </div>
-            {state === 'blocked' && onLimits && (
-                <Button variant="link" className="h-auto min-h-6 px-2 py-0 text-xs underline" onClick={onLimits}>
-                    Change in runner limits
+            {state === 'blocked' && admin && (
+                <Button asChild variant="link" className="h-auto min-h-6 px-2 py-0 text-xs underline">
+                    <Link to={pages.limits.to} hash={`limit-${forks.name}`}>
+                        Change in runner limits
+                    </Link>
                 </Button>
             )}
             {(progress || notes.length > 0) && (
@@ -169,10 +172,9 @@ function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode 
     const { job } = rows[0];
     const title = group === 'job' ? job.workflowName : pullRequest?.title || job.branch;
     const workflows = new Set(rows.map((item) => item.job.workflowName)).size;
-    const hidden = rows.slice(rowLimit);
-    const failed = hidden.filter((item) => ['Job failed', 'Runner problem'].includes(result(item.job, item.launch))).length;
+    const failed = rows.filter((item) => ['Job failed', 'Runner problem'].includes(result(item.job, item.launch))).length;
     return (
-        <Card className="hover:bg-muted/60 has-[[data-primary]:focus-visible]:ring-ring relative h-full gap-2 overflow-hidden py-3 shadow-none transition-colors has-[[data-primary]:focus-visible]:ring-2">
+        <Card className="hover:bg-muted/60 has-[[data-primary]:focus-visible]:ring-ring relative min-h-0 flex-1 gap-2 overflow-hidden py-3 shadow-none transition-colors has-[[data-primary]:focus-visible]:ring-2">
             <div className="min-w-0 space-y-1 px-4 text-sm">
                 <h3 className="flex items-center gap-2 text-[15px] font-semibold">
                     <Link
@@ -184,6 +186,7 @@ function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode 
                         {title}
                     </Link>
                     <External href={runUrl(job)} label={`View ${job.workflowName} run on GitHub`} />
+                    {failed > 0 && <span className="text-destructive ms-auto shrink-0 text-xs tabular-nums">{`${failed} failed`}</span>}
                 </h3>
                 <p className="text-muted-foreground flex items-center gap-x-1.5 overflow-hidden font-mono text-[13px] whitespace-nowrap [&_a]:relative [&_a]:z-10">
                     <RepositoryLink repository={job.repository} truncate /> · <CommitLink repository={job.repository} sha={job.headSha} />
@@ -200,21 +203,19 @@ function RunCard({ rows, pullRequest, group, ...row }: RunCardProps): ReactNode 
                     </GitHubLink>
                 </p>
             </div>
-            <ul className="px-2">
+            <ul
+                tabIndex={0}
+                aria-label={`Jobs in ${title}`}
+                className="relative z-10 min-h-0 overflow-y-auto overscroll-contain px-2 py-0.5 focus-visible:-outline-offset-2"
+            >
                 <AnimatePresence initial={false}>
-                    {rows.slice(0, rowLimit).map((item) => (
+                    {rows.map((item) => (
                         <motion.li key={item.job.id} {...presence}>
                             <JobRow {...item} {...row} name={workflows > 1 ? `${item.job.workflowName} / ${item.job.name}` : undefined} />
                         </motion.li>
                     ))}
                 </AnimatePresence>
             </ul>
-            {hidden.length > 0 && (
-                <p className="text-muted-foreground mt-auto px-4 text-xs">
-                    +{hidden.length} more
-                    {failed > 0 && ` · ${failed} failed`}
-                </p>
-            )}
         </Card>
     );
 }
@@ -274,12 +275,11 @@ type LiveBoardProps = {
     snapshotAt: string;
     limits: Snapshot['limits'];
     onQuery: (query: BoardQuery) => void;
-    onLimits?: () => void;
 };
 
 const empty = { all: 'No running or pending jobs.', running: 'No running jobs.', pending: 'No pending jobs.' };
 
-export function LiveBoard({ board, query, snapshotAt, limits, onQuery, onLimits }: LiveBoardProps): ReactNode {
+export function LiveBoard({ board, query, snapshotAt, limits, onQuery }: LiveBoardProps): ReactNode {
     const onPage = (page: number) => onQuery({ ...query, page });
     const now = useNow(snapshotAt);
     const cards = board.cards.flatMap((card) => {
@@ -356,16 +356,12 @@ export function LiveBoard({ board, query, snapshotAt, limits, onQuery, onLimits 
                                 <motion.li
                                     key={key}
                                     {...presence}
-                                    className={cn('w-[min(22rem,88%)] shrink-0 snap-start', query.group === 'job' ? 'h-48' : 'h-[26rem]')}
+                                    className={cn(
+                                        'flex w-[min(22rem,88%)] shrink-0 snap-start flex-col',
+                                        query.group === 'job' ? 'max-h-48' : 'max-h-[26rem]'
+                                    )}
                                 >
-                                    <RunCard
-                                        rows={rows}
-                                        pullRequest={pullRequest}
-                                        group={query.group}
-                                        now={now}
-                                        lifetime={limits.lifetime}
-                                        onLimits={onLimits}
-                                    />
+                                    <RunCard rows={rows} pullRequest={pullRequest} group={query.group} now={now} lifetime={limits.lifetime} />
                                 </motion.li>
                             ))}
                         </AnimatePresence>

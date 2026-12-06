@@ -8,7 +8,10 @@ const completedAt = Date.parse('2026-12-02T20:24:43Z');
 const iso = (time: number) => new Date(time).toISOString();
 let now = iso(completedAt);
 
+let admin = false;
+
 mock.module('~/lib/live', () => ({ useNow: () => now }));
+mock.module('~/lib/member', () => ({ useMember: () => undefined, useIsAdmin: () => admin }));
 
 const { LiveBoard } = await import('../app/components/dashboard/live-board');
 
@@ -182,10 +185,109 @@ test('a running row shows its estimate bar outside the link, and warns near the 
     expect(withEstimate(null)).not.toMatch(/<a\b(?:(?!<\/a>).)*<button/);
 });
 
+test('a blocked fork links an admin to the fork setting', () => {
+    const forked = {
+        ...snapshot,
+        jobs: [job(3, 'forked-job', { status: 'queued', startedAt: null, runnerId: null })],
+        launches: [],
+        liveRunners: [],
+        blocked: [3],
+        runs: { 'owner/repository/3/1': {} },
+    } as unknown as Snapshot;
+    const markup = () =>
+        renderToStaticMarkup(
+            <RouterContextProvider router={router}>
+                <TooltipProvider>
+                    <LiveBoard
+                        board={boardPage(forked, iso(completedAt), defaultBoardQuery)}
+                        query={defaultBoardQuery}
+                        snapshotAt={forked.snapshotAt}
+                        limits={forked.limits}
+                        onQuery={() => {}}
+                    />
+                </TooltipProvider>
+            </RouterContextProvider>
+        );
+    expect(markup()).toContain('Blocked: forked pull request');
+    expect(markup()).not.toContain('/settings/limits');
+    admin = true;
+    expect(markup()).toMatch(/<a [^>]*href="\/settings\/limits#limit-forks"[^>]*>Change in runner limits<\/a>/);
+    admin = false;
+});
+
 test('one pair of scroll arrows sits with the toggles at every width', () => {
     const markup = render(completedAt);
     const arrows = markup.match(/<div class="([^"]*)"><button[^>]*aria-label="Scroll board left"/)!;
     expect(arrows[1]).not.toContain('hidden');
     expect(markup.match(/aria-label="Scroll board (left|right)"/g)).toHaveLength(2);
     expect(markup).toContain('<span class="sm:hidden">PR</span>');
+});
+
+test('a card grows with its jobs up to the cap, then scrolls its job list', () => {
+    const many = {
+        ...snapshot,
+        jobs: Array.from({ length: 9 }, (_, index) =>
+            job(200 + index, `shard-${index}`, { runId: 200, status: 'queued', startedAt: null, runnerId: null })
+        ),
+        launches: [],
+        liveRunners: [],
+        runs: { 'owner/repository/200/1': {} },
+    } as unknown as Snapshot;
+    const markup = (group: 'pr' | 'job') =>
+        renderToStaticMarkup(
+            <RouterContextProvider router={router}>
+                <TooltipProvider>
+                    <LiveBoard
+                        board={boardPage(many, iso(completedAt), { ...defaultBoardQuery, group })}
+                        query={{ ...defaultBoardQuery, group }}
+                        snapshotAt={many.snapshotAt}
+                        limits={many.limits}
+                        onQuery={() => {}}
+                    />
+                </TooltipProvider>
+            </RouterContextProvider>
+        );
+    const card = (html: string) => html.match(/<li[^>]*class="([^"]*snap-start[^"]*)"/)![1].split(' ');
+    expect(card(markup('pr'))).toContain('max-h-[26rem]');
+    expect(card(markup('job'))).toContain('max-h-48');
+    for (const group of ['pr', 'job'] as const) expect(card(markup(group)).filter((name) => /^h-/.test(name))).toEqual([]);
+    expect(markup('pr')).toMatch(/<ul[^>]*class="[^"]*min-h-0[^"]*overflow-y-auto/);
+    for (let index = 0; index < 9; index++) expect(markup('pr')).toContain(`shard-${index}`);
+});
+
+test('a card names its job list for keyboard scrolling and counts its failures outside it', () => {
+    const rows = (conclusions: string[]) =>
+        ({
+            ...snapshot,
+            jobs: conclusions.map((conclusion, index) =>
+                job(300 + index, `leg-${index}`, { runId: 300, status: 'completed', conclusion, completedAt: iso(completedAt) })
+            ),
+            launches: [],
+            liveRunners: [],
+            runs: { 'owner/repository/300/1': { pullRequest: { number: 3, title: 'Matrix change' } } },
+        }) as unknown as Snapshot;
+    const markup = (conclusions: string[]) => {
+        now = iso(completedAt);
+        const data = rows(conclusions);
+        return renderToStaticMarkup(
+            <RouterContextProvider router={router}>
+                <TooltipProvider>
+                    <LiveBoard
+                        board={boardPage(data, iso(completedAt), defaultBoardQuery)}
+                        query={defaultBoardQuery}
+                        snapshotAt={data.snapshotAt}
+                        limits={data.limits}
+                        onQuery={() => {}}
+                    />
+                </TooltipProvider>
+            </RouterContextProvider>
+        );
+    };
+    const failing = markup(['success', 'failure', 'failure', 'success', 'failure']);
+    const list = failing.match(/<ul[^>]*aria-label="Jobs in Matrix change"[^>]*>/)![0];
+    expect(list).toContain('tabindex="0"');
+    expect(list).toContain('overflow-y-auto');
+    expect(list).toContain('focus-visible:-outline-offset-2');
+    expect(failing.slice(0, failing.indexOf(list))).toContain('>3 failed<');
+    expect(markup(['success', 'success'])).not.toMatch(/\d+ failed/);
 });

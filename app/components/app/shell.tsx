@@ -1,17 +1,14 @@
 import type { ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Link, useRouteContext } from '@tanstack/react-router';
 import { AccountMenu } from '~/components/app/account-menu';
 import { MobileMenu } from '~/components/app/mobile-menu';
 import { JobSearch } from '~/components/dashboard/job-search';
-import { LimitsDialog } from '~/components/dashboard/limits-dialog';
 import { ResetOwnerWarning } from '~/components/dashboard/reset-owner-warning';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { Logo } from '~/components/ui/logo';
 import { productName } from '~/lib/brand';
-import { useIsAdmin } from '~/lib/member';
-import { limitsQuery } from '~/lib/snapshot';
+import { pages } from '~/lib/pages';
 
 export function Brand(): ReactNode {
     return (
@@ -31,17 +28,14 @@ export function FooterLogo(): ReactNode {
 }
 
 function Actions(): ReactNode {
-    const { data: limits } = useQuery(limitsQuery());
-    const admin = useIsAdmin();
     return (
         <>
             <Button asChild variant="outline" className="hidden min-h-10 md:inline-flex">
-                <Link to="/builder">Workflow builder</Link>
+                <Link to={pages.builder.to}>{pages.builder.title}</Link>
             </Button>
             <JobSearch />
-            {admin && limits && <LimitsDialog limits={limits} />}
             <AccountMenu />
-            <MobileMenu limits={limits} />
+            <MobileMenu />
         </>
     );
 }

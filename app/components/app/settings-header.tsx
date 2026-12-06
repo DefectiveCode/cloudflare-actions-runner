@@ -2,11 +2,9 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { buttonVariants } from '~/components/ui/button';
 import { useIsAdmin } from '~/lib/member';
+import { pages } from '~/lib/pages';
 
-const pages = [
-    ['/settings', 'Your settings'],
-    ['/settings/installation', 'Installation'],
-] as const;
+const tabs = [pages.settings, pages.limits, pages.installation];
 
 const tab = (variant: 'default' | 'outline') => ({ className: buttonVariants({ variant, className: 'min-h-11' }) });
 
@@ -17,7 +15,7 @@ export function SettingsHeader(): ReactNode {
             <h1 className="page-title">Settings</h1>
             {admin && (
                 <nav aria-label="Settings" className="flex flex-wrap gap-2">
-                    {pages.map(([to, label]) => (
+                    {tabs.map(({ to, tab: label }) => (
                         <Link key={to} to={to} activeOptions={{ exact: true }} activeProps={tab('default')} inactiveProps={tab('outline')}>
                             {label}
                         </Link>
