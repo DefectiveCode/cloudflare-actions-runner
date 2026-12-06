@@ -136,3 +136,11 @@
         touch-action: pan-y !important;
     }
 }
+
+@media (prefers-reduced-motion: reduce) {
+    [data-sonner-toast],
+    [data-sonner-toast] * {
+        transition: none !important;
+        animation: none !important;
+    }
+}
