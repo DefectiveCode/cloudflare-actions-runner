@@ -1,11 +1,12 @@
-import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ClientOnly } from '@tanstack/react-router';
-import { Bar, BarChart, CartesianGrid, ReferenceArea, XAxis, YAxis, type MouseHandlerDataParam } from 'recharts';
+import { useReducedMotion } from 'motion/react';
+import { Bar, BarChart, BarStack, CartesianGrid, ReferenceArea, XAxis, YAxis, type MouseHandlerDataParam } from 'recharts';
 import { Segmented } from '~/components/app/segmented';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { ChartContainer, type ChartConfig } from '~/components/ui/chart';
 import { type Bucket } from '~/lib/activity';
-import { chartPoints } from '~/lib/chart';
+import { chartPoints, cornerRadius, growMs } from '~/lib/chart';
 import { formatCount, money, quantity } from '~/lib/format';
 
 const config = {
@@ -25,7 +26,12 @@ type Measure = keyof typeof measures;
 export function DailyChart({ series, days, timeZone }: { series: readonly Bucket[]; days: number; timeZone: string }): ReactNode {
     const [selected, setSelected] = useState<string | null>(null);
     const [measure, setMeasure] = useState<Measure>('jobs');
-    const points = chartPoints(series, days, timeZone);
+    const points = useMemo(() => chartPoints(series, days, timeZone), [series, days, timeZone]);
+    const reduced = useReducedMotion();
+    const animationKey = `${days}-${measure}`;
+    const [settled, setSettled] = useState<string | null>(null);
+    const animate = !reduced && settled !== animationKey;
+    const radius = cornerRadius(points.length);
     const labels = new Map(points.map(({ at, label }) => [at, label]));
     const found = points.findIndex((point) => point.at === selected);
     const index = found === -1 ? points.length - 1 : found;
@@ -74,6 +80,7 @@ export function DailyChart({ series, days, timeZone }: { series: readonly Bucket
                         <ClientOnly>
                             <ChartContainer config={config} className="aspect-auto h-52 w-full" initialDimension={{ width: 320, height: 208 }}>
                                 <BarChart
+                                    key={animationKey}
                                     data={points}
                                     title={`${title}. Tap a bar or focus the chart and use the left and right arrow keys for values.`}
                                     accessibilityLayer
@@ -81,7 +88,7 @@ export function DailyChart({ series, days, timeZone }: { series: readonly Bucket
                                     onClick={select}
                                     margin={{ top: 4, right: 4, bottom: 0, left: 0 }}
                                 >
-                                    <CartesianGrid vertical={false} stroke="var(--border)" />
+                                    <CartesianGrid vertical={false} stroke="var(--border)" strokeOpacity={0.55} />
                                     <XAxis
                                         dataKey="at"
                                         tickFormatter={(at: string) => labels.get(at)!}
@@ -96,18 +103,22 @@ export function DailyChart({ series, days, timeZone }: { series: readonly Bucket
                                         axisLine={false}
                                         tickLine={false}
                                     />
-                                    {measures[measure].map((key) => (
-                                        <Bar
-                                            key={key}
-                                            dataKey={key}
-                                            name={config[key].label}
-                                            stackId={measure}
-                                            fill={`var(--color-${key})`}
-                                            stroke="var(--card)"
-                                            strokeWidth={1}
-                                            isAnimationActive={false}
-                                        />
-                                    ))}
+                                    <BarStack radius={[radius, radius, 0, 0]}>
+                                        {measures[measure].map((key, index) => (
+                                            <Bar
+                                                key={key}
+                                                dataKey={key}
+                                                name={config[key].label}
+                                                fill={`var(--color-${key})`}
+                                                stroke="var(--card)"
+                                                strokeWidth={1}
+                                                isAnimationActive={animate}
+                                                animationDuration={growMs}
+                                                animationEasing="ease-out"
+                                                onAnimationEnd={index === 0 ? () => setSettled(animationKey) : undefined}
+                                            />
+                                        ))}
+                                    </BarStack>
                                     <ReferenceArea x1={point.at} x2={point.at} fill="var(--foreground)" fillOpacity={0.05} />
                                 </BarChart>
                             </ChartContainer>
