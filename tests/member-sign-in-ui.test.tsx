@@ -38,6 +38,8 @@ test('without the Members permission the fix steps appear beside the toggle, whi
     expect(off).toContain('Under <strong>Organization permissions</strong>, set <strong>Members</strong> to <strong>Read-only</strong>');
     expect(off).toContain(`${access.appWithoutMembers.installationUrl}/permissions/update`);
     expect(off).toMatch(/<input type="checkbox"[^>]*disabled=""/);
+    expect(off).toMatch(/role="radiogroup"[^>]*data-disabled/);
+    expect(render(signIns.off)).not.toMatch(/role="radiogroup"[^>]*data-disabled/);
     const on = render(signIns.viewer, access.appWithoutMembers);
     expect(on).toContain('data-permission-fix');
     expect(on).toContain('you can only turn the setting off');

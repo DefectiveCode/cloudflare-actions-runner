@@ -11,6 +11,7 @@ export function Segmented<T extends string>({
     onChange,
     className,
     itemClassName,
+    disabled,
 }: {
     label: string;
     value: T;
@@ -18,11 +19,13 @@ export function Segmented<T extends string>({
     onChange: (value: T) => void;
     className?: string;
     itemClassName?: string;
+    disabled?: boolean;
 }): ReactNode {
     return (
         <RadioGroup
             aria-label={label}
             orientation="horizontal"
+            disabled={disabled}
             value={value}
             onValueChange={(next) => onChange(next as T)}
             className={cn(frame, className)}

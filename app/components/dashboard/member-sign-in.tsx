@@ -59,9 +59,8 @@ export function MemberSignIn({ signIn }: { signIn: Setting }): ReactNode {
                     value={shown.role}
                     options={roleOptions}
                     className="w-fit"
-                    onChange={(role) => {
-                        if (!missing) mutation.mutate({ enabled: signIn.enabled, role });
-                    }}
+                    disabled={missing}
+                    onChange={(role) => mutation.mutate({ enabled: signIn.enabled, role })}
                 />
                 <p className="text-muted-foreground text-xs">
                     Viewer can see runs, jobs, costs and health. Admin lets every member of the organization change runner limits and setup, manage
