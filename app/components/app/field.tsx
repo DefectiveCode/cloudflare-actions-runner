@@ -10,15 +10,17 @@ export function Field({
     hint,
     error,
     help,
+    status,
     className,
     ...props
-}: { name: string; label: string; hint?: string; error?: string; help?: ReactNode } & ComponentProps<'input'>): ReactNode {
+}: { name: string; label: string; hint?: ReactNode; error?: string; help?: ReactNode; status?: ReactNode } & ComponentProps<'input'>): ReactNode {
     const described = [hint && `${name}-hint`, error && `${name}-error`].filter(Boolean).join(' ');
     return (
         <div className="space-y-1.5">
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <Label htmlFor={name}>{label}</Label>
                 {help && <Help field={label}>{help}</Help>}
+                {status}
             </div>
             <Input
                 id={name}

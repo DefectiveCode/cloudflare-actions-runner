@@ -36,6 +36,7 @@ import {
     emailDone,
     emailLong,
     emailSaved,
+    emailWaiting,
     emailSettings,
     longApp,
     registeredApp,
@@ -327,7 +328,8 @@ export function SettingsSection(): ReactNode {
             {(
                 [
                     ['no address yet', emailSettings()],
-                    ['not confirmed', emailSaved],
+                    ['not confirmed, email off', emailSaved],
+                    ['waiting for confirmation', emailWaiting],
                     ['confirmed, with subscriptions', emailDone],
                     ['long address', emailLong],
                 ] as const
