@@ -3,7 +3,8 @@ import { GraphStatus, stateLabel } from '~/components/dashboard/graph-status';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import type { GraphJob } from '~/lib/graph';
-import { duration, secondsBetween } from '~/lib/jobs';
+import { secondsBetween } from '~/lib/jobs';
+import { duration } from '~/lib/format';
 
 type GraphJobsProps = { jobs: readonly GraphJob[]; selected: number | undefined; onSelect: (jobId: number) => void };
 

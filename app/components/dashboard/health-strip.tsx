@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { RunnerVersionStatus } from '~/components/dashboard/runner-version-status';
+import { RelativeTime } from '~/components/app/relative-time';
 import { Card } from '~/components/ui/card';
-import { ago, quantity } from '~/lib/jobs';
-import { useNow } from '~/lib/live';
 import { cn } from '~/lib/utils';
 import type { Health, Installation } from '~/lib/activity';
+import { quantity } from '~/lib/format';
 
 export const statuses = {
     needs_setup: {
@@ -37,9 +37,8 @@ const opens = 'rounded wrap-anywhere underline-offset-4 hover:underline';
 
 export function HealthStrip({ health, installation, snapshotAt }: HealthStripProps): ReactNode {
     const status = statuses[health.status];
-    const now = useNow(snapshotAt);
     const facts = [
-        ['Last GitHub event', health.lastEventAt ? ago(health.lastEventAt, now) : 'No jobs yet'],
+        ['Last GitHub event', health.lastEventAt ? <RelativeTime value={health.lastEventAt} since={snapshotAt} /> : 'No jobs yet'],
         ['GitHub App access', quantity(installation.repositories.length, 'repository', 'repositories')],
         [
             'Runner version',

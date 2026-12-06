@@ -4,9 +4,9 @@ import { Bar, BarChart, CartesianGrid, ReferenceArea, XAxis, YAxis, type MouseHa
 import { Segmented } from '~/components/app/segmented';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { ChartContainer, type ChartConfig } from '~/components/ui/chart';
-import { money, type Bucket } from '~/lib/activity';
+import { type Bucket } from '~/lib/activity';
 import { chartPoints } from '~/lib/chart';
-import { formatCount, quantity } from '~/lib/jobs';
+import { formatCount, money, quantity } from '~/lib/format';
 
 const config = {
     succeeded: { label: 'Succeeded', color: 'var(--chart-succeeded)' },

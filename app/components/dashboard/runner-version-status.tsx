@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Help } from '~/components/dashboard/job-field';
-import { useDates, type Dates } from '~/lib/dates';
+import { useDates } from '~/lib/dates';
+import type { Dates } from '~/lib/format';
 import { downloadLeadDays, runnerPolicyUrl, staleAfterDays, supportDays, type ReportedDownload, type RunnerSupport } from '~/lib/runner-version';
 
 export const supportStates = {

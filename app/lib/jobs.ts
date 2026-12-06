@@ -27,21 +27,6 @@ export const secondsBetween = (start: string, end: string) => Math.round(elapsed
 export const started = (job: Job): job is Job & { startedAt: string; runnerId: number } => Boolean(job.runnerId) && job.startedAt !== null;
 export const runtime = (job: Job, snapshotAt: string) => (started(job) ? secondsBetween(job.startedAt, job.completedAt ?? snapshotAt) : null);
 export const wait = (job: Job, snapshotAt: string) => secondsBetween(job.createdAt, (started(job) ? job.startedAt : job.completedAt) ?? snapshotAt);
-const grouped = new Intl.NumberFormat('en-US');
-export const formatCount = (value: number) => grouped.format(value);
-export const duration = (seconds: number) => {
-    if (seconds < 60) return `${seconds}s`;
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-    if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-    return `${formatCount(Math.floor(seconds / 86_400))}d ${Math.floor((seconds % 86_400) / 3600)}h`;
-};
-const sizeUnits = ['byte', 'kilobyte', 'megabyte', 'gigabyte'];
-export const fileSize = (bytes: number) => {
-    const power = Math.min(sizeUnits.length - 1, Math.floor(Math.log10(Math.max(bytes, 1)) / 3));
-    return new Intl.NumberFormat('en', { style: 'unit', unit: sizeUnits[power], maximumFractionDigits: 1 }).format(bytes / 1000 ** power);
-};
-export const quantity = (count: number, noun: string, plural = `${noun}s`) => `${formatCount(count)} ${count === 1 ? noun : plural}`;
-export const ago = (value: string, now: string) => `${Math.floor(secondsBetween(value, now) / 60)} min ago`;
 
 export const runUrl = ({ repository, runId, attempt }: Pick<Job, 'repository' | 'runId' | 'attempt'>) =>
     `https://github.com/${repository}/actions/runs/${runId}/attempts/${attempt}`;

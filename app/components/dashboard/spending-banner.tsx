@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { WarningCard } from '~/components/dashboard/notice';
-import { money, spendingWarning, type Spending } from '~/lib/activity';
+import { spendingWarning, type Spending } from '~/lib/activity';
 import { useDates } from '~/lib/dates';
 import { spendingCap } from '~/lib/limits';
 import { useIsAdmin } from '~/lib/member';
 import { pages } from '~/lib/pages';
+import { money } from '~/lib/format';
 
 export function SpendingBanner({ spending }: { spending: Spending | null }): ReactNode {
     const { dateTime } = useDates();

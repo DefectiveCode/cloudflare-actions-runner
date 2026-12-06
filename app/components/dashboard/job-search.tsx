@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
+import { RelativeTime } from '~/components/app/relative-time';
 import { JobBadge } from '~/components/dashboard/job-badge';
 import { Button } from '~/components/ui/button';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandLoading } from '~/components/ui/command';
 import { DialogClose } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
 import { Skeleton } from '~/components/ui/skeleton';
-import { useDates } from '~/lib/dates';
 import { useIsAdmin } from '~/lib/member';
 import { matchingPages } from '~/lib/pages';
 import { preselected } from '~/lib/preselection';
@@ -48,7 +48,6 @@ const searchGroups: Group[] = [
 const hitKey = (group: Group, { repoId, runId, jobId }: SearchHit) => `${group.key}:${repoId}:${runId}:${jobId}`;
 
 function SearchHitRow({ hit, group }: { hit: SearchHit; group: Group }): ReactNode {
-    const { shortDate, clock } = useDates();
     const note = group.note(hit);
     return (
         <>
@@ -68,9 +67,7 @@ function SearchHitRow({ hit, group }: { hit: SearchHit; group: Group }): ReactNo
             </span>
             <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs">
                 <JobBadge result={hit.result} compact />
-                <span className="text-muted-foreground tabular-nums">
-                    {shortDate(hit.at)} {clock(hit.at)}
-                </span>
+                <RelativeTime value={hit.at} className="text-muted-foreground tabular-nums" />
             </span>
         </>
     );

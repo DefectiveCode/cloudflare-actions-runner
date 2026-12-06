@@ -11,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { profileText } from '~/lib/cloudflare';
 import { lifetimeWarning, progressOf, progressText } from '~/lib/estimate';
-import { branchUrl, duration, elapsedMs, formatCount, quantity, runtime, runUrl, secondsBetween } from '~/lib/jobs';
+import { branchUrl, elapsedMs, runtime, runUrl, secondsBetween } from '~/lib/jobs';
 import { forks } from '~/lib/limits';
 import { useNow } from '~/lib/live';
 import { useIsAdmin } from '~/lib/member';
@@ -29,6 +29,7 @@ import {
     type QueueState,
     type Snapshot,
 } from '~/lib/activity';
+import { duration, formatCount, quantity } from '~/lib/format';
 
 const queueCopy: Record<QueueState, { label: string; help: string | null }> = {
     starting: { label: 'Runner starting', help: null },

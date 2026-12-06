@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { Help } from '~/components/dashboard/job-field';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
-import { costHelp, money, summarize, type Records } from '~/lib/activity';
-import { formatCount } from '~/lib/jobs';
+import { costHelp, summarize, type Records } from '~/lib/activity';
 import { cn } from '~/lib/utils';
+import { formatCount, money } from '~/lib/format';
 
 export function Summary({ records, snapshotAt }: { records: Records; snapshotAt: string }): ReactNode {
     const totals = summarize(records, snapshotAt);

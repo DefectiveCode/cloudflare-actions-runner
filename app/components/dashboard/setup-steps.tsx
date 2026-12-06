@@ -13,12 +13,12 @@ import { LimitsForm } from '~/components/dashboard/limits-form';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { appEvents, appInstallUrl, appPermissions } from '~/lib/github-app';
-import { quantity } from '~/lib/jobs';
 import { startInstallation } from '~/lib/snapshot';
 import type { Installation } from '~/lib/activity';
 import { forks, limitsIntro, type Limits } from '~/lib/limits';
 import type { Onboarding } from '~/lib/onboarding';
 import { pages } from '~/lib/pages';
+import { quantity } from '~/lib/format';
 
 const details: Record<string, string> = {
     Administration: 'A one-time runner accepts a single job and is then removed from the repository.',

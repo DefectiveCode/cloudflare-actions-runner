@@ -1,9 +1,10 @@
 import { countBy, groupBy, minBy } from 'es-toolkit';
-import { claimedLaunches, isProblem, money, problemReasons, result, totalCost, type Launch } from './activity';
+import { claimedLaunches, isProblem, problemReasons, result, totalCost, type Launch } from './activity';
 import { companyDomain, productName } from './brand';
 import { claimedProblemReasons, profileText } from './cloudflare';
-import { duration, quantity, secondsBetween } from './jobs';
+import { secondsBetween } from './jobs';
 import type { Job } from './proof';
+import { duration, money, quantity } from './format';
 
 const summaryBudget = 60_000;
 const footer = `Runs on ${productName} · [${companyDomain}](https://${companyDomain})`;

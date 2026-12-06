@@ -11,8 +11,9 @@ import { claimedLaunches, conclusions, type PullRequest, type Snapshot } from '~
 import { profileText } from '~/lib/cloudflare';
 import { progressOf, progressText } from '~/lib/estimate';
 import type { GraphJob, GraphNode } from '~/lib/graph';
-import { duration, quantity, secondsBetween } from '~/lib/jobs';
+import { secondsBetween } from '~/lib/jobs';
 import { useNow } from '~/lib/live';
+import { duration, quantity } from '~/lib/format';
 
 const JobLog = lazy(() => import('~/components/dashboard/job-log'));
 

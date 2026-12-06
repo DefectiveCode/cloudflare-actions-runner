@@ -9,13 +9,14 @@ import { Button } from '~/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
-import { cost, costHelp, isProblem, money, problemReasons, totalCost, type ProblemLaunch, type ProblemReason, type Records } from '~/lib/activity';
+import { cost, costHelp, isProblem, problemReasons, totalCost, type ProblemLaunch, type ProblemReason, type Records } from '~/lib/activity';
 import { instanceSpec, profileText } from '~/lib/cloudflare';
 import { useDates } from '~/lib/dates';
-import { duration, formatCount, secondsBetween } from '~/lib/jobs';
+import { secondsBetween } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
 import { isUpdating } from '~/lib/updating';
 import { runnerOutputQuery } from '~/lib/snapshot';
+import { duration, formatCount, money } from '~/lib/format';
 
 const problemCostHelp = `Estimated compute of the launches in this period that ended as a runner problem: the container failed to start, no job claimed it in time, it hit the maximum lifetime before its job finished, it was lost mid-job, or it was stopped because its job did not match. Runners that finished their job are not counted, even when the job failed. ${costHelp}`;
 

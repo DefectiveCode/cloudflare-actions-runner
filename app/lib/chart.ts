@@ -1,6 +1,6 @@
 import { countBy } from 'es-toolkit';
 import type { Bucket } from './activity';
-import { dateFormats } from './dates';
+import { dateFormats } from './format';
 
 export function chartPoints(series: readonly Bucket[], days: number, timeZone: string) {
     const { shortDate, clock, zoneName } = dateFormats(timeZone);
