@@ -26,9 +26,15 @@ export type TeamMember = Readonly<{
 
 export type Invite = Readonly<{ githubId: string; login: string; image: string | null; role: Role }>;
 
-export type Team = Readonly<{ members: TeamMember[]; invites: Invite[] }>;
+export type MemberSignIn = Readonly<{ available: boolean; organization: string; enabled: boolean; role: Role }>;
 
-export type TeamRefusal = 'last_admin' | 'already_member' | 'unknown_user' | 'missing' | 'not_admin' | 'uninstalling';
+export type Team = Readonly<{ members: TeamMember[]; invites: Invite[]; signIn: MemberSignIn }>;
+
+export const teamStarted = (team: Team | undefined) =>
+    team !== undefined && (team.members.length > 1 || team.invites.length > 0 || team.signIn.enabled);
+
+export type TeamRefusal =
+    'last_admin' | 'already_member' | 'unknown_user' | 'missing' | 'not_admin' | 'uninstalling' | 'not_organization' | 'permission_missing';
 
 export const refusals: Record<TeamRefusal, string> = {
     last_admin: 'This is the last admin. Make someone else an admin first.',
@@ -37,6 +43,8 @@ export const refusals: Record<TeamRefusal, string> = {
     missing: 'That person is no longer a member.',
     not_admin: 'Only an admin can do that.',
     uninstalling: 'This installation is being uninstalled.',
+    not_organization: 'The GitHub App belongs to a personal account, so there is no organization to check.',
+    permission_missing: 'The GitHub App does not have the Members permission yet. Grant it on GitHub first.',
 };
 
 export const inviteSchema = z.object({
@@ -46,6 +54,8 @@ export const inviteSchema = z.object({
         .regex(/^[a-z\d](-?[a-z\d]){0,38}$/i, 'Enter a GitHub username.'),
     role: z.enum(roles),
 });
+
+export const memberSignInSchema = z.object({ enabled: z.boolean(), role: z.enum(roles) });
 
 export const roleChangeSchema = z.object({ id: z.string(), role: z.enum(roles) });
 

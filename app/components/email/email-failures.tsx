@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { RelativeTime } from '~/components/app/relative-time';
 import { SectionCard } from '~/components/app/section-card';
-import { useDates } from '~/lib/dates';
 import { reportNames, type SendFailure } from '~/lib/email';
 import { emailFailuresQuery } from '~/lib/email-actions';
-import { quantity } from '~/lib/jobs';
+import { quantity } from '~/lib/format';
 
 const states: Record<SendFailure['state'], (send: SendFailure) => string> = {
     failed: ({ attempts }) => `Failed after ${quantity(attempts, 'attempt')}`,
@@ -14,7 +14,6 @@ const states: Record<SendFailure['state'], (send: SendFailure) => string> = {
 
 export function EmailFailures(): ReactNode {
     const { data } = useQuery(emailFailuresQuery());
-    const { dateTime } = useDates();
     if (!data?.length) return null;
     return (
         <SectionCard title="Email problems">
@@ -27,7 +26,8 @@ export function EmailFailures(): ReactNode {
                         </p>
                         <p className="text-muted-foreground text-xs wrap-anywhere">
                             {states[send.state](send)}
-                            {` · ${dateTime(send.at)}`}
+                            {' · '}
+                            <RelativeTime value={send.at} />
                             {send.error && ` · ${send.error}`}
                         </p>
                     </li>

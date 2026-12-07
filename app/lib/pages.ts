@@ -40,8 +40,9 @@ export const pages = {
         keywords: ['getting started', 'onboarding', 'install', 'connect github', 'choose repositories', 'demo', 'test run'],
     },
     team: {
-        to: '/team',
+        to: '/settings/team',
         title: 'Team',
+        tab: 'Team',
         admin: true,
         keywords: ['members', 'users', 'people', 'invites', 'roles', 'access', 'permissions', 'admins', 'viewers', 'collaborators'],
     },
@@ -102,6 +103,8 @@ export const pages = {
         keywords: ['settings', 'github app', 'integrations', 'webhooks', 'email setup', 'sending domain', 'dns', 'dkim', 'spf', 'sender'],
     },
 } as const;
+
+export const futureRunnerTroubleshootingDocsUrl = 'https://defectivecode.com/docs/runners/troubleshooting';
 
 const minimumScore = 0.5;
 

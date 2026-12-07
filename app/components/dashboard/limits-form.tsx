@@ -2,16 +2,27 @@ import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { Field } from '~/components/app/field';
+import { FormFooter } from '~/components/app/form-footer';
+import { Button } from '~/components/ui/button';
 import { Help } from '~/components/dashboard/job-field';
 import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
-import { Separator } from '~/components/ui/separator';
 import { validatedForm } from '~/lib/form';
 import { forks, limitFields, limitsSchema, spendingCap, type Limits } from '~/lib/limits';
 import { liveKeys } from '~/lib/live/keys';
 import { saveLimits } from '~/lib/snapshot';
 
-export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSaved: () => void; children: ReactNode }): ReactNode {
+export function LimitsForm({
+    limits,
+    onSaved,
+    submitLabel,
+    variant = 'default',
+}: {
+    limits: Limits;
+    onSaved: () => void;
+    submitLabel: string;
+    variant?: 'default' | 'brand';
+}): ReactNode {
     const queryClient = useQueryClient();
     const submitLimits = useServerFn(saveLimits);
     const mutation = useMutation({
@@ -28,8 +39,10 @@ export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSa
     }
     return (
         <form
+            key={Object.values(limits).join('-')}
             onSubmit={save}
             onInput={(event) => {
+                mutation.reset();
                 for (const name of ['unclaimed', spendingCap.name]) {
                     (event.currentTarget.elements.namedItem(name) as HTMLInputElement).setCustomValidity('');
                 }
@@ -86,13 +99,11 @@ export function LimitsForm({ limits, onSaved, children }: { limits: Limits; onSa
                     </a>
                 </Help>
             </div>
-            {mutation.error && (
-                <p role="alert" className="text-destructive text-sm">
-                    {mutation.error.message}
-                </p>
-            )}
-            <Separator />
-            <div className="flex justify-end gap-2">{children}</div>
+            <FormFooter status={mutation.isSuccess ? 'Limits saved.' : undefined} error={mutation.error?.message}>
+                <Button type="submit" variant={variant} className="min-h-11" disabled={mutation.isPending}>
+                    {submitLabel}
+                </Button>
+            </FormFooter>
         </form>
     );
 }

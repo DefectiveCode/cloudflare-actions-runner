@@ -1,21 +1,24 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { RepositoryLink } from '~/components/app/github-link';
+import { GitHubLink, RepositoryLink } from '~/components/app/github-link';
+import { RelativeTime } from '~/components/app/relative-time';
 import { DetailDialog, Section } from '~/components/dashboard/detail-dialog';
 import { Field, Help, Truncated } from '~/components/dashboard/job-field';
 import { RunnerOutputView } from '~/components/dashboard/runner-output';
 import { LogSkeleton } from '~/components/dashboard/skeletons';
-import { Button } from '~/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '~/components/ui/card';
 import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
-import { cost, costHelp, isProblem, money, problemReasons, totalCost, type ProblemLaunch, type ProblemReason, type Records } from '~/lib/activity';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
+import { cost, costHelp, isProblem, problemReasons, totalCost, type ProblemLaunch, type ProblemReason, type Records } from '~/lib/activity';
 import { instanceSpec, profileText } from '~/lib/cloudflare';
 import { useDates } from '~/lib/dates';
-import { duration, formatCount, secondsBetween } from '~/lib/jobs';
+import { secondsBetween } from '~/lib/jobs';
 import type { Job } from '~/lib/proof';
+import { futureRunnerTroubleshootingDocsUrl } from '~/lib/pages';
 import { isUpdating } from '~/lib/updating';
 import { runnerOutputQuery } from '~/lib/snapshot';
+import { duration, formatCount, money, quantity } from '~/lib/format';
 
 const problemCostHelp = `Estimated compute of the launches in this period that ended as a runner problem: the container failed to start, no job claimed it in time, it hit the maximum lifetime before its job finished, it was lost mid-job, or it was stopped because its job did not match. Runners that finished their job are not counted, even when the job failed. ${costHelp}`;
 
@@ -37,31 +40,10 @@ function RunnerOutputSection({ name }: { name: string }): ReactNode {
     );
 }
 
-function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job: Job | undefined; snapshotAt: string }): ReactNode {
-    const reason = problemReasons[launch.stopReason];
-    const { shortDate, clock, dateTime } = useDates();
+function ProblemDetails({ launch, job, snapshotAt }: { launch: ProblemLaunch; job: Job | undefined; snapshotAt: string }): ReactNode {
+    const { dateTime } = useDates();
     return (
-        <DetailDialog
-            trigger={
-                <Button variant="ghost" className="h-auto min-h-14 w-full justify-between gap-3 px-2 py-2 text-left whitespace-normal">
-                    <span className="min-w-0">
-                        <span className="flex items-center gap-1.5 font-semibold">
-                            {reason.label}
-                            <Icon name="chevron-right" size={10} className="text-muted-foreground" />
-                        </span>
-                        <span className="text-muted-foreground block text-xs font-normal wrap-anywhere">
-                            {shortDate(launch.launchedAt)} {clock(launch.launchedAt)}
-                        </span>
-                    </span>
-                    <span className="shrink-0 text-xs tabular-nums">{money(cost(launch, snapshotAt))}</span>
-                </Button>
-            }
-        >
-            <header className="space-y-1.5 pr-10">
-                <p className="eyebrow">Runner problem</p>
-                <DialogTitle className="text-2xl leading-tight">{reason.label}</DialogTitle>
-                <DialogDescription>{reason.help}</DialogDescription>
-            </header>
+        <>
             <Section title="Runner">
                 <dl className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
                     <Field label="Runner name" help="The name given to this one-time runner.">
@@ -102,6 +84,63 @@ function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job
             <Section title="Runner output">
                 <RunnerOutputSection name={launch.runnerName} />
             </Section>
+        </>
+    );
+}
+
+function ReasonDialog({
+    reason,
+    launches,
+    jobs,
+    snapshotAt,
+    children,
+}: {
+    reason: ProblemReason;
+    launches: readonly ProblemLaunch[];
+    jobs: readonly Job[];
+    snapshotAt: string;
+    children: ReactNode;
+}): ReactNode {
+    const [chosen, setChosen] = useState(launches[0].id);
+    const launch = launches.find(({ id }) => id === chosen) ?? launches[0];
+    const { label, help } = problemReasons[reason];
+    return (
+        <DetailDialog
+            trigger={
+                <button
+                    type="button"
+                    className="text-muted-foreground flex cursor-pointer items-center gap-1 text-left text-xs outline-none after:absolute after:inset-0 after:rounded-lg"
+                >
+                    {children}
+                    <Icon name="chevron-right" size={10} />
+                </button>
+            }
+        >
+            <header className="space-y-1.5 pr-10">
+                <p className="eyebrow">Runner problem</p>
+                <DialogTitle className="text-2xl leading-tight">{label}</DialogTitle>
+                <DialogDescription>{help}</DialogDescription>
+            </header>
+            {launches.length > 1 && (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span id={`${reason}-launch`} className="text-muted-foreground">
+                        {quantity(launches.length, 'runner')} in this period
+                    </span>
+                    <Select value={launch.id} onValueChange={setChosen}>
+                        <SelectTrigger aria-labelledby={`${reason}-launch`} className="bg-card max-w-full">
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {launches.map((own) => (
+                                <SelectItem key={own.id} value={own.id}>
+                                    <RelativeTime value={own.launchedAt} since={snapshotAt} /> · {own.repository}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </div>
+            )}
+            <ProblemDetails launch={launch} job={jobs.find(({ id }) => id === launch.jobId)} snapshotAt={snapshotAt} />
         </DetailDialog>
     );
 }
@@ -109,8 +148,8 @@ function ProblemDialog({ launch, job, snapshotAt }: { launch: ProblemLaunch; job
 export function RunnerProblems({ records, jobs, snapshotAt }: { records: Records; jobs: readonly Job[]; snapshotAt: string }): ReactNode {
     const problems = records.launches.filter(isProblem).reverse();
     return (
-        <Card role="region" aria-labelledby="problems-title" className="min-w-0 gap-3 py-4 sm:py-5">
-            <CardHeader className="px-4 sm:px-5">
+        <Card role="region" aria-labelledby="problems-title" className="min-w-0">
+            <CardHeader>
                 <CardTitle className="section-title">
                     <h2 id="problems-title">Runner problems</h2>
                 </CardTitle>
@@ -119,34 +158,37 @@ export function RunnerProblems({ records, jobs, snapshotAt }: { records: Records
                     <strong className="text-foreground font-semibold tabular-nums">{money(totalCost(problems, snapshotAt))}</strong>
                     <Help field="cost of runner problems">{problemCostHelp}</Help>
                 </p>
+                <CardAction>
+                    <GitHubLink href={futureRunnerTroubleshootingDocsUrl} className="text-xs">
+                        How to fix runner problems
+                    </GitHubLink>
+                </CardAction>
             </CardHeader>
-            <CardContent className="px-4 sm:px-5">
-                <dl className="grid grid-cols-2 gap-2">
+            <CardContent className="flex flex-1 flex-col">
+                <dl className="grid flex-1 grid-cols-2 auto-rows-fr gap-2">
                     {(Object.keys(problemReasons) as ProblemReason[]).map((key) => {
                         const matching = problems.filter((launch) => launch.stopReason === key);
+                        const { label } = problemReasons[key];
                         return (
-                            <div key={key} className="bg-muted flex flex-col justify-between rounded-lg p-2.5 last:col-span-2">
-                                <dt className="text-muted-foreground text-xs">{problemReasons[key].label}</dt>
+                            <div
+                                key={key}
+                                className="bg-muted has-[button:focus-visible]:ring-ring has-[button]:hover:bg-accent relative flex flex-col justify-between rounded-lg p-2.5 transition-colors has-[button:focus-visible]:ring-2 last:col-span-2"
+                            >
+                                <dt className="text-muted-foreground text-xs">
+                                    {matching.length ? (
+                                        <ReasonDialog reason={key} launches={matching} jobs={jobs} snapshotAt={snapshotAt}>
+                                            {label}
+                                        </ReasonDialog>
+                                    ) : (
+                                        label
+                                    )}
+                                </dt>
                                 <dd className="mt-1 text-xl font-semibold tabular-nums">{formatCount(matching.length)}</dd>
                                 <dd className="text-muted-foreground text-xs tabular-nums">{money(totalCost(matching, snapshotAt))}</dd>
                             </div>
                         );
                     })}
                 </dl>
-                {problems.length ? (
-                    <ul tabIndex={0} aria-label="Runner problem list" className="mt-2 max-h-80 divide-y overflow-y-auto">
-                        {problems.map((launch) => (
-                            <li key={launch.id}>
-                                <ProblemDialog launch={launch} job={jobs.find((job) => job.id === launch.jobId)} snapshotAt={snapshotAt} />
-                                <p className="text-muted-foreground px-2 pb-2 text-xs">
-                                    <RepositoryLink repository={launch.repository} />
-                                </p>
-                            </li>
-                        ))}
-                    </ul>
-                ) : (
-                    <p className="text-muted-foreground py-6 text-sm">No runner problems in this period.</p>
-                )}
             </CardContent>
         </Card>
     );

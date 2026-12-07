@@ -258,8 +258,6 @@ type Metered = Pick<Launch, 'profile' | 'launchedAt' | 'stoppedAt'>;
 export const cost = (launch: Metered | undefined, snapshotAt: string) =>
     launch ? (elapsedMs(launch.launchedAt, launch.stoppedAt ?? snapshotAt) / 1000) * ratePerSecond(launch.profile) : 0;
 export const totalCost = (launches: readonly Metered[], snapshotAt: string) => launches.reduce((sum, launch) => sum + cost(launch, snapshotAt), 0);
-const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-export const money = (value: number) => (value > 0 && value < 0.01 ? '<$0.01' : dollars.format(value));
 
 export const isProblem = (launch: Launch): launch is ProblemLaunch => launch.stopReason !== null && launch.stopReason !== 'completed';
 

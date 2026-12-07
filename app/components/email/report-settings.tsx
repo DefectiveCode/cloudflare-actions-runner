@@ -2,6 +2,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { Field } from '~/components/app/field';
+import { FormFooter } from '~/components/app/form-footer';
 import { SectionCard } from '~/components/app/section-card';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
@@ -81,7 +82,14 @@ export function ReportAddress({ settings }: { settings: EmailSettings }): ReactN
     }
     return (
         <>
-            <form onSubmit={save} onInput={(event) => (event.target as HTMLInputElement).setCustomValidity('')} className="max-w-sm space-y-3">
+            <form
+                onSubmit={save}
+                onInput={(event) => {
+                    mutation.reset();
+                    (event.target as HTMLInputElement).setCustomValidity('');
+                }}
+                className="max-w-sm space-y-3"
+            >
                 <Field
                     key={settings.address ?? settings.suggested}
                     name="address"
@@ -92,9 +100,11 @@ export function ReportAddress({ settings }: { settings: EmailSettings }): ReactN
                     error={mutation.error?.message}
                     defaultValue={settings.address ?? settings.suggested ?? ''}
                 />
-                <Button type="submit" className="min-h-11" disabled={mutation.isPending}>
-                    Save
-                </Button>
+                <FormFooter status={mutation.isSuccess ? 'Saved.' : undefined}>
+                    <Button type="submit" className="min-h-11" disabled={mutation.isPending}>
+                        Save
+                    </Button>
+                </FormFooter>
             </form>
             {settings.address && <AddressStatus {...settings} />}
         </>

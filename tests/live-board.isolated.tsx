@@ -10,7 +10,7 @@ let now = iso(completedAt);
 
 let admin = false;
 
-mock.module('~/lib/live', () => ({ useNow: () => now }));
+mock.module('~/lib/now', () => ({ useNow: () => now }));
 mock.module('~/lib/member', () => ({ useMember: () => undefined, useIsAdmin: () => admin }));
 
 const { LiveBoard } = await import('../app/components/dashboard/live-board');

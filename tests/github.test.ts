@@ -97,12 +97,19 @@ test('app access separates granted, awaiting acceptance and never requested', as
         ['Checks', 'missing'],
         ['Actions', 'ok'],
         ['Contents', 'pending'],
+        ['Members', 'missing'],
         ['Metadata', 'ok'],
         ['Workflow job events', 'ok'],
         ['Workflow run events', 'missing'],
     ]);
     github.state.granted = { permissions: { administration: 'read' }, events: [] };
-    expect((await access()).checks[0]).toEqual({ name: 'Administration', needs: 'write', state: 'pending' });
+    expect((await access()).checks[0]).toMatchObject({
+        key: 'administration',
+        name: 'Administration',
+        needs: 'write',
+        has: 'read',
+        state: 'pending',
+    });
 });
 
 test('a check run is created, then updated, and only a missing permission is reported as refused', async () => {
@@ -177,4 +184,15 @@ test('a delivery scan stops at twenty pages and says where to resume', async () 
     expect((await webhookDeliveries(0, '20')).next).toBeUndefined();
     expect(github.calls.at(-1)!.call).toBe('GET /app/hook/deliveries?per_page=100&cursor=24');
     warned.mockRestore();
+});
+
+test('organization membership separates members from everyone else, and a redirect to public members is never followed', async () => {
+    const { github, organizationMembership } = client();
+    github.state.organizationMembers = ['hubot'];
+    expect(await organizationMembership('DefectiveCode', 'hubot')).toBe('member');
+    expect(await organizationMembership('DefectiveCode', 'octocat')).toBe('not_member');
+    github.state.membersDenied = true;
+    expect(await organizationMembership('DefectiveCode', 'hubot')).toBe('unknown');
+    expect(github.calls.filter(({ call }) => call.includes('public_members'))).toEqual([]);
+    expect(github.calls.filter(({ call }) => call.includes('/orgs/DefectiveCode/members/'))).toHaveLength(3);
 });

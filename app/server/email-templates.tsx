@@ -1,13 +1,12 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Body, Button, Container, Head, Heading, Html, Img, Link, Preview, render, Section, Text, toPlainText } from 'react-email';
-import { costHelp, money } from '../lib/activity';
+import { costHelp } from '../lib/activity';
 import { productName } from '../lib/brand';
-import { dateFormats } from '../lib/dates';
 import { emailPaths, reportNames, type EmailLink, type LinkPurpose } from '../lib/email';
 import type { ProductRelease } from '../lib/product';
-import { duration, formatCount, quantity } from '../lib/jobs';
 import type { ReportWindow } from '../lib/schedule';
 import type { JobRef, Report, Totals } from './report';
+import { dateFormats, duration, formatCount, money, percent, quantity, signed } from '../lib/format';
 
 export type Content = Readonly<{ subject: string; html: string; text: string }>;
 
@@ -177,10 +176,6 @@ function DataTable({ columns, rows, breakFirst = true }: DataTableProps): ReactN
         </table>
     );
 }
-
-const signed = (value: number, show: (value: number) => string) => (value === 0 ? 'No change' : `${value > 0 ? '+' : '−'}${show(Math.abs(value))}`);
-
-const percent = (value: number | null) => (value === null ? '—' : `${Math.round(value * 100)}%`);
 
 function metrics(current: Totals, previous: Totals) {
     const rate =

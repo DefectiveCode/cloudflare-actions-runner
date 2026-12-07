@@ -59,15 +59,27 @@ test('a copy without the workflow is not offered, and dispatching it reports it 
     expect(await run()).toContain('missing');
 }, 60_000);
 
-test('a refused permission links to where it is granted', async () => {
+test('a refused permission reports what the installation has, what is needed, and links to where each fix happens', async () => {
+    const value = (text: string) => `"s":"${text}"`;
+    const actions = (state: string) =>
+        new RegExp(
+            [value('actions'), value('Repository permissions'), value('Actions'), value('write'), value('read')].join('.{0,14}') +
+                `.{0,200}${value(state)}`
+        );
+    const tokens = () => github.calls.filter(({ call }) => call.includes('/access_tokens')).length;
     github.state.dispatch = 403;
     github.state.requested = { permissions: { actions: 'write' }, events: [] };
     github.state.granted = { permissions: { actions: 'read' }, events: [] };
+    const before = tokens();
     const pending = await run();
-    expect(pending).toContain('forbidden');
-    expect(pending).toContain('https://github.com/organizations/DefectiveCode/settings/installations/99');
+    expect(pending).toContain(value('forbidden'));
+    expect(pending).toContain(value('https://github.com/organizations/DefectiveCode/settings/installations/99'));
+    expect(pending).toMatch(actions('pending'));
+    expect(tokens()).toBeGreaterThan(before);
     github.state.requested = { permissions: { actions: 'read' }, events: [] };
-    expect(await run()).toContain('/settings/apps/runner-test/permissions');
+    const missing = await run();
+    expect(missing).toContain(value('https://github.com/organizations/DefectiveCode/settings/apps/runner-test/permissions'));
+    expect(missing).toMatch(actions('missing'));
 }, 60_000);
 
 test('every job in the shipped demo asks for a runner this installation accepts', async () => {

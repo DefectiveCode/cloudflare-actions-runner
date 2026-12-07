@@ -248,6 +248,20 @@ test('the check opens on a failed workflow before a running one, and names event
     expect(mixed).toContain('### CI (pull\\_request)');
 });
 
+test('the summary carries no explanation of how the check relates to GitHub’s own checks', () => {
+    const passed = run([job(1)], [launch(1, 'completed')]);
+    const lost = run([job(2, { conclusion: 'failure' })], [launch(2, 'lost')]);
+    for (const [runs, state] of [
+        [[passed], { status: 'completed', conclusion: 'success' }],
+        [[lost], { status: 'completed', conclusion: 'failure' }],
+        [[passed], { status: 'queued' }],
+    ] as const) {
+        const { summary } = checkOutput(source(...runs), state);
+        expect(summary).not.toMatch(/own checks|did their part|follows our runners|not here/);
+        expect(summary).toMatch(/^## .+\n\n\*\*\[Open in Defective Runners →\]\(.+\)\*\*\n\n### /);
+    }
+});
+
 test('job names cannot break the table and a huge commit stays within GitHub’s limit', () => {
     const odd = checkOutput(source(run([job(1, { name: 'a | b [c]\nd' })], [])), { status: 'queued' });
     expect(odd.summary).toContain('[a \\| b \\[c\\] d](');

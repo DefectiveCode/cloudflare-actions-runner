@@ -2,7 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from '@tanstack/react-router';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { buckets, type Records } from '../app/lib/activity';
-import { chartPoints } from '../app/lib/chart';
+import { chartPoints, cornerRadius, growMs } from '../app/lib/chart';
 
 mock.module('~/lib/member', () => ({ useMember: () => undefined, useIsAdmin: () => false }));
 
@@ -26,4 +26,9 @@ test('the chart writes labels in the zone the snapshot was bucketed in, not the 
     );
     expect(markup).toContain('Activity · America/New_York');
     expect(markup).toContain('03:00');
+});
+
+test('the top corners round at about four pixels and scale down as bars get thinner, and the bars grow in 400ms', () => {
+    expect([7, 12, 13, 24, 25, 30].map(cornerRadius)).toEqual([4, 4, 3, 3, 2, 2]);
+    expect(growMs).toBe(400);
 });

@@ -5,7 +5,7 @@ import { account, invite, session, user } from './auth-schema';
 
 export const isClaimed = (db: Database) => db.select({ id: account.id }).from(account).limit(1).all().length > 0;
 
-export function readTeam(db: Database): Team {
+export function readTeam(db: Database): Omit<Team, 'signIn'> {
     const members = db.select({ id: user.id, name: user.name, image: user.image, role: user.role }).from(user).orderBy(user.createdAt).all();
     const invites = db
         .select({ githubId: invite.githubId, login: invite.login, image: invite.image, role: invite.role })
@@ -60,4 +60,13 @@ export function removeMember(db: Database, userId: string): TeamRefusal | null {
         if (!refusal) db.delete(user).where(eq(user.id, userId)).run();
         return refusal;
     });
+}
+
+export function removeAutoAdmittedMember(db: Database, userId: string): boolean {
+    const [still] = db
+        .select({ id: user.id })
+        .from(user)
+        .where(and(eq(user.id, userId), eq(user.autoAdmitted, true)))
+        .all();
+    return still !== undefined && removeMember(db, userId) === null;
 }

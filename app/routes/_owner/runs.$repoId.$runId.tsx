@@ -5,6 +5,7 @@ import { Shell } from '~/components/app/shell';
 import { GraphJobs } from '~/components/dashboard/graph-jobs';
 import { StateGlyph } from '~/components/dashboard/graph-status';
 import { JobPanel } from '~/components/dashboard/job-panel';
+import { PermissionProblem } from '~/components/dashboard/permission-fix';
 import { jobsOf, RunHeader } from '~/components/dashboard/run-header';
 import { GraphSkeleton, RunHeaderSkeleton, RunSkeleton } from '~/components/dashboard/skeletons';
 import { Card, CardContent } from '~/components/ui/card';
@@ -108,6 +109,7 @@ function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | un
     return (
         <>
             {reason && <p className="bg-warning-surface text-warning rounded-lg p-3 text-sm">{reason}</p>}
+            {reason && <PermissionProblem only={['contents']} />}
             {nodes.length > 0 && (
                 <Suspense fallback={<GraphSkeleton />}>
                     <RunGraphCanvas

@@ -33,7 +33,5 @@ export const runDemo = createServerFn({ method: 'POST' })
         if (!source) return { state: 'missing' };
         const result = await dispatchDemo(await connectGitHub(source.credentials).octokit(), data.repoId, source.repository);
         if (result.state !== 'forbidden') return result;
-        const access = (await coordinator().appAccess())!;
-        const requested = access.checks.some(({ name, state }) => name === 'Actions' && state === 'missing');
-        return { state: 'forbidden', url: requested ? access.permissionsUrl : access.installationUrl };
+        return { state: 'forbidden', access: (await coordinator().appAccess())! };
     });

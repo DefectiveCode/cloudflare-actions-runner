@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
+import { RelativeTime } from '~/components/app/relative-time';
 import { Segmented } from '~/components/app/segmented';
 import { createColumnHelper, flexRender, getCoreRowModel, getPaginationRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
 import { Link } from '@tanstack/react-router';
@@ -11,11 +12,11 @@ import { Icon } from '~/components/ui/icon';
 import { Skeleton } from '~/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
-import { cost, costHelp, money, periodPhrase, result, type Change, type Period } from '~/lib/activity';
-import { useDates, type Dates } from '~/lib/dates';
-import { commitUrl, duration, pullRequestUrl, quantity, runtime } from '~/lib/jobs';
+import { cost, costHelp, periodPhrase, result, type Change, type Period } from '~/lib/activity';
+import { commitUrl, pullRequestUrl, runtime } from '~/lib/jobs';
 import { historyOutcomes, historyViews, type HistoryJob, type HistoryRows, type HistoryView } from '~/lib/search';
 import { cn } from '~/lib/utils';
+import { duration, money, quantity } from '~/lib/format';
 
 const numeric = ['duration', 'cost', 'seconds'];
 
@@ -40,7 +41,7 @@ type RunCellProps = {
 
 function RunCell({ repoId, runId, jobId, prefix, label, name, summary, children }: RunCellProps): ReactNode {
     return (
-        <div className="flex min-h-14 flex-col items-start justify-center gap-0.5 px-2 [&_a:not([data-primary])]:relative [&_a:not([data-primary])]:z-10">
+        <div className="flex min-h-14 flex-col items-start justify-center gap-0.5 px-2 [&_a:not([data-primary])]:relative [&_a:not([data-primary])]:z-10 [&_time]:relative [&_time]:z-10">
             <span className={cn('flex items-center gap-x-2 font-semibold', label && 'flex-wrap')}>
                 {prefix}
                 <Link
@@ -232,7 +233,6 @@ function TableCard<T>({
 type JobTableProps = CardProps & { rows: HistoryRows | undefined; days: Period };
 
 function JobTable({ rows, days, ...card }: JobTableProps): ReactNode {
-    const { shortDate, clock } = useDates();
     const snapshotAt = rows?.snapshotAt ?? '';
     const columns = useMemo(
         () => [
@@ -255,7 +255,7 @@ function JobTable({ rows, days, ...card }: JobTableProps): ReactNode {
                             }
                         >
                             <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 font-mono text-xs">
-                                <RepositoryLink repository={job.repository} /> · {shortDate(job.createdAt)} {clock(job.createdAt)}
+                                <RepositoryLink repository={job.repository} /> · <RelativeTime value={job.createdAt} since={snapshotAt} />
                             </span>
                             <span className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 font-mono text-xs">
                                 <BranchLink repository={job.repository} branch={job.branch} />
@@ -291,7 +291,7 @@ function JobTable({ rows, days, ...card }: JobTableProps): ReactNode {
                 cell: ({ row }) => <GitHubButton href={row.original.job.htmlUrl} label={`View ${row.original.job.name} on GitHub`} />,
             }),
         ],
-        [snapshotAt, shortDate, clock]
+        [snapshotAt]
     );
     return (
         <TableCard
@@ -309,7 +309,7 @@ function JobTable({ rows, days, ...card }: JobTableProps): ReactNode {
 
 const change = createColumnHelper<Change>();
 
-const changeColumns = ({ shortDate, clock }: Dates) => [
+const changeColumns = (snapshotAt: string) => [
     change.accessor('key', {
         header: 'Pull request or branch',
         cell: ({ row }) => {
@@ -339,7 +339,7 @@ const changeColumns = ({ shortDate, clock }: Dates) => [
                         {quantity(workflows, 'workflow')}
                     </span>
                     <span className="text-muted-foreground font-mono text-xs">
-                        Last activity {shortDate(activeAt)} {clock(activeAt)}
+                        Last activity <RelativeTime value={activeAt} since={snapshotAt} />
                     </span>
                 </RunCell>
             );
@@ -368,8 +368,8 @@ const changeColumns = ({ shortDate, clock }: Dates) => [
 type HistoryProps = Omit<JobTableProps, 'toggle'> & { view: HistoryView; onViewChange: (view: HistoryView) => void };
 
 export function History({ view, onViewChange, rows, days, ...card }: HistoryProps): ReactNode {
-    const dates = useDates();
-    const columns = useMemo(() => changeColumns(dates), [dates]);
+    const snapshotAt = rows?.snapshotAt ?? '';
+    const columns = useMemo(() => changeColumns(snapshotAt), [snapshotAt]);
     const toggle = <Segmented label="History view" value={view} options={historyViews} onChange={onViewChange} />;
     return view === 'jobs' ? (
         <JobTable key={view} rows={rows} days={days} toggle={toggle} {...card} />

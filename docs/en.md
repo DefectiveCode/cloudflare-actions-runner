@@ -44,7 +44,7 @@ If every admin is locked out, set the Worker variable `RESET_OWNER` to `true` an
 
 ## Connect GitHub
 
-Creating the app is part of claiming. Afterwards the setup guide at `/setup` walks through the next steps.
+Creating the app is part of claiming. Afterwards the setup guide at `/setup` walks through the next steps, in this order: **Connect GitHub**, **Choose repositories**, **Runner limits**, **Invite your team** (optional), **Email reports** (optional) and **Run a test**. Skipping an optional step never blocks finishing. The guide’s first step stays open while GitHub shows a required permission as missing, with numbered steps and links to fix it. The demo’s progress appears inside the **Run a test** step, with **Open run** and **View on GitHub** opening new tabs. Once setup is complete, `/setup` shows a status list with one row per step instead, each linking to where you change it now (**Settings** > **Limits**, **Team**, **Installation**, or **Health**).
 
 1. Choose **Personal account** or **Organization**. For an organization, enter its login and check that the name and picture shown are the right one. Enter an app name that is unused on GitHub.
 2. GitHub creates a private app from a [manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest). Its private key and webhook secret are stored in your Worker’s Durable Object. You need no personal access token and no repository webhook.
@@ -55,6 +55,7 @@ The app asks for:
 - **Actions** (write), to follow whether each job is queued, running or finished, and to start the demo workflow (`.github/workflows/defective-runners-demo.yml`) when an admin presses **Run the demo** in the setup guide. Write access is what GitHub requires to dispatch a workflow. An app created with read access needs write access granted in the app’s settings on GitHub, then accepted for the installation; until then the demo button cannot start a run.
 - **Contents** (read), to read the workflow file and draw how a run’s jobs connect. An app created before this permission was added needs it granted in the app’s settings on GitHub, then accepted for the installation.
 - **Checks** (write), to post one “Defective Runners” check on each commit that used your runners, covering every workflow run on it and linking to the run page here. It succeeds when the runners did their part and fails only for a runner problem. An app created before this permission was added needs it granted in the app’s settings on GitHub, then accepted for the installation; until then no check is posted.
+- **Members** (organization, read), to check that someone who signs in belongs to your organization. It is only used when an admin turns on **Sign in without an invite** (see Team), and the permission is not required until then. An app created before this permission was added needs it granted in the app’s settings on GitHub, then accepted for the installation.
 - **Metadata** (read), to list the repositories the app is installed on.
 - **Workflow job** and **workflow run** events, to start runners and link jobs to their branch, commit and pull request.
 
@@ -149,7 +150,7 @@ They count from container launch to stop and assume full CPU. They leave out you
 
 ## Team
 
-Everyone signs in with GitHub. Invite others by GitHub username on the **Team** page.
+Everyone signs in with GitHub. Invite others by GitHub username on the **Team** tab under **Settings**.
 
 | Role   | Can                                                                       |
 | ------ | ------------------------------------------------------------------------- |
@@ -159,6 +160,14 @@ Everyone signs in with GitHub. Invite others by GitHub username on the **Team** 
 The GitHub App is private, so [only members of the organization that owns it can authorize it](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private). The app’s callback URL uses the hostname you created it from, so sign in with GitHub on that hostname.
 
 Removing a member signs them out everywhere. The last admin cannot be removed or made a viewer.
+
+### Sign in without an invite
+
+For an app owned by an organization, an admin can turn on **Sign in without an invite** on the **Team** tab (it is also offered in the setup guide’s **Invite your team** step). It is off by default. When it is on, anyone who belongs to the organization signs in with GitHub and gets the role you choose, **Viewer** by default. Choosing **Admin** makes every member of the organization an admin, so choose it only if that is what you want. The setting is hidden for an app owned by a personal account.
+
+The app checks membership with [`GET /orgs/{org}/members/{username}`](https://docs.github.com/en/rest/orgs/members#check-organization-membership-for-a-user) using its installation token. GitHub documents this as checking whether a user is, publicly or privately, a member of the organization, and requires the **Members** organization permission (read). A `204` means a member and a `404` means the user is not a member, which includes outside collaborators. A `302` means GitHub could not answer for the app, for example because it lacks the permission; the app does not follow it and refuses the sign-in.
+
+The setting cannot be turned on until the app has the Members permission; until then the Team tab shows the steps to grant it. People you invite are unaffected by membership. People admitted this way are checked again at each sign-in and at least once a day. An auto-admitted member must be confirmed as a member at every sign-in; if GitHub cannot confirm it, the sign-in is refused. Someone who has left the organization is removed and signed out everywhere, found by their linked GitHub account even if they renamed it. The last admin is never removed, but if they have left or cannot be confirmed they are refused sign-in and their record stays; recover with `RESET_OWNER` (see above). The daily review changes nothing when GitHub cannot be reached.
 
 ## Stored history
 
@@ -170,7 +179,7 @@ Optional. The installation can email a weekly report, a daily report and upgrade
 
 ### Turn it on
 
-The setup guide offers this as an optional last step, and admins find the same walkthrough under **Settings** > **Installation** > **Email setup**.
+The setup guide offers this as an optional step, and admins find the same walkthrough under **Settings** > **Installation** > **Email setup**.
 
 1. Pick a subdomain just for these emails, such as `runners.example.com`. Its domain must use [Cloudflare DNS](https://developers.cloudflare.com/email-service/get-started/send-emails/) in the same account as the Worker. The DMARC record then goes on `_dmarc.runners.example.com`, so your main domain's mail policy is untouched.
 2. In the Cloudflare dashboard, go to **Compute** > **Email Service** > **Email Sending** and select **Onboard Domain**. Under **Select domain**, choose your domain in **Zone**, type the [subdomain](https://developers.cloudflare.com/email-service/configuration/subdomains/), such as `runners`, in **Subdomain** (blank uses the top level) and select **Continue**.

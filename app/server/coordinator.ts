@@ -10,22 +10,22 @@ import { parseLabel, retryableReasons, runnerVersion, type Profile, type StopRea
 import type { LinkPurpose, Subscriptions } from '../lib/email';
 import { boardPage, queuedRows, type BoardQuery } from '../lib/activity';
 import { jobStatuses } from '../lib/jobs';
-import { appEvents, appInstallUrl, appSettingsUrl, type AppAccess } from '../lib/github-app';
+import { appEvents, appInstallUrl, appPermissionsUrl, memberSignInPermission, withMemberSignIn, type AppAccess } from '../lib/github-app';
 import { limitsSchema, releaseLimits, type Limits } from '../lib/limits';
 import { historyRows, type HistoryQuery } from '../lib/search';
 import { liveKeys, publishWindows, type AppLiveKey } from '../lib/live/keys';
 import { sessionEnded, signedOutMessage } from '../lib/live/protocol';
 import { authPath, claimCookie } from '../lib/session';
-import { refusals, type Invite, type Member, type Role, type TeamRefusal } from '../lib/team';
+import { refusals, type Invite, type Member, type MemberSignIn, type Role, type Team, type TeamRefusal } from '../lib/team';
 import { productUpdate, type ProductRelease } from '../lib/product';
 import type { RunnerOutput } from '../lib/runner-log';
 import { runnerDownload, type RunnerAttempt, type RunnerRelease } from '../lib/runner-version';
 import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
-import { invite, rateLimit, session, user, verification } from './auth-schema';
+import { account, invite, rateLimit, session, user, verification } from './auth-schema';
 import { noteCommit, pruneChecks, publishChecks } from './checks';
 import { convertStoredSender, Mailer } from './email';
-import { connectGitHub, convertManifest, disconnected, isAppDeleted, rateLimitDelay, type GitHubClient } from './github';
+import { connectGitHub, convertManifest, disconnected, isAppDeleted, rateLimitDelay, type GitHubClient, type Membership } from './github';
 import { createPublisher, type Recipient } from './live';
 import {
     assigned,
@@ -39,7 +39,7 @@ import {
     searchRecords,
 } from './queries';
 import { attempts, claims, githubStates, setupCode } from './schema';
-import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeMember, saveInvite } from './team';
+import { cancelInvite, changeRole, isAdminSession, isClaimed, readTeam, removeAutoAdmittedMember, removeMember, saveInvite } from './team';
 import type { Env } from './env';
 
 const codeAlphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -48,6 +48,7 @@ const attemptWindowMs = 15 * 60 * 1000;
 const attemptLimit = 5;
 const deliveryRetentionMs = 7 * 24 * 60 * 60 * 1000;
 const tickMs = 5 * 60 * 1000;
+const memberReviewMs = 24 * 60 * 60 * 1000;
 const retryDelayMs = 30 * 1000;
 const backoffCapMs = 5 * 60 * 1000;
 const githubStateMs = 60 * 60 * 1000;
@@ -262,8 +263,65 @@ export class Coordinator extends DurableObject<Env> {
         return claim;
     }
 
-    async team() {
-        return readTeam(this.db);
+    async team(): Promise<Team> {
+        return { ...readTeam(this.db), signIn: this.memberSignIn() };
+    }
+
+    protected memberSignIn(): MemberSignIn {
+        const app = this.app();
+        const stored = this.ctx.storage.kv.get<Pick<MemberSignIn, 'enabled' | 'role'>>('member_sign_in') ?? { enabled: false, role: 'viewer' };
+        return { available: app !== undefined && app.personal !== 1, organization: app?.owner ?? '', ...stored };
+    }
+
+    async saveMemberSignIn(sessionId: string, enabled: boolean, role: Role): Promise<TeamRefusal | null> {
+        if (!isAdminSession(this.db, sessionId)) return 'not_admin';
+        if (!this.memberSignIn().available) return 'not_organization';
+        if (enabled) {
+            const members = (await this.appAccess())?.checks.find(({ key }) => key === memberSignInPermission);
+            if (members?.state !== 'ok') return 'permission_missing';
+        }
+        this.ctx.storage.kv.put('member_sign_in', { enabled, role });
+        this.publishLive([liveKeys.team], 'admins');
+        this.publishLive([liveKeys.appAccess], 'everyone');
+        return null;
+    }
+
+    protected async organizationMembership(login: string): Promise<Membership> {
+        const app = this.app();
+        if (!app || app.personal === 1) return 'unknown';
+        return this.within(this.github.organizationMembership(app.owner, login)).catch((error) => {
+            console.error(`Membership of ${login} in ${app.owner} could not be checked`, error);
+            return 'unknown';
+        });
+    }
+
+    async reviewMembers(now = Date.now()): Promise<number> {
+        const { kv } = this.ctx.storage;
+        if (now - (kv.get<number>('members_reviewed_at') ?? 0) < memberReviewMs) return 0;
+        kv.put('members_reviewed_at', now);
+        const admitted = this.db
+            .select({ id: user.id, name: user.name, accountId: account.accountId })
+            .from(user)
+            .innerJoin(account, and(eq(account.userId, user.id), eq(account.providerId, 'github')))
+            .where(eq(user.autoAdmitted, true))
+            .all();
+        let revoked = 0;
+        for (const { id, name, accountId } of admitted) {
+            const login = await this.within(this.github.githubLogin(accountId)).catch((error) => {
+                console.error(`The GitHub login of account ${accountId} could not be read`, error);
+                return undefined;
+            });
+            if (login === undefined) continue;
+            if (login !== null && login !== name) this.db.update(user).set({ name: login }).where(eq(user.id, id)).run();
+            const verdict = login === null ? 'not_member' : await this.organizationMembership(login);
+            if (verdict !== 'not_member') continue;
+            if (removeAutoAdmittedMember(this.db, id)) revoked++;
+        }
+        if (revoked) {
+            this.liveSockets();
+            this.publishLive([liveKeys.team, liveKeys.emailFailures], 'admins');
+        }
+        return revoked;
     }
 
     async invite(sessionId: string, login: string, role: Role): Promise<TeamRefusal | null> {
@@ -397,7 +455,8 @@ export class Coordinator extends DurableObject<Env> {
         const app = this.app();
         if (!app?.installation_id) return null;
         const access = await this.within(this.storedClient().access());
-        return { ...access, permissionsUrl: `${appSettingsUrl({ ...app, personal: app.personal === 1 })}/permissions` };
+        const checks = withMemberSignIn(access.checks, app.personal !== 1, this.memberSignIn().enabled);
+        return { ...access, checks, permissionsUrl: appPermissionsUrl({ ...app, personal: app.personal === 1 }) };
     }
 
     async registerApp(sessionId: string, code: string, state: string) {
@@ -713,6 +772,7 @@ export class Coordinator extends DurableObject<Env> {
                 baseURL: origin,
                 secret: this.authSecret(),
                 github: app && { clientId: app.client_id, clientSecret: app.client_secret },
+                organization: { signIn: () => this.memberSignIn(), membership: (login) => this.organizationMembership(login) },
                 signedIn: (userId) => {
                     this.publishLive([liveKeys.team, liveKeys.emailFailures], 'admins');
                     this.publishLive([liveKeys.session], { users: [userId] });
@@ -849,6 +909,7 @@ export class Coordinator extends DurableObject<Env> {
         kv.delete('recovery_at');
         await this.arm();
         if (tickDue) this.sendReports();
+        if (tickDue) await this.reviewMembers().catch((error) => console.error('Members were not reviewed', error));
     }
 
     protected async redeliverMissed() {

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tan
 import { useServerFn } from '@tanstack/react-start';
 import { CodeBlock } from '~/components/app/code-block';
 import { Field } from '~/components/app/field';
+import { FormFooter } from '~/components/app/form-footer';
 import { SectionCard } from '~/components/app/section-card';
 import { TimezonePicker } from '~/components/app/timezone-picker';
 import { ReportAddress } from '~/components/email/report-settings';
@@ -165,10 +166,10 @@ function Sender({ settings, recipient }: { settings: EmailSettings; recipient: b
                     <TimezonePicker label="Sending time zone" value={timeZone} disabled={saving.isPending} onChange={setTimeZone} />
                     <p className="text-muted-foreground text-xs">{`Reports go out at 0${sendHour}:00 in this time zone, the weekly one on Mondays.`}</p>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                    <Button type="submit" className="min-h-11" disabled={saving.isPending}>
-                        Save sender
-                    </Button>
+                <FormFooter
+                    status={testing.isSuccess ? `Test sent to ${settings.address}.` : saving.isSuccess ? 'Sender saved.' : undefined}
+                    error={error?.message}
+                >
                     <Button
                         type="button"
                         variant="outline"
@@ -178,7 +179,10 @@ function Sender({ settings, recipient }: { settings: EmailSettings; recipient: b
                     >
                         Send test email
                     </Button>
-                </div>
+                    <Button type="submit" className="min-h-11" disabled={saving.isPending}>
+                        Save sender
+                    </Button>
+                </FormFooter>
             </form>
             {!settings.address &&
                 (recipient ? (
@@ -192,16 +196,6 @@ function Sender({ settings, recipient }: { settings: EmailSettings; recipient: b
                         first. The test is sent to it.
                     </p>
                 ))}
-            {error && (
-                <p role="alert" className="text-destructive text-sm wrap-anywhere">
-                    {error.message}
-                </p>
-            )}
-            {testing.isSuccess && (
-                <p role="status" className="text-success text-sm">
-                    Test sent to {settings.address}.
-                </p>
-            )}
         </>
     );
 }

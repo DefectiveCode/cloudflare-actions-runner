@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { RepositoryLink } from '~/components/app/github-link';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
+import { PermissionCheck } from '~/components/dashboard/app-permissions';
 import { CreateAppForm } from '~/components/dashboard/create-app-form';
 import { DemoRunner } from '~/components/dashboard/demo-run';
 import { External } from '~/components/dashboard/external';
@@ -10,15 +11,19 @@ import { WorkflowBuilder } from '~/components/dashboard/workflow-builder';
 import { Help } from '~/components/dashboard/job-field';
 import { EmailSetupFlow, type EmailSettingsQuery } from '~/components/email/email-setup';
 import { LimitsForm } from '~/components/dashboard/limits-form';
+import { MemberSignIn } from '~/components/dashboard/member-sign-in';
+import { InviteForm, Invites, Members } from '~/components/dashboard/team';
 import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { appEvents, appInstallUrl, appPermissions } from '~/lib/github-app';
-import { quantity } from '~/lib/jobs';
+import { registeredAppQuery } from '~/lib/auth';
 import { startInstallation } from '~/lib/snapshot';
+import { teamQuery } from '~/lib/team-actions';
 import type { Installation } from '~/lib/activity';
 import { forks, limitsIntro, type Limits } from '~/lib/limits';
 import type { Onboarding } from '~/lib/onboarding';
 import { pages } from '~/lib/pages';
+import { quantity } from '~/lib/format';
 
 const details: Record<string, string> = {
     Administration: 'A one-time runner accepts a single job and is then removed from the repository.',
@@ -39,13 +44,34 @@ function Complete({ children }: { children: ReactNode }): ReactNode {
     );
 }
 
+function RequestedPermissions(): ReactNode {
+    return (
+        <ul aria-label="Requested permissions and events" className="divide-y rounded-lg border">
+            {grants.map(({ name, access, reason }) => (
+                <li key={name} className="flex min-h-11 items-center justify-between gap-3 py-2 ps-3 pe-2">
+                    <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">
+                        {name}
+                        <span className="text-muted-foreground text-xs font-normal capitalize">{access}</span>
+                    </p>
+                    <Help field={name}>
+                        {reason}
+                        {details[name] && <span className="mt-1.5 block">{details[name]}</span>}
+                    </Help>
+                </li>
+            ))}
+        </ul>
+    );
+}
+
 export function GitHubStep({
     organization,
+    registered,
     done,
     deleted,
     onContinue,
 }: {
     organization: string;
+    registered: boolean;
     done: boolean;
     deleted: boolean;
     onContinue: () => void;
@@ -58,20 +84,7 @@ export function GitHubStep({
                     A GitHub App is an integration with its own limited permissions. Private means only your account can install it.
                 </Help>
             </p>
-            <ul aria-label="Requested permissions and events" className="divide-y rounded-lg border">
-                {grants.map(({ name, access, reason }) => (
-                    <li key={name} className="flex min-h-11 items-center justify-between gap-3 py-2 ps-3 pe-2">
-                        <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold">
-                            {name}
-                            <span className="text-muted-foreground text-xs font-normal capitalize">{access}</span>
-                        </p>
-                        <Help field={name}>
-                            {reason}
-                            {details[name] && <span className="mt-1.5 block">{details[name]}</span>}
-                        </Help>
-                    </li>
-                ))}
-            </ul>
+            {registered ? <PermissionCheck fallback={<RequestedPermissions />} /> : <RequestedPermissions />}
             {done ? (
                 <>
                     <Complete>GitHub App created</Complete>
@@ -79,6 +92,10 @@ export function GitHubStep({
                         Continue
                     </Button>
                 </>
+            ) : registered ? (
+                <p role="status" className="text-sm">
+                    This step is complete once GitHub shows every permission above as OK.
+                </p>
             ) : (
                 <>
                     {deleted && (
@@ -158,16 +175,78 @@ export function LimitsStep({ limits, onSaved }: { limits: Limits; onSaved: () =>
     return (
         <>
             <p className="text-sm">{limitsIntro}</p>
-            <LimitsForm key={Object.values(limits).join('-')} limits={limits} onSaved={onSaved}>
-                <Button type="submit" variant="brand" className="min-h-11">
-                    Save and continue
-                </Button>
-            </LimitsForm>
+            <LimitsForm limits={limits} onSaved={onSaved} submitLabel="Save and continue" variant="brand" />
         </>
     );
 }
 
-export function TestStep({ firstJob, onContinue }: { firstJob: Onboarding['firstJob']; onContinue: () => void }): ReactNode {
+export function TeamStep({ done, onContinue }: { done: boolean; onContinue: () => void }): ReactNode {
+    const { data: team } = useQuery(teamQuery());
+    const { data: registered } = useQuery(registeredAppQuery());
+    return (
+        <>
+            <p className="text-sm">
+                Everyone signs in with GitHub. Invite teammates now, or skip this and do it later under Settings → Team. You can always invite more
+                people later.
+            </p>
+            {team?.signIn.available && (
+                <section aria-label="Sign in without an invite" className="space-y-3">
+                    <h3 className="text-sm font-semibold">Sign in without an invite</h3>
+                    <MemberSignIn signIn={team.signIn} />
+                </section>
+            )}
+            {registered && <InviteForm app={registered.app} />}
+            {team && (
+                <section aria-label="Team so far" className="space-y-3">
+                    <h3 className="text-sm font-semibold">Team so far</h3>
+                    <Members members={team.members} />
+                    {team.invites.length > 0 && (
+                        <>
+                            <h3 className="text-sm font-semibold">Pending invites</h3>
+                            <Invites invites={team.invites} />
+                        </>
+                    )}
+                </section>
+            )}
+            <div className="flex flex-wrap gap-2">
+                {done && (
+                    <Button variant="brand" className="min-h-11" onClick={onContinue}>
+                        Continue
+                    </Button>
+                )}
+                <Button variant="outline" className="min-h-11" onClick={onContinue}>
+                    Skip for now
+                </Button>
+            </div>
+        </>
+    );
+}
+
+export function EmailStep({ query, onContinue }: { query: EmailSettingsQuery; onContinue: () => void }): ReactNode {
+    return (
+        <>
+            <p className="text-sm">
+                Get weekly or daily reports on your runners by email, sent from your own Cloudflare account. Skip it now and set it up under Settings
+                → Installation whenever you like.
+            </p>
+            {query.data?.enabled ? (
+                <>
+                    <Complete>Email is on</Complete>
+                    <Button variant="brand" className="min-h-11" onClick={onContinue}>
+                        Continue
+                    </Button>
+                </>
+            ) : (
+                <Button variant="outline" className="min-h-11" onClick={onContinue}>
+                    Skip for now
+                </Button>
+            )}
+            <EmailSetupFlow query={query} recipient />
+        </>
+    );
+}
+
+export function TestStep({ firstJob }: { firstJob: Onboarding['firstJob'] }): ReactNode {
     return (
         <>
             <p className="text-sm">
@@ -179,40 +258,11 @@ export function TestStep({ firstJob, onContinue }: { firstJob: Onboarding['first
             {firstJob === 'succeeded' && (
                 <>
                     <Complete>Installation verified</Complete>
-                    <div className="flex flex-wrap gap-2">
-                        <Button asChild variant="brand" className="min-h-11">
-                            <Link to="/">Go to dashboard</Link>
-                        </Button>
-                        <Button variant="outline" className="min-h-11" onClick={onContinue}>
-                            Set up email reports (optional)
-                        </Button>
-                    </div>
-                </>
-            )}
-        </>
-    );
-}
-
-export function EmailStep({ query }: { query: EmailSettingsQuery }): ReactNode {
-    return (
-        <>
-            <p className="text-sm">
-                Get weekly or daily reports on your runners by email, sent from your own Cloudflare account. Skip it now and set it up under Settings
-                → Installation whenever you like.
-            </p>
-            {query.data?.enabled ? (
-                <>
-                    <Complete>Email is on</Complete>
-                    <Button asChild variant="brand" className="min-h-11">
+                    <Button asChild variant="brand" className="min-h-11 self-start">
                         <Link to="/">Go to dashboard</Link>
                     </Button>
                 </>
-            ) : (
-                <Button asChild variant="outline" className="min-h-11">
-                    <Link to="/">Skip email for now</Link>
-                </Button>
             )}
-            <EmailSetupFlow query={query} recipient />
         </>
     );
 }

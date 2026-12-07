@@ -43,6 +43,9 @@ export function fakeGitHub() {
         granted?: object;
         uninstalled?: boolean;
         demoMissing?: boolean;
+        organizationMembers?: string[];
+        beforeMembership?: () => Promise<unknown>;
+        membersDenied?: boolean;
         dispatch?: number;
         failing?: string;
         beforeRepositories?: () => Promise<unknown>;
@@ -119,6 +122,24 @@ export function fakeGitHub() {
                 [{ id: 30 - page, delivered_at: `2026-12-0${3 - page}T00:00:00Z` }],
                 page < (state.deliveryPages ?? 3) - 1 ? { headers: { link: next } } : {}
             );
+        }
+        const account = pathname.match(/^\/user\/(\d+)$/);
+        if (account) {
+            const found = Object.values(githubUsers).find(({ id }) => id === Number(account[1]));
+            return found ? Response.json(profile(found)) : Response.json({ message: 'Not Found' }, { status: 404 });
+        }
+        const membership = pathname.match(/^\/orgs\/[^/]+\/members\/(.+)$/);
+        if (membership) {
+            await state.beforeMembership?.();
+            if (state.membersDenied) {
+                return new Response(null, {
+                    status: 302,
+                    headers: { location: `https://api.github.com/orgs/DefectiveCode/public_members/${membership[1]}` },
+                });
+            }
+            return state.organizationMembers?.includes(membership[1])
+                ? new Response(null, { status: 204 })
+                : Response.json({ message: 'Not Found' }, { status: 404 });
         }
         if (pathname === '/app') return Response.json({ message: 'app', ...state.requested }, { status: state.deleted ? 404 : 200 });
         if (request.method === 'GET' && pathname === '/app/installations/99') {

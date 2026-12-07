@@ -1,7 +1,7 @@
 import type { EmailSettings, SendFailure } from '../email';
-import { compareAccess, appEvents, appPermissions, type AppAccess } from '../github-app';
+import { compareAccess, appEvents, appPermissions, withMemberSignIn, type AppAccess } from '../github-app';
 import type { SearchHit, SearchResults } from '../search';
-import type { Invite, TeamMember } from '../team';
+import type { Invite, MemberSignIn, Team, TeamMember } from '../team';
 import type { RunnerOutput } from '../runner-log';
 import { day, iso, longBranch, longRepository, longTitle, sha, unbroken } from './names';
 
@@ -36,12 +36,20 @@ export const sendFailures: readonly SendFailure[] = [
 const permissions = Object.fromEntries(appPermissions.map(({ permission, access }) => [permission, access]));
 const events = appEvents.map(({ event }) => event);
 const granted = { permissions, events };
-const urls = { installationUrl: 'https://github.com/settings/installations', permissionsUrl: 'https://github.com/settings/apps' };
+const urls = {
+    installationUrl: 'https://github.com/organizations/acme/settings/installations/12345678',
+    permissionsUrl: 'https://github.com/organizations/acme/settings/apps/acme-runners/permissions',
+};
+const appWithoutActionsWrite = { permissions: { ...permissions, actions: 'read' }, events };
+const { members: _members, ...permissionsWithoutMembers } = permissions;
+const appWithoutMembers = { permissions: permissionsWithoutMembers, events };
 
-export const access: Record<'ok' | 'pending' | 'missing', AppAccess> = {
+export const access: Record<'ok' | 'pending' | 'missing' | 'appWithoutActionsWrite' | 'appWithoutMembers', AppAccess> = {
     ok: { checks: compareAccess(granted, granted), ...urls },
     pending: { checks: compareAccess(granted, { permissions: { metadata: 'read' }, events: [] }), ...urls },
     missing: { checks: compareAccess({}, {}), ...urls },
+    appWithoutActionsWrite: { checks: compareAccess(appWithoutActionsWrite, appWithoutActionsWrite), ...urls },
+    appWithoutMembers: { checks: withMemberSignIn(compareAccess(appWithoutMembers, appWithoutMembers), true, true), ...urls },
 };
 
 export const registeredApp = { app: { owner: 'acme', slug: 'acme-runners', personal: false } };
@@ -53,6 +61,19 @@ export const members: readonly TeamMember[] = [
     { id: 'grace', name: 'Grace Hopper', image: null, role: 'admin' },
     { id: 'linus', name: 'linus', image: null, role: 'viewer' },
 ];
+
+export const signIns = {
+    off: { available: true, organization: 'acme', enabled: false, role: 'viewer' },
+    viewer: { available: true, organization: 'acme', enabled: true, role: 'viewer' },
+    admin: { available: true, organization: 'acme', enabled: true, role: 'admin' },
+    personal: { available: false, organization: '', enabled: false, role: 'viewer' },
+} as const satisfies Record<string, MemberSignIn>;
+
+export const teamOf = (signIn: MemberSignIn = signIns.off, own: readonly TeamMember[] = members, pending: readonly Invite[] = []): Team => ({
+    members: [...own],
+    invites: [...pending],
+    signIn,
+});
 
 export const lastAdmin: readonly TeamMember[] = [members[0], members[2]];
 

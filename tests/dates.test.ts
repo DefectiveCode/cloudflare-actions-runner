@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buckets, periodStart, type Records } from '../app/lib/activity';
-import { dateFormats, isTimeZone } from '../app/lib/dates';
+import { isTimeZone } from '../app/lib/dates';
+import { dateFormats } from '../app/lib/format';
 
 const job = (id: number, createdAt: string) => ({ id, status: 'completed', conclusion: 'success', createdAt });
 

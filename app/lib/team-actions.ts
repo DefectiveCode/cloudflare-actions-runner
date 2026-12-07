@@ -4,7 +4,7 @@ import { setResponseStatus } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
 import { requireAdmin } from './auth';
 import { liveKeys } from './live/keys';
-import { inviteIdSchema, inviteSchema, memberSchema, refusals, roleChangeSchema, type Team, type TeamRefusal } from './team';
+import { inviteIdSchema, inviteSchema, memberSchema, memberSignInSchema, refusals, roleChangeSchema, type Team, type TeamRefusal } from './team';
 import { installation } from '../server/coordinator';
 import type { Env } from '../server/env';
 
@@ -19,8 +19,7 @@ function accept(refusal: TeamRefusal | null): void {
 export const getTeam = createServerFn({ method: 'GET' })
     .middleware([requireAdmin])
     .handler(async (): Promise<Team> => {
-        const { members, invites } = await coordinator().team();
-        return { members, invites };
+        return await coordinator().team();
     });
 
 export const teamQuery = () => queryOptions({ queryKey: liveKeys.team, queryFn: () => getTeam() });
@@ -44,3 +43,8 @@ export const removeTeamMember = createServerFn({ method: 'POST' })
     .middleware([requireAdmin])
     .validator(memberSchema)
     .handler(async ({ data, context }) => accept(await coordinator().removeMember(context.member.sessionId, data.id)));
+
+export const saveMemberSignIn = createServerFn({ method: 'POST' })
+    .middleware([requireAdmin])
+    .validator(memberSignInSchema)
+    .handler(async ({ data, context }) => accept(await coordinator().saveMemberSignIn(context.member.sessionId, data.enabled, data.role)));

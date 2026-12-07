@@ -8,6 +8,7 @@ import { DailyChart } from '~/components/dashboard/daily-chart';
 import { HealthStrip } from '~/components/dashboard/health-strip';
 import { History } from '~/components/dashboard/history';
 import { LiveBoard } from '~/components/dashboard/live-board';
+import { PermissionProblem } from '~/components/dashboard/permission-fix';
 import { RunnerProblems } from '~/components/dashboard/runner-problems';
 import { DashboardSkeleton } from '~/components/dashboard/skeletons';
 import { SpendingBanner } from '~/components/dashboard/spending-banner';
@@ -75,6 +76,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
             >
                 <SpendingBanner spending={data.spending} />
                 {admin && installation.update && <UpdateBanner {...installation.update} />}
+                {admin && <PermissionProblem card />}
                 <HealthStrip health={health} installation={installation} snapshotAt={snapshotAt} />
                 {board && (
                     <LiveBoard

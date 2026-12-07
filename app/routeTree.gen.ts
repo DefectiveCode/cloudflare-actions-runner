@@ -23,6 +23,7 @@ import { Route as OwnerPlaygroundGraphRouteImport } from './routes/_owner/playgr
 import { Route as OwnerSettingsIndexRouteImport } from './routes/_owner/settings/index'
 import { Route as OwnerSettingsInstallationRouteImport } from './routes/_owner/settings/installation'
 import { Route as OwnerSettingsLimitsRouteImport } from './routes/_owner/settings/limits'
+import { Route as OwnerSettingsTeamRouteImport } from './routes/_owner/settings/team'
 import { Route as OwnerRunsRepoIdRunIdRouteImport } from './routes/_owner/runs.$repoId.$runId'
 
 const OwnerRoute = OwnerRouteImport.update({
@@ -95,6 +96,11 @@ const OwnerSettingsLimitsRoute = OwnerSettingsLimitsRouteImport.update({
   path: '/settings/limits',
   getParentRoute: () => OwnerRoute,
 } as any)
+const OwnerSettingsTeamRoute = OwnerSettingsTeamRouteImport.update({
+  id: '/settings/team',
+  path: '/settings/team',
+  getParentRoute: () => OwnerRoute,
+} as any)
 const OwnerRunsRepoIdRunIdRoute = OwnerRunsRepoIdRunIdRouteImport.update({
   id: '/runs/$repoId/$runId',
   path: '/runs/$repoId/$runId',
@@ -113,6 +119,7 @@ export interface FileRoutesByFullPath {
   '/playground/graph': typeof OwnerPlaygroundGraphRoute
   '/settings/installation': typeof OwnerSettingsInstallationRoute
   '/settings/limits': typeof OwnerSettingsLimitsRoute
+  '/settings/team': typeof OwnerSettingsTeamRoute
   '/playground/': typeof OwnerPlaygroundIndexRoute
   '/settings/': typeof OwnerSettingsIndexRoute
   '/runs/$repoId/$runId': typeof OwnerRunsRepoIdRunIdRoute
@@ -128,6 +135,7 @@ export interface FileRoutesByTo {
   '/playground/graph': typeof OwnerPlaygroundGraphRoute
   '/settings/installation': typeof OwnerSettingsInstallationRoute
   '/settings/limits': typeof OwnerSettingsLimitsRoute
+  '/settings/team': typeof OwnerSettingsTeamRoute
   '/playground': typeof OwnerPlaygroundIndexRoute
   '/settings': typeof OwnerSettingsIndexRoute
   '/runs/$repoId/$runId': typeof OwnerRunsRepoIdRunIdRoute
@@ -146,6 +154,7 @@ export interface FileRoutesById {
   '/_owner/playground/graph': typeof OwnerPlaygroundGraphRoute
   '/_owner/settings/installation': typeof OwnerSettingsInstallationRoute
   '/_owner/settings/limits': typeof OwnerSettingsLimitsRoute
+  '/_owner/settings/team': typeof OwnerSettingsTeamRoute
   '/_owner/playground/': typeof OwnerPlaygroundIndexRoute
   '/_owner/settings/': typeof OwnerSettingsIndexRoute
   '/_owner/runs/$repoId/$runId': typeof OwnerRunsRepoIdRunIdRoute
@@ -164,6 +173,7 @@ export interface FileRouteTypes {
     | '/playground/graph'
     | '/settings/installation'
     | '/settings/limits'
+    | '/settings/team'
     | '/playground/'
     | '/settings/'
     | '/runs/$repoId/$runId'
@@ -179,6 +189,7 @@ export interface FileRouteTypes {
     | '/playground/graph'
     | '/settings/installation'
     | '/settings/limits'
+    | '/settings/team'
     | '/playground'
     | '/settings'
     | '/runs/$repoId/$runId'
@@ -196,6 +207,7 @@ export interface FileRouteTypes {
     | '/_owner/playground/graph'
     | '/_owner/settings/installation'
     | '/_owner/settings/limits'
+    | '/_owner/settings/team'
     | '/_owner/playground/'
     | '/_owner/settings/'
     | '/_owner/runs/$repoId/$runId'
@@ -307,6 +319,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OwnerSettingsLimitsRouteImport
       parentRoute: typeof OwnerRoute
     }
+    '/_owner/settings/team': {
+      id: '/_owner/settings/team'
+      path: '/settings/team'
+      fullPath: '/settings/team'
+      preLoaderRoute: typeof OwnerSettingsTeamRouteImport
+      parentRoute: typeof OwnerRoute
+    }
     '/_owner/runs/$repoId/$runId': {
       id: '/_owner/runs/$repoId/$runId'
       path: '/runs/$repoId/$runId'
@@ -340,6 +359,7 @@ interface OwnerRouteChildren {
   OwnerIndexRoute: typeof OwnerIndexRoute
   OwnerSettingsInstallationRoute: typeof OwnerSettingsInstallationRoute
   OwnerSettingsLimitsRoute: typeof OwnerSettingsLimitsRoute
+  OwnerSettingsTeamRoute: typeof OwnerSettingsTeamRoute
   OwnerSettingsIndexRoute: typeof OwnerSettingsIndexRoute
   OwnerRunsRepoIdRunIdRoute: typeof OwnerRunsRepoIdRunIdRoute
 }
@@ -353,6 +373,7 @@ const OwnerRouteChildren: OwnerRouteChildren = {
   OwnerIndexRoute: OwnerIndexRoute,
   OwnerSettingsInstallationRoute: OwnerSettingsInstallationRoute,
   OwnerSettingsLimitsRoute: OwnerSettingsLimitsRoute,
+  OwnerSettingsTeamRoute: OwnerSettingsTeamRoute,
   OwnerSettingsIndexRoute: OwnerSettingsIndexRoute,
   OwnerRunsRepoIdRunIdRoute: OwnerRunsRepoIdRunIdRoute,
 }

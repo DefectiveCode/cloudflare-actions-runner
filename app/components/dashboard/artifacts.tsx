@@ -6,8 +6,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Icon } from '~/components/ui/icon';
 import { artifactPath, type Artifact } from '~/lib/graph';
 import { useDates } from '~/lib/dates';
-import { fileSize } from '~/lib/jobs';
 import { runArtifactsQuery } from '~/lib/run-graph';
+import { fileSize } from '~/lib/format';
 
 type ArtifactsProps = { repoId: number; runId: number; attempt: number; completed: boolean };
 

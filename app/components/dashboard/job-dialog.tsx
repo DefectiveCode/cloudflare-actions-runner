@@ -6,11 +6,12 @@ import { Field, Help, Truncated } from '~/components/dashboard/job-field';
 import { Button } from '~/components/ui/button';
 import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
-import { conclusions, cost, costHelp, money, result, type Launch, type PullRequest } from '~/lib/activity';
+import { conclusions, cost, costHelp, result, type Launch, type PullRequest } from '~/lib/activity';
 import { instanceSpec, profileText } from '~/lib/cloudflare';
-import { duration, outcome, runtime, secondsBetween, shortRefs, started, wait } from '~/lib/jobs';
+import { outcome, runtime, secondsBetween, shortRefs, started, wait } from '~/lib/jobs';
 import { useDates } from '~/lib/dates';
 import type { Job } from '~/lib/proof';
+import { duration, money } from '~/lib/format';
 
 type JobDialogProps = DetailControl & { job: Job; pullRequest: PullRequest | undefined; launch: Launch | undefined; snapshotAt: string };
 

@@ -1,4 +1,4 @@
-import { duration } from './jobs';
+import { duration } from './format';
 
 export type Estimate = Readonly<{ expectedSeconds: number | null; samples: number }>;
 

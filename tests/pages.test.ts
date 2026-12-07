@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { matchingPages, pages } from '../app/lib/pages';
 
+const redirected = ['/team'];
+
 const found = (query: string, admin = true) => matchingPages(query, admin).map(({ to }) => to);
 
 const firstPage: [string, string][] = [
@@ -40,19 +42,19 @@ const firstPage: [string, string][] = [
     ['onboarding', '/setup'],
     ['install', '/setup'],
     ['demo', '/setup'],
-    ['team', '/team'],
-    ['member', '/team'],
-    ['members', '/team'],
-    ['user', '/team'],
-    ['users', '/team'],
-    ['people', '/team'],
-    ['invite', '/team'],
-    ['roles', '/team'],
-    ['access', '/team'],
-    ['permissions', '/team'],
-    ['admin', '/team'],
-    ['viewer', '/team'],
-    ['collaborators', '/team'],
+    ['team', '/settings/team'],
+    ['member', '/settings/team'],
+    ['members', '/settings/team'],
+    ['user', '/settings/team'],
+    ['users', '/settings/team'],
+    ['people', '/settings/team'],
+    ['invite', '/settings/team'],
+    ['roles', '/settings/team'],
+    ['access', '/settings/team'],
+    ['permissions', '/settings/team'],
+    ['admin', '/settings/team'],
+    ['viewer', '/settings/team'],
+    ['collaborators', '/settings/team'],
     ['uninstall', '/uninstall'],
     ['delete', '/uninstall'],
     ['remove', '/uninstall'],
@@ -111,7 +113,7 @@ test('each word people type finds its page first', () => {
 test('words two pages share list both, and case and spaces do not matter', () => {
     expect(found('settings')).toEqual(['/settings', '/settings/limits', '/settings/installation']);
     expect(found('billing')).toEqual(['/', '/settings/limits']);
-    expect(found('permissions')).toEqual(['/team', '/health']);
+    expect(found('permissions')).toEqual(['/settings/team', '/health']);
     expect(found('install')).toEqual(['/setup', '/settings/installation']);
     expect(found('runner')).toEqual(['/settings/limits']);
     expect(found(' Dashboard ')).toEqual(['/']);
@@ -149,5 +151,5 @@ test('every page route without a parameter is listed', async () => {
         Object.values(pages)
             .map(({ to }) => to as string)
             .sort()
-    ).toEqual(paths.sort());
+    ).toEqual(paths.filter((path) => !redirected.includes(path)).sort());
 });

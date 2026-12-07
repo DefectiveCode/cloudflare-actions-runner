@@ -6,6 +6,7 @@
       "dependencies": {
         "@actions/expressions": "^0.3.62",
         "@actions/workflow-parser": "^0.3.62",
+        "@better-auth/core": "1.7.29",
         "@better-auth/drizzle-adapter": "1.7.29",
         "@dagrejs/dagre": "^3.1.4",
         "@date-fns/tz": "^1.5.0",

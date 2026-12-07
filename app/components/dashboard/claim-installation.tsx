@@ -26,8 +26,8 @@ function ClaimFrame({ description, children }: { description: ReactNode; childre
                     </div>
                 }
             >
-                <Card className="py-5">
-                    <CardContent className="space-y-5 px-4 sm:px-5">{children}</CardContent>
+                <Card>
+                    <CardContent className="space-y-5">{children}</CardContent>
                 </Card>
             </PageSection>
         </Shell>

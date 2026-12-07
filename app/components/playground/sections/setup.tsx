@@ -7,10 +7,11 @@ import { SignOutOthers } from '~/components/app/sign-out-others';
 import { TimezonePicker } from '~/components/app/timezone-picker';
 import { ClaimInstallation } from '~/components/dashboard/claim-installation';
 import { CreateAppForm } from '~/components/dashboard/create-app-form';
-import { DemoRunner } from '~/components/dashboard/demo-run';
+import { DemoProgress } from '~/components/dashboard/demo-progress';
+import { DemoRunner, Missing, Refused } from '~/components/dashboard/demo-run';
 import { LimitsForm } from '~/components/dashboard/limits-form';
 import { OrganizationStatus, type OrganizationState } from '~/components/dashboard/organization-status';
-import { EmailStep } from '~/components/dashboard/setup-steps';
+import { EmailStep, TeamStep } from '~/components/dashboard/setup-steps';
 import { SetupWizard } from '~/components/dashboard/setup-wizard';
 import { UninstallDialog } from '~/components/dashboard/uninstall-dialog';
 import { UninstallSteps } from '~/components/dashboard/uninstall-steps';
@@ -22,12 +23,27 @@ import { Card, CardContent } from '~/components/ui/card';
 import { Fixtures, githubLookups, Reveal, Specimen } from '~/components/playground/kit';
 import type { Answers } from '~/lib/playground/client';
 import { health, installation, limits } from '~/lib/playground/activity';
-import { snapshot } from '~/lib/playground/run';
+import { graphJob, panelJobs, runGraph, snapshot } from '~/lib/playground/run';
+import { liveKeys } from '~/lib/live/keys';
 import { onboardingHealth } from '~/lib/onboarding';
 import { limitsIntro } from '~/lib/limits';
 import { unbroken } from '~/lib/playground/names';
-import { demoRepositories, emailDone, emailLong, emailSaved, emailSettings, longApp, registeredApp } from '~/lib/playground/settings';
+import {
+    access,
+    demoRepositories,
+    invites,
+    members,
+    emailDone,
+    emailLong,
+    emailSaved,
+    emailSettings,
+    longApp,
+    registeredApp,
+    signIns,
+    teamOf,
+} from '~/lib/playground/settings';
 import type { EmailSettings } from '~/lib/email';
+import type { AppAccess } from '~/lib/github-app';
 
 const wizard = [
     [
@@ -43,6 +59,20 @@ const wizard = [
         true,
     ],
     [
+        'Step 1: Actions permission missing',
+        { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'none' },
+        installation(),
+        false,
+        access.appWithoutActionsWrite,
+    ],
+    [
+        'Step 1: permissions waiting to be accepted',
+        { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'none' },
+        installation(),
+        false,
+        access.pending,
+    ],
+    [
         'Step 2: choose repositories',
         { githubApp: 'registered', repositories: 0, limitsConfirmed: false, firstJob: 'none' },
         installation({ repositories: [] }),
@@ -50,7 +80,34 @@ const wizard = [
     ],
     ['Step 3: runner limits', { githubApp: 'registered', repositories: 2, limitsConfirmed: false, firstJob: 'none' }, installation(), false],
     ['Step 4: run a test', { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'running' }, installation(), false],
-    ['Step 4: verified', { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'succeeded' }, installation(), false],
+    [
+        'Setup complete: status view',
+        { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'succeeded' },
+        installation(),
+        false,
+    ],
+    [
+        'Setup complete: Actions permission missing',
+        { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'succeeded' },
+        installation(),
+        false,
+        access.appWithoutActionsWrite,
+    ],
+] as const satisfies readonly (readonly [string, object, object, boolean, AppAccess?])[];
+
+const demoRun = { state: 'started', repoId: 1, runId: 900, url: 'https://github.com/acme/widgets/actions/runs/900' } as const;
+
+const inlineDemos = [
+    ['waiting for GitHub to report its first job', undefined],
+    ['running, with an estimate', runGraph({ status: 'in_progress', conclusion: null }, { unplaced: [panelJobs.running, panelJobs.queued] })],
+    ['succeeded', runGraph({}, { unplaced: [graphJob(1, { name: 'first' }), graphJob(2, { name: 'second' })] })],
+    [
+        'failed',
+        runGraph(
+            { conclusion: 'failure' },
+            { unplaced: [graphJob(1, { name: 'first', conclusion: 'failure' }), graphJob(2, { name: 'second', conclusion: 'skipped' })] }
+        ),
+    ],
 ] as const;
 
 const demoStates = [
@@ -71,34 +128,47 @@ const emailStates: readonly (readonly [string, EmailSettings | undefined | Error
 ];
 
 function EmailStepFixture(): ReactNode {
-    return <EmailStep query={useQuery(emailSettingsQuery())} />;
+    return <EmailStep query={useQuery(emailSettingsQuery())} onContinue={() => {}} />;
 }
 
 function Panel({ children }: { children: ReactNode }): ReactNode {
     return (
-        <Card className="max-w-2xl py-5">
-            <CardContent className="space-y-4 px-4 sm:px-5">{children}</CardContent>
+        <Card className="max-w-2xl">
+            <CardContent className="space-y-4">{children}</CardContent>
         </Card>
     );
 }
 
 export function SetupSection(): ReactNode {
     const [snapshots] = useState(() =>
-        wizard.map(([title, onboarding, own, deleted]) => ({
+        wizard.map(([title, onboarding, own, deleted, granted = access.ok]) => ({
             title,
             deleted,
+            granted,
             data: snapshot({ onboarding: { ...onboarding }, installation: own, health: health[onboardingHealth(onboarding)] }),
         }))
+    );
+    const [completed] = useState(() =>
+        snapshot({
+            onboarding: { githubApp: 'registered', repositories: 2, limitsConfirmed: true, firstJob: 'succeeded' },
+            installation: installation(),
+            health: health.verified,
+        })
     );
     const base: Answers = [
         [['email-settings'], emailSettings()],
         [['demo-repositories'], demoRepositories],
+        [['team'], teamOf(signIns.off, members.slice(0, 1))],
+        [['registered-app'], registeredApp],
     ];
     return (
         <>
-            {snapshots.map(({ title, data, deleted }) => (
+            {snapshots.map(({ title, data, deleted, granted }) => (
                 <Specimen key={title} title={`Setup wizard, ${title}`}>
-                    <Fixtures fallback={githubLookups} answers={[...base, [['app-deleted', data.installation.appSlug], deleted]]}>
+                    <Fixtures
+                        fallback={githubLookups}
+                        answers={[...base, [['app-deleted', data.installation.appSlug], deleted], [['app-access'], granted]]}
+                    >
                         <SetupWizard snapshot={data} />
                     </Fixtures>
                 </Specimen>
@@ -112,6 +182,51 @@ export function SetupSection(): ReactNode {
                     </Fixtures>
                 </Specimen>
             ))}
+            <Specimen title="Setup complete: team invited and email on">
+                <Fixtures
+                    answers={[
+                        ...base,
+                        [['team'], teamOf(signIns.viewer, members, invites)],
+                        [['email-settings'], emailDone],
+                        [['app-deleted', completed.installation.appSlug], false],
+                        [['app-access'], access.ok],
+                    ]}
+                >
+                    <SetupWizard snapshot={completed} />
+                </Fixtures>
+            </Specimen>
+            {(
+                [
+                    ['only you, organization sign-in off', teamOf(signIns.off, members.slice(0, 1)), access.ok],
+                    ['members and pending invites, sign-in as Viewer', teamOf(signIns.viewer, members, invites), access.ok],
+                    ['sign-in as Admin', teamOf(signIns.admin, members.slice(0, 1)), access.ok],
+                    ['Members permission missing', teamOf(signIns.off, members.slice(0, 1)), access.appWithoutMembers],
+                    ['personal account: no organization setting', teamOf(signIns.personal, members.slice(0, 1)), access.ok],
+                ] as const
+            ).map(([title, team, granted]) => (
+                <Specimen key={title} title={`Setup invite step: ${title}`}>
+                    <Fixtures
+                        answers={[
+                            [['team'], team],
+                            [['app-access'], granted],
+                            [['registered-app'], registeredApp],
+                        ]}
+                    >
+                        <Panel>
+                            <TeamStep done={team.members.length > 1} onContinue={() => {}} />
+                        </Panel>
+                    </Fixtures>
+                </Specimen>
+            ))}
+            {inlineDemos.map(([title, graph]) => (
+                <Specimen key={title} title={`Demo run inline: ${title}`} note="Stays on the step; Open run and View on GitHub open new tabs.">
+                    <Fixtures answers={[[liveKeys.runGraphFor(demoRun.repoId, demoRun.runId), graph]]}>
+                        <Panel>
+                            <DemoProgress run={demoRun} onAgain={() => {}} />
+                        </Panel>
+                    </Fixtures>
+                </Specimen>
+            ))}
             {demoStates.map(([title, value]) => (
                 <Specimen key={title} title={`Demo run: ${title}`} note="Run the demo shows the playground refusal as its error state.">
                     <Fixtures answers={[[['demo-repositories'], value]]}>
@@ -119,6 +234,19 @@ export function SetupSection(): ReactNode {
                             <DemoRunner />
                         </Panel>
                     </Fixtures>
+                </Specimen>
+            ))}
+            {(
+                [
+                    ['workflow missing on the default branch', <Missing repository="acme/widgets" />],
+                    ['workflow missing in every repository', <Missing />],
+                    ['Actions permission not requested by the app', <Refused access={access.appWithoutActionsWrite} />],
+                    ['Actions permission waiting to be accepted', <Refused access={access.pending} />],
+                    ['Actions permission already granted', <Refused access={access.ok} />],
+                ] as const
+            ).map(([title, outcome]) => (
+                <Specimen key={title} title={`Demo run refused: ${title}`}>
+                    <Panel>{outcome}</Panel>
                 </Specimen>
             ))}
             <Specimen title="Create GitHub App" note="Organization lookups are fixtures: type acme, a user name or anything else.">
@@ -229,11 +357,7 @@ export function SettingsSection(): ReactNode {
                     <Fixtures>
                         <SectionCard title="Runner limits">
                             <p className="text-muted-foreground text-sm">{limitsIntro}</p>
-                            <LimitsForm limits={value} onSaved={() => {}}>
-                                <Button type="submit" className="min-h-11">
-                                    Save limits
-                                </Button>
-                            </LimitsForm>
+                            <LimitsForm limits={value} onSaved={() => {}} submitLabel="Save limits" />
                         </SectionCard>
                     </Fixtures>
                 </Specimen>

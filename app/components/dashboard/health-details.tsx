@@ -1,26 +1,24 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { GitHubLink, RepositoryLink } from '~/components/app/github-link';
+import { RelativeTime } from '~/components/app/relative-time';
 import { SectionCard } from '~/components/app/section-card';
 import { statuses } from '~/components/dashboard/health-strip';
 import { RunnerVersionStatus, supportStates, supportText, versionState } from '~/components/dashboard/runner-version-status';
 import { Badge } from '~/components/ui/badge';
 import { useDates } from '~/lib/dates';
-import { ago, quantity } from '~/lib/jobs';
 import { useIsAdmin } from '~/lib/member';
-import { useNow } from '~/lib/live';
 import { runnerPolicyUrl, runnerReleaseUrl } from '~/lib/runner-version';
 import { cn } from '~/lib/utils';
 import type { Health, Installation } from '~/lib/activity';
+import { quantity } from '~/lib/format';
 
 type HealthDetailsProps = { health: Health; installation: Installation; snapshotAt: string };
 
 export function HealthDetails({ health, installation, snapshotAt }: HealthDetailsProps): ReactNode {
     const status = statuses[health.status];
     const admin = useIsAdmin();
-    const now = useNow(snapshotAt);
     const dates = useDates();
-    const { dateTime } = dates;
     const { repositories, lastJobs, runnerVersion, runnerSupport: support, runnerDownload: reported } = installation;
     return (
         <>
@@ -37,9 +35,7 @@ export function HealthDetails({ health, installation, snapshotAt }: HealthDetail
                 )}
             </SectionCard>
             <SectionCard title="Last GitHub event">
-                <p className="font-medium">
-                    {health.lastEventAt ? `${ago(health.lastEventAt, now)} · ${dateTime(health.lastEventAt)}` : 'No jobs yet'}
-                </p>
+                <p className="font-medium">{health.lastEventAt ? <RelativeTime value={health.lastEventAt} since={snapshotAt} /> : 'No jobs yet'}</p>
                 <p className="text-muted-foreground text-sm">When GitHub last delivered a webhook to this installation.</p>
             </SectionCard>
             <SectionCard title="GitHub App access">
@@ -52,7 +48,13 @@ export function HealthDetails({ health, installation, snapshotAt }: HealthDetail
                             <li key={repository} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2.5 text-sm">
                                 <RepositoryLink repository={repository} />
                                 <span className="text-muted-foreground text-xs">
-                                    {lastJobs[repository] ? `Last job ${dateTime(lastJobs[repository])}` : 'No jobs recorded'}
+                                    {lastJobs[repository] ? (
+                                        <>
+                                            Last job <RelativeTime value={lastJobs[repository]} since={snapshotAt} />
+                                        </>
+                                    ) : (
+                                        'No jobs recorded'
+                                    )}
                                 </span>
                             </li>
                         ))}
