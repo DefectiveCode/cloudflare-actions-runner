@@ -207,6 +207,14 @@ export class Coordinator extends DurableObject<Env> {
 
     protected migrateStorage() {
         migrate(this.db, migrations);
+        const legacyInstalled = this.ctx.storage.kv.get<string[]>('installed_repositories');
+        if (legacyInstalled) {
+            this.ctx.storage.sql.exec(
+                'UPDATE repositories SET installed = 1 WHERE full_name IN (SELECT value FROM json_each(?))',
+                JSON.stringify(legacyInstalled)
+            );
+            this.ctx.storage.kv.delete('installed_repositories');
+        }
     }
 
     async fetch(request: Request) {
@@ -1572,7 +1580,9 @@ export class Coordinator extends DurableObject<Env> {
     }
 
     protected pruneExpired(now: number) {
-        const { sql } = this.ctx.storage;
+        const { kv, sql } = this.ctx.storage;
+        if (now - (kv.get<number>('pruned_at') ?? 0) < memberReviewMs) return;
+        kv.put('pruned_at', now);
         sql.exec('DELETE FROM session WHERE expires_at <= ?', now);
         sql.exec('DELETE FROM verification WHERE expires_at <= ?', now);
         sql.exec('DELETE FROM rate_limit WHERE last_request <= ?', now - rateLimitRetentionMs);

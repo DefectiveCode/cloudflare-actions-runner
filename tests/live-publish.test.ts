@@ -224,6 +224,9 @@ test('limits, webhooks, runner reports, alarm passes and app changes publish wha
     expect(pass.other).toEqual(pass.viewer);
     expect(await heard(() => owner.saveRunnerLog('runner-b', 'late'))).toEqual(quiet);
     expect(await heard(() => owner.saveRunnerLog('runner-b', 'final tail', true))).toEqual(everyone('runner-output'));
+    await sql.exec("UPDATE launches SET stop_reason = 'completed', log = NULL WHERE name = 'runner-b'");
+    expect(await heard(() => owner.saveRunnerLog('runner-b', 'completed tail', true))).toEqual(quiet);
+    expect(await sql.exec("SELECT log FROM launches WHERE name = 'runner-b'")).toEqual([{ log: null }]);
 
     await sql.exec('UPDATE app SET installation_id = 99, private_key = ?', privateKey('pkcs8'));
     await heard(() => {}, 1300);

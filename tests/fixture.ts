@@ -492,10 +492,6 @@ export class MailCoordinator extends TestCoordinator {
         );
     }
 
-    async storedSender() {
-        return this.ctx.storage.kv.get<object>('email');
-    }
-
     async enabledSinceForever() {
         const settings = this.ctx.storage.kv.get<object>('email');
         this.ctx.storage.kv.put('email', { ...settings, enabledAt: 1 });

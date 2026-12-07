@@ -459,3 +459,26 @@ test('runRecords returns only that run’s jobs and claimed launches, even after
     expect(records.jobs.map(({ id }) => id)).toEqual([1]);
     expect(records.launches.map(({ id }) => id)).toEqual(['old-runner']);
 });
+
+test('daily pruning removes expired sessions and old report sends while keeping active sessions and upgrade notices', async () => {
+    const { stub, query } = await installation('prune-expired');
+    const now = Date.now();
+    const hundredDaysAgo = now - 100 * 86_400_000;
+    await query("INSERT INTO user (id, name, email, role) VALUES ('u1', 'Ada', 'ada@github.invalid', 'admin')");
+    await query(
+        "INSERT INTO session (id, token, user_id, expires_at) VALUES ('expired', 't1', 'u1', ?), ('live', 't2', 'u1', ?)",
+        now - 1,
+        now + 60_000
+    );
+    await query(
+        "INSERT INTO email_sends (type, period, user_id, status, claimed_at) VALUES ('weekly', '2026-01-05', 'u1', 'sent', ?), ('upgrade', '1.1.0', 'u1', 'sent', ?)",
+        hundredDaysAgo,
+        hundredDaysAgo
+    );
+
+    await stub.makeTickDue();
+    await stub.tick();
+
+    expect(await query('SELECT id FROM session ORDER BY id')).toEqual([{ id: 'live' }]);
+    expect(await query('SELECT type, period FROM email_sends ORDER BY type')).toEqual([{ type: 'upgrade', period: '1.1.0' }]);
+});

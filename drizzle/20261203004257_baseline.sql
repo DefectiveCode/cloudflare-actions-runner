@@ -119,8 +119,7 @@ CREATE TABLE `launches` (
 --> statement-breakpoint
 CREATE TABLE `repositories` (
 	`repo_id` integer PRIMARY KEY,
-	`full_name` text NOT NULL,
-	`installed` integer DEFAULT false NOT NULL
+	`full_name` text NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE `reset_versions` (
@@ -222,20 +221,15 @@ CREATE TABLE `verification` (
 	CONSTRAINT `verification_pk` PRIMARY KEY(`id`)
 );
 --> statement-breakpoint
-CREATE INDEX `attempts_key_at` ON `attempts` (`key`,`at`);--> statement-breakpoint
-CREATE INDEX `attempts_at` ON `attempts` (`at`);--> statement-breakpoint
 CREATE INDEX `deliveries_received_at` ON `deliveries` (`received_at`);--> statement-breakpoint
-CREATE INDEX `email_sends_status_claimed` ON `email_sends` (`status`,`claimed_at`);--> statement-breakpoint
-CREATE INDEX `jobs_queued_at` ON `jobs` (`queued_at`);--> statement-breakpoint
 CREATE INDEX `jobs_status_queued_at` ON `jobs` (`status`,`queued_at`);--> statement-breakpoint
 CREATE INDEX `jobs_runner` ON `jobs` (`repo_id`,`runner_id`);--> statement-breakpoint
 CREATE INDEX `jobs_run` ON `jobs` (`repo_id`,`run_id`);--> statement-breakpoint
 CREATE INDEX `jobs_commit` ON `jobs` (`repo_id`,`head_sha`);--> statement-breakpoint
 CREATE INDEX `jobs_rerun` ON `jobs` (`repo_id`,`run_id`) WHERE attempt > 1;--> statement-breakpoint
 CREATE INDEX `jobs_history` ON `jobs` (`repo_id`,`name`,`status`,`completed_at`);--> statement-breakpoint
-CREATE INDEX `launches_stopped_repo_label` ON `launches` (`stopped_at`,`repo_id`,`label`);--> statement-breakpoint
+CREATE INDEX `launches_stopped_at` ON `launches` (`stopped_at`);--> statement-breakpoint
 CREATE INDEX `launches_launched_at` ON `launches` (`launched_at`);--> statement-breakpoint
-CREATE INDEX `repositories_installed_name` ON `repositories` (`installed`,`full_name`);--> statement-breakpoint
 CREATE INDEX `account_user_id` ON `account` (`user_id`);--> statement-breakpoint
 CREATE INDEX `session_user_id` ON `session` (`user_id`);--> statement-breakpoint
 CREATE INDEX `verification_identifier` ON `verification` (`identifier`);
