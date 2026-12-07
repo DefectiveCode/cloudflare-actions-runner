@@ -20,10 +20,14 @@ export const app = sqliteTable(
     (table) => [check('app_check_1', sql`id = 1`)]
 );
 
-export const attempts = sqliteTable('attempts', {
-    key: text().notNull(),
-    at: integer().notNull(),
-});
+export const attempts = sqliteTable(
+    'attempts',
+    {
+        key: text().notNull(),
+        at: integer().notNull(),
+    },
+    (table) => [index('attempts_key_at').on(table.key, table.at), index('attempts_at').on(table.at)]
+);
 
 export const claims = sqliteTable(
     'claim',
@@ -77,6 +81,7 @@ export const jobs = sqliteTable(
         headSha: text('head_sha'),
     },
     (table) => [
+        index('jobs_queued_at').on(table.queuedAt),
         index('jobs_status_queued_at').on(table.status, table.queuedAt),
         index('jobs_runner').on(table.repoId, table.runnerId),
         index('jobs_run').on(table.repoId, table.runId),
@@ -127,15 +132,20 @@ export const launches = sqliteTable(
     (table) => [
         primaryKey({ columns: [table.name], name: 'launches_pk' }),
         unique().on(table.repoId, table.runnerId),
-        index('launches_stopped_at').on(table.stoppedAt),
+        index('launches_stopped_repo_label').on(table.stoppedAt, table.repoId, table.label),
         index('launches_launched_at').on(table.launchedAt),
     ]
 );
 
-export const repositories = sqliteTable('repositories', {
-    repoId: integer('repo_id').primaryKey(),
-    fullName: text('full_name').notNull(),
-});
+export const repositories = sqliteTable(
+    'repositories',
+    {
+        repoId: integer('repo_id').primaryKey(),
+        fullName: text('full_name').notNull(),
+        installed: integer({ mode: 'boolean' }).default(false).notNull(),
+    },
+    (table) => [index('repositories_installed_name').on(table.installed, table.fullName)]
+);
 
 export const resetVersions = sqliteTable(
     'reset_versions',
@@ -203,5 +213,8 @@ export const emailSends = sqliteTable(
         claimedAt: integer('claimed_at').notNull(),
         retryAt: integer('retry_at'),
     },
-    (table) => [primaryKey({ columns: [table.type, table.period, table.userId], name: 'email_sends_pk' })]
+    (table) => [
+        primaryKey({ columns: [table.type, table.period, table.userId], name: 'email_sends_pk' }),
+        index('email_sends_status_claimed').on(table.status, table.claimedAt),
+    ]
 );

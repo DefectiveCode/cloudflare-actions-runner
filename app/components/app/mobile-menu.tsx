@@ -66,7 +66,7 @@ export function MobileMenu(): ReactNode {
                         </ul>
                     </nav>
                     <Separator />
-                    <Button variant="ghost" className={item} onClick={() => signOut()}>
+                    <Button variant="ghost" className={item} pending={signOut.isPending} pendingText="Signing out…" onClick={() => signOut.mutate()}>
                         Sign out
                     </Button>
                 </DialogContent>

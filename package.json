@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "bun run --bun vite build && bun run typecheck",
-    "db:generate": "bun run --bun drizzle-kit generate",
+    "db:make": "bun scripts/db-make.ts",
     "deploy": "bun run build && bun run --bun wrangler deploy",
     "dev": "vite dev",
     "format": "bun run --bun prettier-package-json --write package.json && bun run --bun prettier --write .",

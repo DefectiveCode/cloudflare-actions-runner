@@ -9,5 +9,5 @@ export function useSignOut() {
             await authenticated(authClient.signOut());
             await leave();
         },
-    }).mutate;
+    });
 }

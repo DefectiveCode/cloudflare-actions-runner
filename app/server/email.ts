@@ -49,13 +49,6 @@ type Options = {
 
 const templates = () => import('./email-templates');
 
-export function convertStoredSender(kv: SyncKvStorage) {
-    const stored = kv.get<Stored & { from?: string }>(settingsKey);
-    if (!stored?.from) return;
-    const { from, ...settings } = stored;
-    kv.put(settingsKey, { ...settings, domain: from.slice(from.lastIndexOf('@') + 1).toLowerCase() });
-}
-
 const singleLine = (value: string) => value.replace(/\s+/g, ' ').trim();
 
 const explained: Record<string, string> = {

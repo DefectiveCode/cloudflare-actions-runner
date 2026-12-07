@@ -443,3 +443,19 @@ test('a partial re-run keeps the jobs it did not repeat in history, pull request
     expect(await change()).toMatchObject({ outcome: 'Succeeded', seconds: 120 });
     expect(await stub.workflows(repository.id, 1)).toMatchObject([{ runId: 1, state: 'succeeded' }]);
 });
+
+test('runRecords returns only that run’s jobs and claimed launches, even after thirty days', async () => {
+    const { stub, job, run, launch, snapshot } = await installation('run-records');
+    const sixtyDaysAgo = Date.now() - 60 * 86_400_000;
+    await run(91, 'main');
+    await run(92, 'main');
+    await job(1, { run: 91, runner: 10, queued: sixtyDaysAgo, completed: sixtyDaysAgo + 30_000, conclusion: 'success' });
+    await launch('old-runner', { runner: 10, launched: sixtyDaysAgo, claimed: true, stopped: sixtyDaysAgo + 35_000, reason: 'completed' });
+    await job(2, { run: 92, runner: 11, queued: Date.now() - 10_000, completed: Date.now() - 5_000, conclusion: 'success' });
+    await launch('new-runner', { runner: 11, launched: Date.now() - 10_000, claimed: true, stopped: Date.now() - 4_000, reason: 'completed' });
+
+    expect((await snapshot(30)).jobs.map(({ id }) => id)).toEqual([2]);
+    const records = await stub.runRecords(repository.id, 91);
+    expect(records.jobs.map(({ id }) => id)).toEqual([1]);
+    expect(records.launches.map(({ id }) => id)).toEqual(['old-runner']);
+});

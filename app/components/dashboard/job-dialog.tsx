@@ -8,7 +8,7 @@ import { DialogDescription, DialogTitle } from '~/components/ui/dialog';
 import { Icon } from '~/components/ui/icon';
 import { conclusions, cost, costHelp, result, type Launch, type PullRequest } from '~/lib/activity';
 import { instanceSpec, profileText } from '~/lib/cloudflare';
-import { outcome, runtime, secondsBetween, shortRefs, started, wait } from '~/lib/jobs';
+import { runtime, started, wait } from '~/lib/jobs';
 import { useDates } from '~/lib/dates';
 import type { Job } from '~/lib/proof';
 import { duration, money } from '~/lib/format';
@@ -100,9 +100,6 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: 
                     >
                         {job.runnerId ?? 'Unassigned'}
                     </Field>
-                    <Field label="Runner group" help="The GitHub runner group the assigned runner belonged to.">
-                        <Truncated value={job.runnerGroup ?? 'Unassigned'} />
-                    </Field>
                 </dl>
             </Section>
             <Section title="Timing">
@@ -132,23 +129,6 @@ export function JobDialog({ job, pullRequest, launch, snapshotAt, ...control }: 
                         </div>
                     ))}
                 </dl>
-            </Section>
-            <Section title="Steps">
-                {job.steps.length ? (
-                    <ol className="divide-y">
-                        {job.steps.map((step, index) => (
-                            <li key={`${index}-${step.name}`} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                                <Truncated value={step.name} display={shortRefs(step.name)} className="flex-1" />
-                                <span className="text-muted-foreground shrink-0 text-xs">
-                                    {outcome(step)}
-                                    {step.startedAt && step.completedAt && ` · ${duration(secondsBetween(step.startedAt, step.completedAt))}`}
-                                </span>
-                            </li>
-                        ))}
-                    </ol>
-                ) : (
-                    <p className="text-muted-foreground text-sm">{start ? 'No steps recorded.' : 'No workflow steps ran.'}</p>
-                )}
             </Section>
             <Button asChild className="min-h-11 justify-self-start">
                 <a href={job.htmlUrl} target="_blank" rel="noopener noreferrer">

@@ -74,7 +74,10 @@ export class TestCoordinator extends Coordinator {
             webhookSecret,
             installationId
         );
-        this.ctx.storage.kv.put('installed_repositories', repositories);
+        this.ctx.storage.sql.exec('UPDATE repositories SET installed = 0 WHERE installed = 1');
+        for (const [index, fullName] of repositories.entries()) {
+            this.upsertRepository({ id: fullName === repository.full_name ? repository.id : index + 1, full_name: fullName }, true);
+        }
     }
 
     async upgradeFor(release: object | null) {
@@ -487,10 +490,6 @@ export class MailCoordinator extends TestCoordinator {
             id,
             Date.now() + 86_400_000
         );
-    }
-
-    async storeLegacySender(from: string) {
-        this.ctx.storage.kv.put('email', { from, timeZone: 'UTC', enabledAt: 1, introduced: true, origin: 'https://runners.example' });
     }
 
     async storedSender() {

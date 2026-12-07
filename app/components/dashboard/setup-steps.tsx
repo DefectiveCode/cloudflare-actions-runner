@@ -18,6 +18,7 @@ import { Icon } from '~/components/ui/icon';
 import { appEvents, appInstallUrl, appPermissions } from '~/lib/github-app';
 import { registeredAppQuery } from '~/lib/auth';
 import { useNotifiedMutation } from '~/lib/notify';
+import { useRedirectLatch } from '~/lib/use-redirect-latch';
 import { startInstallation } from '~/lib/snapshot';
 import { teamQuery } from '~/lib/team-actions';
 import type { Installation } from '~/lib/activity';
@@ -112,8 +113,16 @@ export function GitHubStep({
 }
 
 function InstallButton(): ReactNode {
+    const [redirecting, latch] = useRedirectLatch();
     const start = useServerFn(startInstallation);
-    const mutation = useNotifiedMutation({ mutationFn: () => start(), onSuccess: (url) => location.assign(url) });
+    const mutation = useNotifiedMutation({
+        mutationFn: () => start(),
+        onSuccess: (url) => {
+            latch();
+            location.assign(url);
+        },
+        inlineError: true,
+    });
     return (
         <div className="space-y-2">
             {mutation.error && (
@@ -121,7 +130,13 @@ function InstallButton(): ReactNode {
                     {mutation.error.message}
                 </p>
             )}
-            <Button variant="brand" className="min-h-11" disabled={mutation.isPending} onClick={() => mutation.mutate()}>
+            <Button
+                variant="brand"
+                className="min-h-11"
+                pending={mutation.isPending || redirecting}
+                pendingText="Redirecting…"
+                onClick={() => mutation.mutate()}
+            >
                 <Icon name="github" size={16} />
                 Install on GitHub
             </Button>

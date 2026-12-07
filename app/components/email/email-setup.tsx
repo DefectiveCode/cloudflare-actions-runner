@@ -138,8 +138,15 @@ function Sender({ settings, recipient }: { settings: EmailSettings; recipient: b
         mutationFn: (data: { domain: string; timeZone: string }) => save({ data }),
         onSuccess: refresh,
         success: 'Sender saved.',
+        inlineError: true,
     });
-    const testing = useNotifiedMutation({ mutationFn: () => test(), onSettled: refresh, success: 'Test email sent.' });
+    const testing = useNotifiedMutation({
+        mutationFn: () => test(),
+        onSettled: refresh,
+        success: 'Test email sent.',
+        inlineError: true,
+    });
+    const busy = saving.isPending || testing.isPending;
     const error = saving.error ?? testing.error;
     function submit(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
@@ -168,7 +175,7 @@ function Sender({ settings, recipient }: { settings: EmailSettings; recipient: b
                 />
                 <div className="space-y-1.5">
                     <p className="text-sm font-medium">Sending time zone</p>
-                    <TimezonePicker label="Sending time zone" value={timeZone} disabled={saving.isPending} onChange={setTimeZone} />
+                    <TimezonePicker label="Sending time zone" value={timeZone} disabled={busy} onChange={setTimeZone} />
                     <p className="text-muted-foreground text-xs">{`Reports go out at 0${sendHour}:00 in this time zone, the weekly one on Mondays.`}</p>
                 </div>
                 <FormFooter error={error?.message}>
@@ -176,12 +183,16 @@ function Sender({ settings, recipient }: { settings: EmailSettings; recipient: b
                         type="button"
                         variant="outline"
                         className="min-h-11"
-                        disabled={!settings.domain || !settings.address || testing.isPending}
-                        onClick={() => testing.mutate()}
+                        disabled={!settings.domain || !settings.address || busy}
+                        pending={testing.isPending}
+                        onClick={() => {
+                            saving.reset();
+                            testing.mutate();
+                        }}
                     >
                         Send test email
                     </Button>
-                    <Button type="submit" className="min-h-11" disabled={saving.isPending}>
+                    <Button type="submit" className="min-h-11" disabled={busy} pending={saving.isPending}>
                         Save sender
                     </Button>
                 </FormFooter>
@@ -202,9 +213,9 @@ function Sender({ settings, recipient }: { settings: EmailSettings; recipient: b
     );
 }
 
-export type EmailSettingsQuery = Pick<UseQueryResult<EmailSettings>, 'data' | 'error' | 'refetch'>;
+export type EmailSettingsQuery = Pick<UseQueryResult<EmailSettings>, 'data' | 'error' | 'refetch'> & { isFetching?: boolean };
 
-function Unloaded({ error, refetch }: EmailSettingsQuery): ReactNode {
+function Unloaded({ error, refetch, isFetching }: EmailSettingsQuery): ReactNode {
     if (!error) {
         return (
             <p role="status" className="text-muted-foreground text-sm">
@@ -215,7 +226,7 @@ function Unloaded({ error, refetch }: EmailSettingsQuery): ReactNode {
     return (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
             <p className="text-destructive wrap-anywhere">{error.message}</p>
-            <Button variant="outline" size="sm" onClick={() => void refetch()}>
+            <Button variant="outline" size="sm" pending={Boolean(isFetching)} onClick={() => void refetch()}>
                 Try again
             </Button>
         </div>
@@ -248,7 +259,7 @@ export function EmailSetupFlow({ query, recipient = false }: { query: EmailSetti
                 {settings ? (
                     <>
                         {recipient && <ReportAddress settings={settings} />}
-                        <Sender settings={settings} recipient={recipient} />
+                        <Sender key={`${settings.domain ?? ''}:${settings.timeZone ?? ''}`} settings={settings} recipient={recipient} />
                     </>
                 ) : (
                     <Unloaded {...query} />

@@ -25,10 +25,7 @@
         ],
     },
     "exports": {
-        "RunnerProof": { "type": "durable-object", "state": "deleted" },
-        "Coordinator": { "type": "durable-object", "state": "deleted" },
         "Controller": { "type": "durable-object", "storage": "sqlite" },
-        "RunnerContainer": { "type": "durable-object", "state": "deleted" },
         "Runner": { "type": "durable-object", "storage": "sqlite" },
     },
 }

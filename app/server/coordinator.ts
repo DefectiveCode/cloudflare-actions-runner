@@ -25,7 +25,7 @@ import { createAuth, type Database } from './auth';
 import { claimId, digest, isLiveClaimId, startClaim } from './claim';
 import { account, invite, rateLimit, session, user, verification } from './auth-schema';
 import { noteCommit, pruneChecks, publishChecks } from './checks';
-import { convertStoredSender, Mailer } from './email';
+import { Mailer } from './email';
 import { connectGitHub, convertManifest, disconnected, isAppDeleted, rateLimitDelay, type GitHubClient, type Membership } from './github';
 import { createPublisher, type Recipient } from './live';
 import {
@@ -34,6 +34,7 @@ import {
     readEstimates,
     readRunCommit,
     readRunnerOutput,
+    readRunRecords,
     readSnapshot,
     readSpending,
     readWorkflows,
@@ -48,6 +49,8 @@ const codeLifetimeMs = 24 * 60 * 60 * 1000;
 const attemptWindowMs = 15 * 60 * 1000;
 const attemptLimit = 5;
 const deliveryRetentionMs = 7 * 24 * 60 * 60 * 1000;
+const rateLimitRetentionMs = 24 * 60 * 60 * 1000;
+const emailSendRetentionMs = 90 * 24 * 60 * 60 * 1000;
 const tickMs = 5 * 60 * 1000;
 const memberReviewMs = 24 * 60 * 60 * 1000;
 const retryDelayMs = 30 * 1000;
@@ -197,9 +200,6 @@ export class Coordinator extends DurableObject<Env> {
         super(ctx, env);
         this.db = drizzle(ctx.storage);
         this.migrateStorage();
-        convertStoredSender(ctx.storage.kv);
-        const releases = ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [];
-        if (releases.some((release) => !('sha256' in release))) ctx.storage.kv.delete('releases_next_check');
         this.github = this.storedClient();
         if (!ctx.storage.kv.get('checks_since')) ctx.storage.kv.put('checks_since', Date.now());
         if (env.RESET_OWNER === 'true') this.resetOwner(env.CF_VERSION_METADATA.id);
@@ -487,7 +487,7 @@ export class Coordinator extends DurableObject<Env> {
             )
             .toArray();
         if (!stored.length) return { slug: app.slug, stored: false };
-        this.ctx.storage.kv.delete('installed_repositories');
+        this.ctx.storage.sql.exec('UPDATE repositories SET installed = 0 WHERE installed = 1');
         this.github = disconnected;
         this.authCache = undefined;
         this.publishApp();
@@ -506,12 +506,18 @@ export class Coordinator extends DurableObject<Env> {
         if (app?.installation_id === installationId) await this.adoptInstallation(app, installationId, installationId);
     }
 
+    async refreshAccess(installationId: number) {
+        if (this.app()?.installation_id !== installationId) return;
+        this.publishLive([liveKeys.appAccess], 'everyone');
+        this.publishLive([liveKeys.demoRepositories], 'admins');
+    }
+
     async disconnectInstallation(installationId: number) {
         const removed = this.ctx.storage.sql
             .exec('UPDATE app SET installation_id = NULL WHERE installation_id = ? RETURNING id', installationId)
             .toArray();
         if (!removed.length) return;
-        this.ctx.storage.kv.delete('installed_repositories');
+        this.ctx.storage.sql.exec('UPDATE repositories SET installed = 0 WHERE installed = 1');
         this.github = disconnected;
         this.publishApp();
     }
@@ -568,12 +574,15 @@ export class Coordinator extends DurableObject<Env> {
             timeZone,
             limits: this.currentSettings(),
             app: app && { slug: app.slug, owner: app.owner },
-            installed: this.ctx.storage.kv.get<string[]>('installed_repositories') ?? [],
             limitsConfirmed: this.ctx.storage.kv.get('settings') !== undefined,
             releases: this.ctx.storage.kv.get<RunnerRelease[]>('runner_releases') ?? [],
             productRelease: this.ctx.storage.kv.get<ProductRelease | null>('product_release') ?? null,
             attempt: this.ctx.storage.kv.get<RunnerAttempt>('runner_attempt'),
         });
+    }
+
+    async runRecords(repoId: number, runId: number) {
+        return readRunRecords(this.ctx.storage.sql, repoId, runId);
     }
 
     async systemHealth(): Promise<SystemHealthData> {
@@ -648,8 +657,18 @@ export class Coordinator extends DurableObject<Env> {
         await this.reconcile();
     }
 
-    async saveRunnerLog(name: string, log: string) {
-        this.ctx.storage.sql.exec('UPDATE launches SET log = ? WHERE name = ? AND stopped_at IS NULL', log, name);
+    async saveRunnerLog(name: string, log: string, final = false) {
+        const [updated] = this.ctx.storage.sql
+            .exec<{ stopped_at: number | null }>(
+                `UPDATE launches SET log = ?
+                WHERE name = ? AND (stopped_at IS NULL OR (? AND stop_reason IS NOT 'completed'))
+                RETURNING stopped_at`,
+                log,
+                name,
+                Number(final)
+            )
+            .toArray();
+        if (updated && updated.stopped_at !== null) this.publishLive([liveKeys.runnerOutput], 'everyone');
     }
 
     async recordDownload(name: string, version: string, downloaded: boolean) {
@@ -767,8 +786,10 @@ export class Coordinator extends DurableObject<Env> {
             .exec('UPDATE app SET installation_id = ? WHERE app_id = ? AND installation_id IS ? RETURNING id', installationId, app_id, expected)
             .toArray();
         if (!adopted.length) return false;
-        this.ctx.storage.kv.put('installed_repositories', repositories.map(({ full_name }) => full_name).sort());
-        for (const repository of repositories) this.upsertRepository(repository);
+        this.ctx.storage.transactionSync(() => {
+            this.ctx.storage.sql.exec('UPDATE repositories SET installed = 0 WHERE installed = 1');
+            for (const repository of repositories) this.upsertRepository(repository, true);
+        });
         this.github = client;
         this.ctx.storage.kv.put('tick_at', Date.now());
         this.publishApp();
@@ -915,6 +936,7 @@ export class Coordinator extends DurableObject<Env> {
         this.ctx.storage.sql.exec(
             "UPDATE launches SET log = NULL, exit_detail = NULL WHERE stop_reason = 'completed' AND (log IS NOT NULL OR exit_detail IS NOT NULL)"
         );
+        if (tickDue) this.pruneExpired(now);
         if (tickDue) this.checkReleases();
         if (tickDue) await this.redeliverMissed().catch((error) => console.error('Missed webhooks were not redelivered', error));
         if (tickDue)
@@ -1537,12 +1559,28 @@ export class Coordinator extends DurableObject<Env> {
         return { ...releaseLimits, ...this.ctx.storage.kv.get<Limits>('settings') };
     }
 
-    protected upsertRepository({ id, full_name }: Repository) {
+    protected upsertRepository({ id, full_name }: Repository, installed = false) {
         this.ctx.storage.sql.exec(
-            'INSERT INTO repositories (repo_id, full_name) VALUES (?, ?) ON CONFLICT (repo_id) DO UPDATE SET full_name = excluded.full_name',
+            `INSERT INTO repositories (repo_id, full_name, installed) VALUES (?, ?, ?)
+            ON CONFLICT (repo_id) DO UPDATE SET full_name = excluded.full_name,
+                installed = CASE WHEN ? THEN 1 ELSE repositories.installed END`,
             id,
-            full_name
+            full_name,
+            Number(installed),
+            Number(installed)
         );
+    }
+
+    protected pruneExpired(now: number) {
+        const { sql } = this.ctx.storage;
+        sql.exec('DELETE FROM session WHERE expires_at <= ?', now);
+        sql.exec('DELETE FROM verification WHERE expires_at <= ?', now);
+        sql.exec('DELETE FROM rate_limit WHERE last_request <= ?', now - rateLimitRetentionMs);
+        sql.exec('DELETE FROM attempts WHERE at <= ?', now - attemptWindowMs);
+        sql.exec('DELETE FROM claim WHERE expires_at <= ?', now);
+        sql.exec('DELETE FROM setup_code WHERE expires_at <= ?', now);
+        sql.exec('DELETE FROM github_states WHERE expires_at <= ?', now);
+        sql.exec("DELETE FROM email_sends WHERE type IN ('weekly', 'daily') AND claimed_at <= ?", now - emailSendRetentionMs);
     }
 
     protected once(delivery: string, write: () => void) {

@@ -35,7 +35,7 @@ const marks = {
     done: { icon: 'check', tone: 'bg-success-surface text-success', label: 'Done' },
     attention: { icon: 'triangle-exclamation', tone: 'bg-warning-surface text-warning', label: 'Needs attention' },
     optional: { icon: 'minus', tone: 'bg-muted text-muted-foreground', label: 'Not set up, optional' },
-};
+} as const;
 
 function Row({ title, state, detail, action, children }: RowProps): ReactNode {
     const { icon, tone, label } = marks[state];

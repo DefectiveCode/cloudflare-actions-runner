@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { Button } from '~/components/ui/button';
-import { Icon } from '~/components/ui/icon';
+import { Icon, type IconName } from '~/components/ui/icon';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
 import { cn } from '~/lib/utils';
 
@@ -23,7 +23,7 @@ export function useTapToggle() {
     };
 }
 
-type HelpProps = { field: string; icon?: string; className?: string; children: ReactNode };
+type HelpProps = { field: string; icon?: IconName; className?: string; children: ReactNode };
 
 export function Help({ field, icon = 'circle-info', className, children }: HelpProps): ReactNode {
     const tap = useTapToggle();

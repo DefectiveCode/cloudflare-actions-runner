@@ -3,7 +3,7 @@ import { createServerFn, createServerOnlyFn } from '@tanstack/react-start';
 import { getRequestUrl } from '@tanstack/react-start/server';
 import { env } from 'cloudflare:workers';
 import { z } from 'zod';
-import { defaultPeriod, historyPeriod, periodSchema, type Board, type BoardQuery, type Period, type Snapshot } from './activity';
+import { defaultPeriod, periodSchema, type Board, type BoardQuery, type Period, type RunRecords, type Snapshot } from './activity';
 import { adminOnlyMessage, forbid, requireAdmin, requireAppCreator, requireMember } from './auth';
 import { liveKeys } from './live/keys';
 import { appManifest, appSchema, registrationUrl, type AppAccess } from './github-app';
@@ -123,10 +123,17 @@ export const searchQuery = (query: string) =>
         placeholderData: keepPreviousData,
     });
 
+const runIdSchema = z.object({ repoId: z.number().int().positive(), runId: z.number().int().positive() });
+
+export const getRunRecords = createServerFn({ method: 'GET' })
+    .middleware([requireMember])
+    .validator(runIdSchema)
+    .handler(async ({ data }): Promise<RunRecords> => await coordinator().runRecords(data.repoId, data.runId));
+
 export const runRecordsQuery = (repoId: number, runId: number) =>
     queryOptions({
         queryKey: liveKeys.runRecordsFor(repoId, runId),
-        queryFn: () => getSnapshot({ data: { days: historyPeriod } }),
+        queryFn: () => getRunRecords({ data: { repoId, runId } }),
         refetchInterval: fallbackRefetchMs,
         placeholderData: keepPreviousData,
     });

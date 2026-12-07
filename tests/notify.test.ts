@@ -51,3 +51,25 @@ test('a result that is a refusal rather than an exception goes through the same 
     await run({ mutationFn: async () => 'fine', success: 'Done.', rejected: (data) => (data === 'forbidden' ? 'GitHub refused.' : undefined) });
     expect(success).toHaveBeenCalledWith('Done.');
 });
+
+test('inlineError suppresses duplicate error toasts when a form renders its own error, while keeping success toasts', async () => {
+    const seen: string[] = [];
+    await expect(
+        run({
+            mutationFn: async () => {
+                throw new Error('Invalid domain.');
+            },
+            inlineError: true,
+            onError: (error) => void seen.push(error.message),
+        })
+    ).rejects.toThrow('Invalid domain.');
+    await run({
+        mutationFn: async () => 'forbidden',
+        inlineError: true,
+        rejected: (data) => (data === 'forbidden' ? 'GitHub refused.' : undefined),
+    });
+    expect(failure).not.toHaveBeenCalled();
+    expect(seen).toEqual(['Invalid domain.']);
+    await run({ mutationFn: async () => 'ok', inlineError: true, success: 'Saved.' });
+    expect(success).toHaveBeenCalledWith('Saved.');
+});

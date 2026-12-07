@@ -77,6 +77,7 @@ type CardProps = {
     outcome: string | undefined;
     onOutcome: (outcome: string | undefined) => void;
     error?: Error | null;
+    retrying?: boolean;
     onRetry?: () => void;
 };
 
@@ -94,12 +95,12 @@ const allOutcomes = 'all';
 
 const noRows: never[] = [];
 
-function Pending({ error, onRetry }: Pick<CardProps, 'error' | 'onRetry'>): ReactNode {
+function Pending({ error, retrying, onRetry }: Pick<CardProps, 'error' | 'retrying' | 'onRetry'>): ReactNode {
     if (error) {
         return (
             <div role="alert" className="flex flex-wrap items-center gap-3 px-5 py-8 text-sm">
                 <p className="text-destructive">History could not be loaded.</p>
-                <Button variant="outline" size="sm" onClick={onRetry}>
+                <Button variant="outline" size="sm" pending={retrying} onClick={onRetry}>
                     Try again
                 </Button>
             </div>
@@ -126,6 +127,7 @@ function TableCard<T>({
     outcome,
     onOutcome,
     error,
+    retrying,
     onRetry,
 }: TableCardProps<T>): ReactNode {
     const table = useReactTable<T>({
@@ -163,7 +165,7 @@ function TableCard<T>({
                 </div>
             </div>
             {!data ? (
-                <Pending error={error} onRetry={onRetry} />
+                <Pending error={error} retrying={retrying} onRetry={onRetry} />
             ) : table.getRowModel().rows.length ? (
                 <Table containerProps={{ role: 'region', 'aria-label': title, tabIndex: 0, className: 'focus-visible:-outline-offset-2' }}>
                     <TableHeader className="bg-muted">

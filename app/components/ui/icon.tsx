@@ -2,32 +2,35 @@ import type { CSSProperties, ReactNode } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faGithub } from '@fortawesome/free-brands-svg-icons';
 import {
+    faArrowRight,
     faArrowUpRightFromSquare,
     faBan,
     faBars,
-    faDownload,
-    faFileLines,
-    faForwardStep,
     faCheck,
     faChevronDown,
     faChevronLeft,
     faChevronRight,
     faChevronUp,
+    faCircleCheck,
     faCircleInfo,
     faCirclePlay,
+    faCircleUser,
     faCodeBranch,
     faCodePullRequest,
-    faGear,
-    faCircleUser,
     faCopy,
+    faDownload,
+    faFileLines,
+    faForwardStep,
+    faGear,
     faMagnifyingGlass,
     faMinus,
     faSliders,
+    faSpinner,
     faTriangleExclamation,
     faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 
-const iconMap: Record<string, typeof faXmark> = {
+const iconMap = {
     github: faGithub,
     xmark: faXmark,
     sliders: faSliders,
@@ -46,28 +49,31 @@ const iconMap: Record<string, typeof faXmark> = {
     copy: faCopy,
     search: faMagnifyingGlass,
     'chevron-up': faChevronUp,
+    'circle-check': faCircleCheck,
     'circle-info': faCircleInfo,
     'circle-play': faCirclePlay,
     'code-branch': faCodeBranch,
     'code-pull-request': faCodePullRequest,
     gear: faGear,
+    spinner: faSpinner,
+    'arrow-right': faArrowRight,
     'arrow-up-right-from-square': faArrowUpRightFromSquare,
-};
+} as const;
+
+export type IconName = keyof typeof iconMap;
+
 export interface IconProps {
-    name: string;
+    name: IconName;
     size?: number;
     spin?: boolean;
     className?: string;
     style?: CSSProperties;
 }
+
 export function Icon({ name, spin, style, size = 16, className }: IconProps): ReactNode {
-    const icon = iconMap[name];
-    if (!icon) {
-        return null;
-    }
     return (
         <FontAwesomeIcon
-            icon={icon}
+            icon={iconMap[name]}
             spin={spin}
             style={{ width: size, height: size, ...style }}
             className={`pointer-events-none ${className ?? ''}`}

@@ -289,12 +289,12 @@ export const result = (job: Job, launch: Launch | undefined): Result =>
 export const periods = [1, 7, 30] as const;
 export type Period = (typeof periods)[number];
 export const defaultPeriod: Period = 7;
-export const historyPeriod: Period = 30;
 export const periodLabel = (days: Period) => (days === 1 ? 'Today' : `${days} days`);
 export const periodPhrase = (days: Period) => (days === 1 ? 'today' : `in the last ${days} days`);
 export const periodSchema = z.object({ days: z.literal(periods) });
 
 export type Records = Readonly<{ jobs: readonly Job[]; launches: readonly Launch[] }>;
+export type RunRecords = Records & Readonly<{ snapshotAt: string }>;
 
 export const periodStart = (snapshotAt: string, days: number, timeZone: string) =>
     new Date(startOfDay(subDays(new TZDate(Date.parse(snapshotAt), timeZone), days - 1)).getTime()).toISOString();

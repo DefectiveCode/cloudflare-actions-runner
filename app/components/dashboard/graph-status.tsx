@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { StatusDot } from '~/components/dashboard/status-dot';
-import { Icon } from '~/components/ui/icon';
+import { Icon, type IconName } from '~/components/ui/icon';
 import { displayState, stateLabels, type DisplayState } from '~/lib/graph';
 
 type Subject = { status: string; conclusion: string | null };
 
 export const stateLabel = (subject: Subject) => stateLabels[displayState(subject)];
 
-const icons: Partial<Record<DisplayState, [string, string]>> = {
+const icons: Partial<Record<DisplayState, [IconName, string]>> = {
     succeeded: ['check', 'text-success'],
     failed: ['xmark', 'text-destructive'],
     canceled: ['ban', 'text-muted-foreground'],

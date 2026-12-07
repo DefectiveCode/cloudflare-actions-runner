@@ -1,1 +1,0 @@
-ALTER TABLE `app` ADD `personal` integer DEFAULT false NOT NULL;

@@ -6,7 +6,7 @@ import { JobBadge } from '~/components/dashboard/job-badge';
 import { Button } from '~/components/ui/button';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandLoading } from '~/components/ui/command';
 import { DialogClose } from '~/components/ui/dialog';
-import { Icon } from '~/components/ui/icon';
+import { Icon, type IconName } from '~/components/ui/icon';
 import { Skeleton } from '~/components/ui/skeleton';
 import { useIsAdmin } from '~/lib/member';
 import { matchingPages } from '~/lib/pages';
@@ -21,7 +21,7 @@ const isApple = () => /Mac|iPhone|iPad/.test(navigator.platform);
 type Group = {
     key: keyof SearchResults;
     heading: string;
-    icon: string;
+    icon: IconName;
     title: (hit: SearchHit) => string;
     note: (hit: SearchHit) => string;
 };

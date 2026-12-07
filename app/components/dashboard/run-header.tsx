@@ -4,7 +4,7 @@ import { Artifacts } from '~/components/dashboard/artifacts';
 import { GraphStatus, stateLabel } from '~/components/dashboard/graph-status';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
-import { Icon } from '~/components/ui/icon';
+import { Icon, type IconName } from '~/components/ui/icon';
 import { displayState, runState, type DisplayState, type GraphJob, type RunGraph } from '~/lib/graph';
 import { cn } from '~/lib/utils';
 
@@ -17,7 +17,7 @@ const tones: Partial<Record<DisplayState, string>> = {
     starting: 'bg-warning-surface text-warning',
 };
 
-function Fact({ icon, children }: { icon: string; children: ReactNode }): ReactNode {
+function Fact({ icon, children }: { icon: IconName; children: ReactNode }): ReactNode {
     return (
         <li className="flex min-w-0 items-center gap-1.5">
             <Icon name={icon} size={12} className="shrink-0" />

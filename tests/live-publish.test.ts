@@ -222,6 +222,8 @@ test('limits, webhooks, runner reports, alarm passes and app changes publish wha
     const pass = await heard(() => owner.tick(), 1300);
     expect(pass.viewer.filter((key) => !key.startsWith('run-signal'))).toEqual([...activity, records, 'runner-output'].sort());
     expect(pass.other).toEqual(pass.viewer);
+    expect(await heard(() => owner.saveRunnerLog('runner-b', 'late'))).toEqual(quiet);
+    expect(await heard(() => owner.saveRunnerLog('runner-b', 'final tail', true))).toEqual(everyone('runner-output'));
 
     await sql.exec('UPDATE app SET installation_id = 99, private_key = ?', privateKey('pkcs8'));
     await heard(() => {}, 1300);
@@ -231,6 +233,11 @@ test('limits, webhooks, runner reports, alarm passes and app changes publish wha
         other: [...own, 'app-access', 'app-deleted', 'snapshot'].sort(),
     });
     expect(await heard(() => owner.refreshInstallation(99), 600)).toEqual(app('board', 'history', 'search'));
+    expect(await heard(() => webhook('installation', 'perms', { action: 'new_permissions_accepted', installation: { id: 99 } }))).toEqual({
+        admin: ['app-access', 'demo-repositories'],
+        viewer: ['app-access'],
+        other: ['app-access'],
+    });
     expect(await heard(() => webhook('installation', 'gone', { action: 'deleted', installation: { id: 99 } }))).toEqual(app());
 
     github.state.deleted = true;

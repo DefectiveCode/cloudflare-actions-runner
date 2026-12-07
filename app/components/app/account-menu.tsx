@@ -11,7 +11,7 @@ import { useSignOut } from '~/lib/use-sign-out';
 const listed = [pages.dashboard, pages.setup, pages.team, pages.health, pages.uninstall];
 
 export function AccountMenu(): ReactNode {
-    const leave = useSignOut();
+    const signOut = useSignOut();
     const member = useMember();
     const admin = member?.role === 'admin';
 
@@ -41,8 +41,15 @@ export function AccountMenu(): ReactNode {
                 <DropdownMenuItem asChild className="min-h-10">
                     <Link to={pages.settings.to}>{pages.settings.title}</Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem className="min-h-10" onSelect={() => leave()}>
-                    Sign out
+                <DropdownMenuItem
+                    className="min-h-10"
+                    disabled={signOut.isPending}
+                    onSelect={(event) => {
+                        event.preventDefault();
+                        signOut.mutate();
+                    }}
+                >
+                    {signOut.isPending ? 'Signing out…' : 'Sign out'}
                 </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>

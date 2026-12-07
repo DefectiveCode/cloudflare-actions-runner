@@ -7,7 +7,7 @@ import { LogSkeleton } from '~/components/dashboard/skeletons';
 import { Button } from '~/components/ui/button';
 import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
-import { claimedLaunches, conclusions, type PullRequest, type Snapshot } from '~/lib/activity';
+import { claimedLaunches, conclusions, type PullRequest, type RunRecords } from '~/lib/activity';
 import { profileText } from '~/lib/cloudflare';
 import { progressOf, progressText } from '~/lib/estimate';
 import type { GraphJob, GraphNode } from '~/lib/graph';
@@ -17,7 +17,7 @@ import { duration, quantity } from '~/lib/format';
 
 const JobLog = lazy(() => import('~/components/dashboard/job-log'));
 
-type Context = { repoId: number; snapshot: Snapshot | undefined; pullRequest: PullRequest | undefined };
+type Context = { repoId: number; snapshot: RunRecords | undefined; pullRequest: PullRequest | undefined };
 
 const failed = ({ conclusion }: GraphJob) => conclusion !== null && conclusions[conclusion] === 'Job failed';
 
