@@ -72,7 +72,7 @@
     "prettier-package-json": "^2.8.0",
     "radix-ui": "~1.4.0",
     "react": "19.2.9",
-    "react-dom": "19.2.9",
+    "react-dom": "19.3.1",
     "react-is": "19.2.9",
     "recharts": "^3.11.3",
     "seroval": "^1.8.2",
