@@ -139,7 +139,7 @@ export function SetupWizard({ snapshot }: { snapshot: Snapshot }): ReactNode {
                 </TabsList>
                 {setupSteps.map((step, index) => (
                     <TabsContent key={step.id} value={step.id}>
-                        <Card className="max-w-2xl">
+                        <Card>
                             <CardHeader>
                                 <p className="eyebrow">
                                     Step {index + 1} of {setupSteps.length}

@@ -1,6 +1,6 @@
 import type { FormEvent, ReactNode } from 'react';
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { Field } from '~/components/app/field';
 import { useTapToggle } from '~/components/dashboard/job-field';
@@ -21,11 +21,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table';
 import { inviteSchema, refusals, roleNames, roleOptions, roles, type Invite, type Role, type TeamMember } from '~/lib/team';
 import { cancelInvite, changeMemberRole, inviteMember, removeTeamMember, teamQuery } from '~/lib/team-actions';
+import { useNotifiedMutation } from '~/lib/notify';
 import type { Uninstalled } from '~/server/coordinator';
 
-function useTeamMutation<T>(mutationFn: (data: T) => Promise<unknown>) {
+function useTeamMutation<T, Data = void>(mutationFn: (data: T) => Promise<Data>, success: (data: Data, variables: T) => string | undefined) {
     const queryClient = useQueryClient();
-    return useMutation({ mutationFn, onSettled: () => queryClient.invalidateQueries({ queryKey: teamQuery().queryKey }) });
+    return useNotifiedMutation({ mutationFn, success, onSettled: () => queryClient.invalidateQueries({ queryKey: teamQuery().queryKey }) });
 }
 
 function Failure({ error }: { error: Error | null }): ReactNode {
@@ -40,13 +41,17 @@ export function InviteForm({ app }: { app: Uninstalled['app'] }): ReactNode {
     const submit = useServerFn(inviteMember);
     const [role, setRole] = useState<Role>('viewer');
     const [error, setError] = useState<string>();
-    const invite = useTeamMutation(async (form: HTMLFormElement) => {
-        const parsed = inviteSchema.safeParse({ login: new FormData(form).get('login'), role });
-        setError(parsed.error?.issues[0].message);
-        if (!parsed.success) return;
-        await submit({ data: parsed.data });
-        form.reset();
-    });
+    const invite = useTeamMutation(
+        async (form: HTMLFormElement) => {
+            const parsed = inviteSchema.safeParse({ login: new FormData(form).get('login'), role });
+            setError(parsed.error?.issues[0].message);
+            if (!parsed.success) return undefined;
+            await submit({ data: parsed.data });
+            form.reset();
+            return parsed.data.login;
+        },
+        (login) => (login ? `Invited ${login}.` : undefined)
+    );
 
     function send(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
@@ -55,7 +60,7 @@ export function InviteForm({ app }: { app: Uninstalled['app'] }): ReactNode {
 
     return (
         <form noValidate onSubmit={send} className="space-y-3">
-            <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,20rem)_auto_auto] sm:justify-start">
+            <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto]">
                 <Field name="login" label="GitHub username" error={error} autoCapitalize="none" spellCheck={false} className="bg-card font-mono" />
                 <div className="space-y-1.5">
                     <p aria-hidden="true" className="text-sm leading-none font-medium">
@@ -63,7 +68,7 @@ export function InviteForm({ app }: { app: Uninstalled['app'] }): ReactNode {
                     </p>
                     <Segmented label="Role" value={role} options={roleOptions} onChange={setRole} className="h-11 *:grow" />
                 </div>
-                <Button type="submit" disabled={invite.isPending} className="h-11 px-6 sm:mt-5">
+                <Button type="submit" disabled={invite.isPending} className="h-11 px-6 md:mt-5">
                     Invite
                 </Button>
             </div>
@@ -109,7 +114,10 @@ function Locked({ reason, children }: { reason: string; children: ReactNode }): 
 
 function RemoveMember({ member }: { member: TeamMember }): ReactNode {
     const submit = useServerFn(removeTeamMember);
-    const remove = useTeamMutation(() => submit({ data: { id: member.id } }));
+    const remove = useTeamMutation(
+        () => submit({ data: { id: member.id } }),
+        () => `Removed ${member.name}.`
+    );
     return (
         <AlertDialog onOpenChange={() => remove.reset()}>
             <AlertDialogTrigger asChild>
@@ -157,7 +165,10 @@ function RoleSelect({ member, disabled, onChange }: { member: TeamMember; disabl
 
 function MemberRow({ member, lastAdmin }: { member: TeamMember; lastAdmin: boolean }): ReactNode {
     const submit = useServerFn(changeMemberRole);
-    const change = useTeamMutation((role: Role) => submit({ data: { id: member.id, role } }));
+    const change = useTeamMutation(
+        (role: Role) => submit({ data: { id: member.id, role } }),
+        (_, role) => `${member.name} is now ${roleNames[role]}.`
+    );
     return (
         <TableRow>
             <TableCell className="whitespace-normal max-sm:px-1">
@@ -171,7 +182,6 @@ function MemberRow({ member, lastAdmin }: { member: TeamMember; lastAdmin: boole
                 ) : (
                     <RoleSelect member={member} onChange={change.mutate} />
                 )}
-                <Failure error={change.error} />
             </TableCell>
             <TableCell className="text-right max-sm:px-0">
                 {lastAdmin ? (
@@ -212,7 +222,10 @@ export function Members({ members }: { members: readonly TeamMember[] }): ReactN
 
 function InviteRow({ invite }: { invite: Invite }): ReactNode {
     const submit = useServerFn(cancelInvite);
-    const cancel = useTeamMutation(() => submit({ data: { githubId: invite.githubId } }));
+    const cancel = useTeamMutation(
+        () => submit({ data: { githubId: invite.githubId } }),
+        () => `Canceled the invite for ${invite.login}.`
+    );
     return (
         <TableRow>
             <TableCell className="whitespace-normal max-sm:px-1">
@@ -220,7 +233,6 @@ function InviteRow({ invite }: { invite: Invite }): ReactNode {
             </TableCell>
             <TableCell className="max-sm:px-1">{roleNames[invite.role]}</TableCell>
             <TableCell className="text-right max-sm:px-1">
-                <Failure error={cancel.error} />
                 <Button
                     variant="ghost"
                     className="min-h-10"

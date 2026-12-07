@@ -8,7 +8,7 @@ import { pages, pagesFor, type Page } from '~/lib/pages';
 import { roleNames } from '~/lib/team';
 import { useSignOut } from '~/lib/use-sign-out';
 
-const listed = [pages.dashboard, pages.setup, pages.team, pages.uninstall];
+const listed = [pages.dashboard, pages.setup, pages.team, pages.health, pages.uninstall];
 
 export function AccountMenu(): ReactNode {
     const leave = useSignOut();

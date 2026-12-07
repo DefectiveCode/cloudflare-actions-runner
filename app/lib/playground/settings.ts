@@ -18,6 +18,8 @@ export const emailSettings = (changes: Partial<EmailSettings> = {}): EmailSettin
 
 export const emailSaved = emailSettings({ domain: 'runners.example.com', timeZone: 'America/Chicago', address: 'octocat@example.com' });
 
+export const emailWaiting = emailSettings({ ...emailSaved, enabled: true });
+
 export const emailDone = emailSettings({ ...emailSaved, enabled: true, verified: true });
 
 export const emailLong = emailSettings({

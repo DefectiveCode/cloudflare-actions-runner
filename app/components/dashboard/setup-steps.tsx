@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { RepositoryLink } from '~/components/app/github-link';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
 import { PermissionCheck } from '~/components/dashboard/app-permissions';
@@ -17,6 +17,7 @@ import { Button } from '~/components/ui/button';
 import { Icon } from '~/components/ui/icon';
 import { appEvents, appInstallUrl, appPermissions } from '~/lib/github-app';
 import { registeredAppQuery } from '~/lib/auth';
+import { useNotifiedMutation } from '~/lib/notify';
 import { startInstallation } from '~/lib/snapshot';
 import { teamQuery } from '~/lib/team-actions';
 import type { Installation } from '~/lib/activity';
@@ -112,7 +113,7 @@ export function GitHubStep({
 
 function InstallButton(): ReactNode {
     const start = useServerFn(startInstallation);
-    const mutation = useMutation({ mutationFn: () => start(), onSuccess: (url) => location.assign(url) });
+    const mutation = useNotifiedMutation({ mutationFn: () => start(), onSuccess: (url) => location.assign(url) });
     return (
         <div className="space-y-2">
             {mutation.error && (

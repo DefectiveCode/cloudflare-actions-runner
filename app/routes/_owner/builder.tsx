@@ -13,7 +13,7 @@ function Builder(): ReactNode {
     return (
         <Shell>
             <PageSection
-                className="mx-auto w-full max-w-3xl"
+                className="w-full"
                 heading={
                     <div>
                         <h1 className="page-title">Workflow builder</h1>

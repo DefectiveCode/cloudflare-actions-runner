@@ -16,6 +16,7 @@ import { historyRows, type HistoryQuery } from '../lib/search';
 import { liveKeys, publishWindows, type AppLiveKey } from '../lib/live/keys';
 import { sessionEnded, signedOutMessage } from '../lib/live/protocol';
 import { authPath, claimCookie } from '../lib/session';
+import type { SystemHealthData } from '../lib/system-health';
 import { refusals, type Invite, type Member, type MemberSignIn, type Role, type Team, type TeamRefusal } from '../lib/team';
 import { productUpdate, type ProductRelease } from '../lib/product';
 import type { RunnerOutput } from '../lib/runner-log';
@@ -378,6 +379,11 @@ export class Coordinator extends DurableObject<Env> {
         return refusal;
     }
 
+    async resendReportConfirmation(userId: string, origin: string) {
+        if (!this.attempt(`email:${userId}`)) return 'Too many attempts. Try again in 15 minutes.';
+        return this.mailer().sendConfirmation(userId, origin);
+    }
+
     async saveReportSubscriptions(userId: string, subscriptions: Subscriptions) {
         this.mailer().subscribe(userId, subscriptions);
         this.publishLive([liveKeys.emailSettings], { users: [userId] });
@@ -570,6 +576,14 @@ export class Coordinator extends DurableObject<Env> {
         });
     }
 
+    async systemHealth(): Promise<SystemHealthData> {
+        const { kv } = this.ctx.storage;
+        return {
+            failedDeliveries: Object.keys(kv.get<DeliveryProgress>('deliveries')?.failed ?? {}).length,
+            lastEmailSentAt: this.mailer().lastSentAt(),
+        };
+    }
+
     async repositorySource(repoId: number) {
         const credentials = await this.installationCredentials();
         const [repository] = this.ctx.storage.sql
@@ -709,7 +723,7 @@ export class Coordinator extends DurableObject<Env> {
             secret: () => this.authSecret(),
             within: (call) => this.within(call),
             upgrade: () => this.availableUpgrade(),
-            recorded: () => this.publishLive([liveKeys.emailFailures], 'admins'),
+            recorded: () => this.publishLive([liveKeys.emailFailures, liveKeys.systemHealth], 'admins'),
         });
     }
 
@@ -917,6 +931,7 @@ export class Coordinator extends DurableObject<Env> {
         const now = Date.now();
         const horizon = now - redeliveryHorizonMs;
         const { since, resume, failed } = kv.get<DeliveryProgress>('deliveries') ?? { since: 0, resume: undefined, failed: {} };
+        const waiting = Object.keys(failed).length;
         const from = Math.max(since, horizon);
         const { deliveries, next } = await this.within(this.github.webhookDeliveries(from, resume?.cursor));
         const succeeded = new Set(deliveries.filter(({ status_code }) => status_code >= 200 && status_code < 300).map(({ guid }) => guid));
@@ -938,6 +953,7 @@ export class Coordinator extends DurableObject<Env> {
             );
         }
         kv.put('deliveries', progress);
+        if (Object.keys(failed).length !== waiting) this.publishLive([liveKeys.systemHealth], 'admins');
     }
 
     protected checkReleases() {

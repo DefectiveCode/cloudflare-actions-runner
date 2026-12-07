@@ -545,10 +545,12 @@ test.concurrent(
     60_000
 );
 
-test('the old team page sends an admin to the Team tab in Settings', async () => {
+test('the old team and health pages send an admin to their Settings tabs', async () => {
     const admin = await signIn(origin);
     expect((await open(origin, '/team', admin)).slice(0, 2)).toEqual([307, '/settings/team']);
     expect((await open(origin, '/settings/team', admin))[0]).toBe(200);
+    expect((await open(origin, '/health', admin)).slice(0, 2)).toEqual([307, '/settings/health']);
+    expect((await open(origin, '/settings/health', admin))[0]).toBe(200);
 });
 
 test('uninstalling needs the typed word on the server', async () => {

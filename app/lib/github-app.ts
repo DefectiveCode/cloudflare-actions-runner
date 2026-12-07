@@ -134,6 +134,9 @@ export const withMemberSignIn = (checks: readonly AccessCheck[], organization: b
         .filter(({ key }) => key !== memberSignInPermission || organization)
         .map((check) => (check.key === memberSignInPermission ? { ...check, optional: !enabled } : check));
 
+export const failingChecks = ({ checks }: AppAccess, only?: readonly string[]) =>
+    checks.filter(({ key, state, optional }) => state !== 'ok' && (only ? only.includes(key) : !optional));
+
 export const permissionRequestUrl = (installationUrl: string) => `${installationUrl}/permissions/update`;
 
 export function compareAccess(app: AppGrants, installation: AppGrants): AccessCheck[] {

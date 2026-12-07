@@ -1,5 +1,5 @@
 import type { FormEvent, ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { Field } from '~/components/app/field';
 import { FormFooter } from '~/components/app/form-footer';
@@ -7,26 +7,17 @@ import { SectionCard } from '~/components/app/section-card';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { reportHelp, reportNames, reportTypes, type EmailSettings, type Subscriptions } from '~/lib/email';
-import { addressSchema, emailSettingsQuery, saveReportAddress, saveReportSubscriptions } from '~/lib/email-actions';
+import { addressSchema, emailSettingsQuery, resendReportConfirmation, saveReportAddress, saveReportSubscriptions } from '~/lib/email-actions';
 import { validatedForm } from '~/lib/form';
+import { useNotifiedMutation } from '~/lib/notify';
 import { useIsAdmin } from '~/lib/member';
 import { cn } from '~/lib/utils';
 
-function AddressStatus({ verified, enabled }: EmailSettings): ReactNode {
-    const admin = useIsAdmin();
-    const pending = admin
-        ? 'The test email includes your confirmation link.'
-        : 'Once an admin turns email on, press Save again to get a confirmation link.';
+function ConfirmationBadge({ verified }: { verified: boolean }): ReactNode {
     return (
-        <p className="flex flex-wrap items-center gap-2 text-sm">
-            <Badge
-                variant="secondary"
-                className={cn('px-2.5 py-1', verified ? 'bg-success-surface text-success' : 'bg-warning-surface text-warning')}
-            >
-                {verified ? 'Confirmed' : 'Not confirmed'}
-            </Badge>
-            {!verified && (enabled ? 'Open the link in the confirmation email. Press Save again for a new one.' : pending)}
-        </p>
+        <Badge variant="secondary" className={cn('px-2.5 py-1', verified ? 'bg-success-surface text-success' : 'bg-warning-surface text-warning')}>
+            {verified ? 'Confirmed' : 'Waiting for confirmation'}
+        </Badge>
     );
 }
 
@@ -34,8 +25,9 @@ function Reports({ subscriptions }: { subscriptions: Subscriptions }): ReactNode
     const admin = useIsAdmin();
     const queryClient = useQueryClient();
     const submit = useServerFn(saveReportSubscriptions);
-    const mutation = useMutation({
+    const mutation = useNotifiedMutation({
         mutationFn: (data: Subscriptions) => submit({ data }),
+        success: 'Email preferences saved.',
         onSuccess: () => queryClient.invalidateQueries(emailSettingsQuery()),
     });
     const shown = mutation.isPending ? mutation.variables : subscriptions;
@@ -59,20 +51,23 @@ function Reports({ subscriptions }: { subscriptions: Subscriptions }): ReactNode
                         </span>
                     </label>
                 ))}
-            {mutation.error && (
-                <p role="alert" className="text-destructive text-sm">
-                    {mutation.error.message}
-                </p>
-            )}
         </fieldset>
     );
 }
 
 export function ReportAddress({ settings }: { settings: EmailSettings }): ReactNode {
+    const admin = useIsAdmin();
     const queryClient = useQueryClient();
     const submit = useServerFn(saveReportAddress);
-    const mutation = useMutation({
+    const send = useServerFn(resendReportConfirmation);
+    const mutation = useNotifiedMutation({
         mutationFn: (data: { address: string }) => submit({ data }),
+        success: 'Email address saved.',
+        onSettled: () => queryClient.invalidateQueries(emailSettingsQuery()),
+    });
+    const resend = useNotifiedMutation({
+        mutationFn: () => send(),
+        success: 'Confirmation email sent.',
         onSettled: () => queryClient.invalidateQueries(emailSettingsQuery()),
     });
     function save(event: FormEvent<HTMLFormElement>): void {
@@ -80,34 +75,59 @@ export function ReportAddress({ settings }: { settings: EmailSettings }): ReactN
         const data = validatedForm(addressSchema, event.currentTarget);
         if (data) mutation.mutate(data);
     }
+    const busy = mutation.isPending || resend.isPending;
+    const waiting = settings.address && !settings.verified;
     return (
-        <>
-            <form
-                onSubmit={save}
-                onInput={(event) => {
-                    mutation.reset();
-                    (event.target as HTMLInputElement).setCustomValidity('');
-                }}
-                className="max-w-sm space-y-3"
-            >
-                <Field
-                    key={settings.address ?? settings.suggested}
-                    name="address"
-                    type="email"
-                    autoComplete="email"
-                    label="Email for reports"
-                    hint="Only used for the emails below, from this installation."
-                    error={mutation.error?.message}
-                    defaultValue={settings.address ?? settings.suggested ?? ''}
-                />
-                <FormFooter status={mutation.isSuccess ? 'Saved.' : undefined}>
-                    <Button type="submit" className="min-h-11" disabled={mutation.isPending}>
-                        Save
-                    </Button>
-                </FormFooter>
-            </form>
-            {settings.address && <AddressStatus {...settings} />}
-        </>
+        <form
+            onSubmit={save}
+            onInput={(event) => {
+                mutation.reset();
+                (event.target as HTMLInputElement).setCustomValidity('');
+            }}
+            className="space-y-3"
+        >
+            <Field
+                key={settings.address ?? settings.suggested}
+                name="address"
+                type="email"
+                autoComplete="email"
+                label="Email for reports"
+                status={settings.address && <ConfirmationBadge verified={settings.verified} />}
+                hint={
+                    <>
+                        Only used for the emails below, from this installation.
+                        {waiting && settings.enabled && (
+                            <span className="block">
+                                We sent a link to {settings.address}.{' '}
+                                <Button
+                                    type="button"
+                                    variant="link"
+                                    className="h-auto p-0 text-xs underline"
+                                    disabled={busy}
+                                    onClick={() => resend.mutate()}
+                                >
+                                    Resend
+                                </Button>
+                            </span>
+                        )}
+                        {waiting && !settings.enabled && (
+                            <span className="block">
+                                {admin
+                                    ? 'The test email includes your confirmation link.'
+                                    : 'Once an admin turns email on, press Save again to get a confirmation link.'}
+                            </span>
+                        )}
+                    </>
+                }
+                error={mutation.error?.message}
+                defaultValue={settings.address ?? settings.suggested ?? ''}
+            />
+            <FormFooter>
+                <Button type="submit" className="min-h-11" disabled={busy}>
+                    Save
+                </Button>
+            </FormFooter>
+        </form>
     );
 }
 

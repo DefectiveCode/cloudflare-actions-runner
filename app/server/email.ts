@@ -87,6 +87,15 @@ export class Mailer {
         };
     }
 
+    lastSentAt(): string | null {
+        const [{ sentAt } = { sentAt: null }] = this.options.db
+            .select({ sentAt: sql<number | null>`max(${emailSends.claimedAt})` })
+            .from(emailSends)
+            .where(eq(emailSends.status, 'sent'))
+            .all();
+        return sentAt === null ? null : new Date(sentAt).toISOString();
+    }
+
     saveSender(domain: string, timeZone: string) {
         const settings = this.stored();
         const enabledAt = settings?.domain === domain ? settings.enabledAt : null;
@@ -103,12 +112,16 @@ export class Mailer {
             .values({ userId, address, selection })
             .onConflictDoUpdate({ target: emailRecipients.userId, set: { address, selection, verifiedAt } })
             .run();
-        const recipient = this.recipient(userId)!;
+        return this.sendConfirmation(userId, origin);
+    }
+
+    async sendConfirmation(userId: string, origin: string) {
+        const recipient = this.recipient(userId);
         const settings = this.stored();
-        if (recipient.verifiedAt || !settings?.enabledAt) return null;
+        if (!recipient || recipient.verifiedAt || !settings?.enabledAt) return null;
         const { renderVerification } = await templates();
         const content = await renderVerification({ origin: this.origin(origin), url: await this.verifyUrl(recipient, origin) });
-        const outcome = await this.post(settings.domain, address, content);
+        const outcome = await this.post(settings.domain, recipient.address, content);
         return outcome && `The confirmation email could not be sent. ${outcome.message}`;
     }
 

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { versionState } from '~/lib/runner-version-state';
 import { Help } from '~/components/dashboard/job-field';
 import { useDates } from '~/lib/dates';
 import type { Dates } from '~/lib/format';
@@ -11,9 +12,6 @@ export const supportStates = {
     download_failed: { label: 'Download failed', icon: 'xmark', tone: 'text-destructive' },
     unsupported: { label: 'No longer supported', icon: 'xmark', tone: 'text-destructive' },
 };
-
-export const versionState = ({ state }: RunnerSupport, reported: ReportedDownload | null) =>
-    reported && !reported.downloaded ? 'download_failed' : state;
 
 export function supportText(support: RunnerSupport, reported: ReportedDownload | null, { shortDate }: Dates) {
     const { latest, deadline, download } = support;

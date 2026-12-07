@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { matchingPages, pages } from '../app/lib/pages';
 
-const redirected = ['/team'];
+const redirected = ['/team', '/health'];
 
 const found = (query: string, admin = true) => matchingPages(query, admin).map(({ to }) => to);
 
@@ -17,15 +17,15 @@ const firstPage: [string, string][] = [
     ['costs', '/'],
     ['usage', '/'],
     ['billing', '/'],
-    ['health', '/health'],
-    ['status', '/health'],
-    ['logs', '/health'],
-    ['incidents', '/health'],
-    ['troubleshooting', '/health'],
-    ['events', '/health'],
-    ['repositories', '/health'],
-    ['version', '/health'],
-    ['releases', '/health'],
+    ['health', '/settings/health'],
+    ['status', '/settings/health'],
+    ['logs', '/settings/health'],
+    ['incidents', '/settings/health'],
+    ['troubleshooting', '/settings/health'],
+    ['events', '/settings/health'],
+    ['repositories', '/settings/health'],
+    ['version', '/settings/health'],
+    ['releases', '/settings/health'],
     ['builder', '/builder'],
     ['workflow', '/builder'],
     ['yaml', '/builder'],
@@ -113,7 +113,7 @@ test('each word people type finds its page first', () => {
 test('words two pages share list both, and case and spaces do not matter', () => {
     expect(found('settings')).toEqual(['/settings', '/settings/limits', '/settings/installation']);
     expect(found('billing')).toEqual(['/', '/settings/limits']);
-    expect(found('permissions')).toEqual(['/settings/team', '/health']);
+    expect(found('permissions')).toEqual(['/settings/team', '/settings/health']);
     expect(found('install')).toEqual(['/setup', '/settings/installation']);
     expect(found('runner')).toEqual(['/settings/limits']);
     expect(found(' Dashboard ')).toEqual(['/']);

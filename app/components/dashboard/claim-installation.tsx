@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
+import { useNotifiedMutation } from '~/lib/notify';
 import { PageSection } from '~/components/app/page-section';
 import { Field } from '~/components/app/field';
 import { GitHubSignIn } from '~/components/app/github-sign-in';
@@ -18,7 +18,6 @@ function ClaimFrame({ description, children }: { description: ReactNode; childre
     return (
         <Shell signedIn={false}>
             <PageSection
-                className="max-w-2xl"
                 heading={
                     <div>
                         <h1 className="page-title">Claim this installation</h1>
@@ -39,13 +38,13 @@ function SetupCodeForm(): ReactNode {
     const submitCode = useServerFn(redeemSetupCode);
     const submitCodeRequest = useServerFn(requestSetupCode);
     const [error, setError] = useState<string>();
-    const redeem = useMutation({
+    const redeem = useNotifiedMutation({
         mutationFn: async (code: string) => {
             await submitCode({ data: { code } });
             await router.invalidate();
         },
     });
-    const request = useMutation({ mutationFn: () => submitCodeRequest() });
+    const request = useNotifiedMutation({ mutationFn: () => submitCodeRequest(), success: 'A new setup code was written to the Worker’s logs.' });
 
     function submit(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();

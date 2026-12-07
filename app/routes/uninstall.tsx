@@ -34,7 +34,6 @@ function Uninstall(): ReactNode {
         return (
             <Shell signedIn={false}>
                 <PageSection
-                    className="max-w-2xl"
                     heading={
                         <div>
                             <h1 className="page-title">Finish uninstalling</h1>
@@ -52,7 +51,7 @@ function Uninstall(): ReactNode {
     }
     return (
         <Shell>
-            <div className="flex max-w-2xl flex-col gap-4 sm:gap-5">
+            <div className="flex flex-col gap-4 sm:gap-5">
                 <PageSection
                     heading={
                         <div>

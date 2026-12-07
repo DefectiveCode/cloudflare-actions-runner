@@ -5,15 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { TooltipProvider } from '../app/components/ui/tooltip';
 
 mock.module('~/lib/member', () => ({ useMember: () => undefined, useIsAdmin: () => true }));
-mock.module('~/lib/email-actions', () => ({
-    addressSchema: {},
-    senderSchema: {},
-    emailSettingsQuery: () => ({ queryKey: ['email-settings'] }),
-    saveReportAddress: () => {},
-    saveReportSubscriptions: () => {},
-    saveEmailSender: () => {},
-    sendTestEmail: () => {},
-}));
+mock.module('cloudflare:workers', () => ({ env: {}, DurableObject: class {}, WorkerEntrypoint: class {}, RpcTarget: class {} }));
 
 const { EmailSetupFlow } = await import('../app/components/email/email-setup');
 

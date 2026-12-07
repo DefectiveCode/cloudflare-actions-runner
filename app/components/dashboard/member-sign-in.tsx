@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { Segmented } from '~/components/app/segmented';
 import { failingChecks, PermissionFix } from '~/components/dashboard/permission-fix';
 import { memberSignInPermission } from '~/lib/github-app';
 import { liveKeys } from '~/lib/live/keys';
+import { useNotifiedMutation } from '~/lib/notify';
 import { appAccessQuery } from '~/lib/snapshot';
 import { roleOptions, type MemberSignIn as Setting, type Role } from '~/lib/team';
 import { saveMemberSignIn } from '~/lib/team-actions';
@@ -15,7 +16,8 @@ export function MemberSignIn({ signIn }: { signIn: Setting }): ReactNode {
     const queryClient = useQueryClient();
     const { data: access } = useQuery(appAccessQuery());
     const submit = useServerFn(saveMemberSignIn);
-    const mutation = useMutation({
+    const mutation = useNotifiedMutation({
+        success: (_, { enabled }) => (enabled ? 'Members can sign in without an invite.' : 'Sign-in without an invite is off.'),
         mutationFn: (data: { enabled: boolean; role: Role }) => submit({ data }),
         onSettled: () => Promise.all([liveKeys.team, liveKeys.appAccess].map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
     });
@@ -67,16 +69,6 @@ export function MemberSignIn({ signIn }: { signIn: Setting }): ReactNode {
                     the team and uninstall, so choose it only if that is what you want.
                 </p>
             </div>
-            {mutation.error && (
-                <p role="alert" className="text-destructive wrap-anywhere">
-                    {mutation.error.message}
-                </p>
-            )}
-            {mutation.isSuccess && (
-                <p role="status" className="text-success">
-                    Saved.
-                </p>
-            )}
         </div>
     );
 }

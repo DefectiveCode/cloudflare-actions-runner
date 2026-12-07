@@ -20,7 +20,9 @@ beforeAll(async () => {
 afterAll(() => Promise.all(runtimes.map((runtime) => runtime.dispose())));
 
 const monday = Date.parse('2027-03-01T09:00:00Z');
-const adminOnly: string[] = [liveKeys.team, liveKeys.emailFailures, liveKeys.registeredApp, liveKeys.demoRepositories].map(([head]) => head);
+const adminOnly: string[] = [liveKeys.team, liveKeys.emailFailures, liveKeys.systemHealth, liveKeys.registeredApp, liveKeys.demoRepositories].map(
+    ([head]) => head
+);
 const names = (...keys: readonly (readonly (string | number)[])[]) => keys.map((key) => key.join('/')).sort();
 const activity = names(liveKeys.board, liveKeys.history, liveKeys.search, liveKeys.snapshot);
 const quiet = { admin: [], viewer: [], other: [] };
@@ -145,7 +147,7 @@ test('email changes reach their owner, sender changes everyone, and send problem
         completed_at: new Date(period.from + 120_000).toISOString(),
     } as never);
     await heard(() => {}, 1300);
-    expect(await heard(() => owner.mailAt(monday))).toEqual({ ...quiet, admin: ['email-failures'] });
+    expect(await heard(() => owner.mailAt(monday))).toEqual({ ...quiet, admin: ['email-failures', 'system-health'] });
 
     const sent = (await owner.takeMail()).length;
     await owner.deliveries();

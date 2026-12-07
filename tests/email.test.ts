@@ -336,6 +336,34 @@ test('links belong to the address selection they were issued for, and confirmati
     expect(await owner.takeMail()).toEqual([]);
 });
 
+test('resending sends a link for the stored address without writing it, shares the per-user limit, and does nothing once confirmed', async () => {
+    const { owner, enable } = await mailbox('resend');
+    await enable();
+    await owner.addMember('vic', 'viewer');
+    expect(await owner.resendReportConfirmation('vic', origin)).toBeNull();
+    expect(await owner.takeMail()).toEqual([]);
+
+    await owner.saveReportAddress('vic', 'vic@example.com', origin);
+    await owner.takeMail();
+    expect(await owner.resendReportConfirmation('vic', origin)).toBeNull();
+    const [mail] = await owner.takeMail();
+    expect(mail.to).toBe('vic@example.com');
+    expect(await owner.emailSettings('vic')).toMatchObject({ address: 'vic@example.com', verified: false });
+
+    for (const _ of [1, 2]) expect(await owner.resendReportConfirmation('vic', origin)).toBeNull();
+    await owner.takeMail();
+    expect(await owner.resendReportConfirmation('vic', origin)).toBe('Too many attempts. Try again in 15 minutes.');
+    expect(await owner.takeMail()).toEqual([]);
+
+    await owner.confirmEmail(tokenIn(mail, '/email/verify'));
+    expect((await owner.emailSettings('vic')).verified).toBe(true);
+    await owner.addMember('pat', 'viewer');
+    await owner.saveReportAddress('pat', 'pat@example.com', origin);
+    await owner.confirmEmail(tokenIn((await owner.takeMail())[0], '/email/verify'));
+    expect(await owner.resendReportConfirmation('pat', origin)).toBeNull();
+    expect(await owner.takeMail()).toEqual([]);
+});
+
 test('opening an emailed link changes nothing; submitting it does, without a session', async () => {
     const { owner, enable } = await mailbox('installation');
     await enable();
