@@ -51,7 +51,7 @@ export function NoticesSection(): ReactNode {
     );
 }
 
-const verifiedSnapshot = (changes: Partial<Snapshot> = {}) => snapshot({ health: health.verified, ...changes });
+const verifiedSnapshot = (changes: Partial<Snapshot> = {}) => snapshot({ health: health.verified, launches: [], ...changes });
 
 const queuedJob = (age: number) =>
     job({ status: 'queued', conclusion: null, startedAt: null, completedAt: null, runnerId: null, runnerName: null, createdAt: iso(age) });

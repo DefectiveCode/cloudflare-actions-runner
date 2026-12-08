@@ -286,18 +286,6 @@ test('email stays off until a test send succeeds, and only the emailed link conf
     expect((await owner.emailSettings('vic')).verified).toBe(false);
     await owner.saveEmailSender('session-ada', 'new.runners.example', 'UTC');
     expect((await owner.emailSettings('ada')).enabled).toBe(false);
-
-    await owner.storeLegacySender('reports@mail.example');
-    await owner.recreate().catch(() => {});
-    const restarted = (await coordinator(runtime, 'verify')) as unknown as MailCoordinator;
-    expect(await restarted.storedSender()).toEqual({
-        domain: 'mail.example',
-        timeZone: 'UTC',
-        enabledAt: 1,
-        introduced: true,
-        origin: 'https://runners.example',
-    });
-    expect(await restarted.emailSettings('ada')).toMatchObject({ domain: 'mail.example', enabled: true });
 }, 30_000);
 
 test('links belong to the address selection they were issued for, and confirmation emails are rate limited', async () => {

@@ -1,13 +1,5 @@
 import type { Profile } from './cloudflare';
 
-type Step = Readonly<{
-    name: string;
-    status: string;
-    conclusion: string | null;
-    startedAt: string | null;
-    completedAt: string | null;
-}>;
-
 export type Job = Readonly<{
     id: number;
     repoId: number;
@@ -32,6 +24,4 @@ export type Job = Readonly<{
     event: string;
     actor: string;
     displayTitle: string;
-    runnerGroup: string | null;
-    steps: readonly Step[];
 }>;

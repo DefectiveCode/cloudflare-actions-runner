@@ -27,6 +27,9 @@ export async function webhook(request: Request, env: Env) {
     });
     webhooks.on('installation_repositories', ({ payload }) => coordinator.refreshInstallation(payload.installation.id));
     webhooks.on('installation.deleted', ({ payload }) => coordinator.disconnectInstallation(payload.installation.id));
+    webhooks.on(['installation.new_permissions_accepted', 'installation.suspend', 'installation.unsuspend'], ({ payload }) =>
+        coordinator.refreshAccess(payload.installation.id)
+    );
     await webhooks.receive({ id, name: request.headers.get('X-GitHub-Event'), payload: JSON.parse(body) } as EmitterWebhookEvent);
     return new Response(null, { status: 204 });
 }

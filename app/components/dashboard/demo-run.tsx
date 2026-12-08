@@ -51,11 +51,10 @@ function Dispatch({ repositories }: { repositories: readonly DemoRepository[] })
     const run = useNotifiedMutation({
         mutationFn: () => submit({ data: { repoId } }),
         success: (result) => (result.state === 'started' ? 'Demo started.' : undefined),
-        rejected: (result) =>
-            result.state === 'forbidden' ? 'GitHub refused to start the workflow: the app lacks the Actions permission.' : undefined,
         onSuccess: (result) => {
             if (result.state === 'forbidden') queryClient.setQueryData(liveKeys.appAccess, result.access);
         },
+        inlineError: true,
     });
     return (
         <>
@@ -74,8 +73,15 @@ function Dispatch({ repositories }: { repositories: readonly DemoRepository[] })
                         </SelectContent>
                     </Select>
                 )}
-                <Button variant="brand" className="h-11" disabled={run.isPending || run.data?.state === 'started'} onClick={() => run.mutate()}>
-                    {run.isPending ? 'Starting…' : 'Run the demo'}
+                <Button
+                    variant="brand"
+                    className="h-11"
+                    disabled={run.data?.state === 'started'}
+                    pending={run.isPending}
+                    pendingText="Starting…"
+                    onClick={() => run.mutate()}
+                >
+                    Run the demo
                 </Button>
             </div>
             {repositories.length === 1 && <p className="text-muted-foreground text-xs wrap-anywhere">Runs in {repositories[0].repository}.</p>}

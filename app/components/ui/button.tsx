@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { Slot } from 'radix-ui';
 import { cva, type VariantProps } from 'class-variance-authority';
+import { Icon } from '~/components/ui/icon';
 import { cn } from '~/lib/utils';
 
 const buttonVariants = cva(
@@ -37,11 +38,32 @@ function Button({
     asChild = false,
     size = 'default',
     variant = 'default',
+    pending = false,
+    pendingText,
+    disabled,
+    children,
     ...props
-}: { asChild?: boolean } & ComponentProps<'button'> & VariantProps<typeof buttonVariants>): ReactNode {
+}: { asChild?: boolean; pending?: boolean; pendingText?: ReactNode } & ComponentProps<'button'> & VariantProps<typeof buttonVariants>): ReactNode {
     const Comp = asChild ? Slot.Root : 'button';
     return (
-        <Comp data-size={size} data-slot="button" data-variant={variant} className={cn(buttonVariants({ size, variant, className }))} {...props} />
+        <Comp
+            data-size={size}
+            data-slot="button"
+            data-variant={variant}
+            disabled={!asChild ? disabled || pending : disabled}
+            aria-busy={pending || undefined}
+            className={cn(buttonVariants({ size, variant, className }))}
+            {...props}
+        >
+            {!asChild && pending ? (
+                <>
+                    <Icon name="spinner" size={14} spin />
+                    {pendingText ?? children}
+                </>
+            ) : (
+                children
+            )}
+        </Comp>
     );
 }
 

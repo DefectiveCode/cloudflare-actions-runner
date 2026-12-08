@@ -35,9 +35,3 @@ export const branchUrl = (repository: string, branch: string) =>
     `${repositoryUrl(repository)}/tree/${branch.split('/').map(encodeURIComponent).join('/')}`;
 export const commitUrl = (repository: string, sha: string) => `${repositoryUrl(repository)}/commit/${sha}`;
 export const pullRequestUrl = (repository: string, number: number) => `https://github.com/${repository}/pull/${number}`;
-
-export const shortRefs = (value: string) => value.replace(/(@[0-9a-f]{7})[0-9a-f]{33}\b/g, '$1');
-
-const outcomes: Record<string, string> = { success: 'Succeeded', cancelled: 'Canceled', failure: 'Failed', in_progress: 'Running', queued: 'Queued' };
-export const outcome = ({ conclusion, status }: { conclusion: string | null; status: string }) =>
-    outcomes[conclusion ?? status] ?? (conclusion ?? status).replaceAll('_', ' ');

@@ -24,9 +24,18 @@ import { cancelInvite, changeMemberRole, inviteMember, removeTeamMember, teamQue
 import { useNotifiedMutation } from '~/lib/notify';
 import type { Uninstalled } from '~/server/coordinator';
 
-function useTeamMutation<T, Data = void>(mutationFn: (data: T) => Promise<Data>, success: (data: Data, variables: T) => string | undefined) {
+function useTeamMutation<T, Data = void>(
+    mutationFn: (data: T) => Promise<Data>,
+    success: (data: Data, variables: T) => string | undefined,
+    inlineError = false
+) {
     const queryClient = useQueryClient();
-    return useNotifiedMutation({ mutationFn, success, onSettled: () => queryClient.invalidateQueries({ queryKey: teamQuery().queryKey }) });
+    return useNotifiedMutation({
+        mutationFn,
+        success,
+        inlineError,
+        onSettled: () => queryClient.invalidateQueries({ queryKey: teamQuery().queryKey }),
+    });
 }
 
 function Failure({ error }: { error: Error | null }): ReactNode {
@@ -50,7 +59,8 @@ export function InviteForm({ app }: { app: Uninstalled['app'] }): ReactNode {
             form.reset();
             return parsed.data.login;
         },
-        (login) => (login ? `Invited ${login}.` : undefined)
+        (login) => (login ? `Invited ${login}.` : undefined),
+        true
     );
 
     function send(event: FormEvent<HTMLFormElement>): void {
@@ -68,7 +78,7 @@ export function InviteForm({ app }: { app: Uninstalled['app'] }): ReactNode {
                     </p>
                     <Segmented label="Role" value={role} options={roleOptions} onChange={setRole} className="h-11 *:grow" />
                 </div>
-                <Button type="submit" disabled={invite.isPending} className="h-11 px-6 md:mt-5">
+                <Button type="submit" pending={invite.isPending} className="h-11 px-6 md:mt-5">
                     Invite
                 </Button>
             </div>
@@ -116,7 +126,8 @@ function RemoveMember({ member }: { member: TeamMember }): ReactNode {
     const submit = useServerFn(removeTeamMember);
     const remove = useTeamMutation(
         () => submit({ data: { id: member.id } }),
-        () => `Removed ${member.name}.`
+        () => `Removed ${member.name}.`,
+        true
     );
     return (
         <AlertDialog onOpenChange={() => remove.reset()}>
@@ -125,7 +136,7 @@ function RemoveMember({ member }: { member: TeamMember }): ReactNode {
                     Remove
                 </Button>
             </AlertDialogTrigger>
-            <AlertDialogContent>
+            <AlertDialogContent onEscapeKeyDown={(event) => remove.isPending && event.preventDefault()}>
                 <header className="space-y-1.5">
                     <AlertDialogTitle className="text-2xl leading-tight">Remove {member.name}?</AlertDialogTitle>
                     <AlertDialogDescription>They are signed out everywhere and need a new invite to come back.</AlertDialogDescription>
@@ -133,11 +144,11 @@ function RemoveMember({ member }: { member: TeamMember }): ReactNode {
                 <Failure error={remove.error} />
                 <div className="flex flex-wrap justify-end gap-2">
                     <AlertDialogCancel asChild>
-                        <Button variant="ghost" className="min-h-11">
+                        <Button variant="ghost" disabled={remove.isPending} className="min-h-11">
                             Cancel
                         </Button>
                     </AlertDialogCancel>
-                    <Button variant="destructive" disabled={remove.isPending} className="min-h-11" onClick={() => remove.mutate(undefined)}>
+                    <Button variant="destructive" pending={remove.isPending} className="min-h-11" onClick={() => remove.mutate(undefined)}>
                         Remove
                     </Button>
                 </div>
@@ -180,7 +191,11 @@ function MemberRow({ member, lastAdmin }: { member: TeamMember; lastAdmin: boole
                         <RoleSelect member={member} disabled />
                     </Locked>
                 ) : (
-                    <RoleSelect member={member} onChange={change.mutate} />
+                    <RoleSelect
+                        member={change.isPending ? { ...member, role: change.variables } : member}
+                        disabled={change.isPending}
+                        onChange={change.mutate}
+                    />
                 )}
             </TableCell>
             <TableCell className="text-right max-sm:px-0">
@@ -237,7 +252,7 @@ function InviteRow({ invite }: { invite: Invite }): ReactNode {
                     variant="ghost"
                     className="min-h-10"
                     aria-label={`Cancel the invite for ${invite.login}`}
-                    disabled={cancel.isPending}
+                    pending={cancel.isPending}
                     onClick={() => cancel.mutate(undefined)}
                 >
                     Cancel invite

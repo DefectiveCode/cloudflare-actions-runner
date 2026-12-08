@@ -27,6 +27,7 @@ export function UninstallDialog({ onUninstalled }: { onUninstalled: (result: Uni
             queryClient.clear();
             onUninstalled(result);
         },
+        inlineError: true,
     });
 
     function confirm(event: FormEvent<HTMLFormElement>): void {
@@ -81,8 +82,15 @@ export function UninstallDialog({ onUninstalled }: { onUninstalled: (result: Uni
                                 Cancel
                             </Button>
                         </AlertDialogCancel>
-                        <Button type="submit" variant="destructive" disabled={typed !== uninstallWord || mutation.isPending} className="min-h-11">
-                            {mutation.isPending ? 'Uninstalling…' : 'Uninstall'}
+                        <Button
+                            type="submit"
+                            variant="destructive"
+                            disabled={typed !== uninstallWord}
+                            pending={mutation.isPending}
+                            pendingText="Uninstalling…"
+                            className="min-h-11"
+                        >
+                            Uninstall
                         </Button>
                     </div>
                 </form>

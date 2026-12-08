@@ -9,7 +9,7 @@ export function SignOutOthers(): ReactNode {
         success: 'Your other sessions are signed out.',
     });
     return (
-        <Button disabled={revoke.isPending} className="min-h-11" onClick={() => revoke.mutate()}>
+        <Button pending={revoke.isPending} pendingText="Signing out…" className="min-h-11" onClick={() => revoke.mutate()}>
             Sign out other sessions
         </Button>
     );

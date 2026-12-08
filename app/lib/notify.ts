@@ -6,11 +6,13 @@ export type Success<Data, Variables> = string | ((data: Data, variables: Variabl
 export type NotifiedOptions<Data, Variables> = UseMutationOptions<Data, Error, Variables> & {
     success?: Success<Data, Variables>;
     rejected?: (data: Data, variables: Variables) => string | undefined;
+    inlineError?: boolean;
 };
 
 export function notifyingOptions<Data, Variables>({
     success,
     rejected,
+    inlineError = false,
     ...options
 }: NotifiedOptions<Data, Variables>): UseMutationOptions<Data, Error, Variables> {
     return {
@@ -19,12 +21,15 @@ export function notifyingOptions<Data, Variables>({
             await options.onSuccess?.(...args);
             const [data, variables] = args;
             const refusal = rejected?.(data, variables);
-            if (refusal) return void toast.error(refusal);
+            if (refusal) {
+                if (!inlineError) toast.error(refusal);
+                return;
+            }
             const message = typeof success === 'function' ? success(data, variables) : success;
             if (message) toast.success(message);
         },
         onError: async (...args) => {
-            toast.error(args[0].message);
+            if (!inlineError) toast.error(args[0].message);
             await options.onError?.(...args);
         },
     };

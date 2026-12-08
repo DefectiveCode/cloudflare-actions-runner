@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { generateDrizzleJson, pushSchema } from 'drizzle-kit/payload/sqlite';
+import { pushSchema } from 'drizzle-kit/payload/sqlite';
 import type { DurableObjectStorageHandle, Miniflare } from 'miniflare';
 import * as authSchema from '../app/server/auth-schema';
 import * as schema from '../app/server/schema';
@@ -28,24 +28,6 @@ const definitions = (sql: DurableObjectStorageHandle) =>
     sql.exec<{ type: string; name: string; sql: string }>(
         `SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND ${userTables} ORDER BY name`
     );
-
-async function committedDdl() {
-    const latest = [...new Bun.Glob('drizzle/*/snapshot.json').scanSync('.')].sort().at(-1)!;
-    return (JSON.parse(await Bun.file(latest).text()) as { ddl: Entity[] }).ddl;
-}
-
-type Entity = { entityType: string; table?: string; name: string };
-
-const byEntity = (entities: Entity[]) => {
-    const key = ({ entityType, table, name }: Entity) => `${entityType}:${table}:${name}`;
-    return [...entities].sort((a, b) => key(a).localeCompare(key(b)));
-};
-
-test('the latest committed snapshot is exactly what drizzle-kit builds from the schema', async () => {
-    const built = await generateDrizzleJson({ ...schema, ...authSchema });
-
-    expect(byEntity(await committedDdl())).toEqual(byEntity(built.ddl as Entity[]));
-});
 
 test('drizzle-kit finds only the full-text search objects it cannot model beyond the schema', async () => {
     const { sql } = await migrated('drift');

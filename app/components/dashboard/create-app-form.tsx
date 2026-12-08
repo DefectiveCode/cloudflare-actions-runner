@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { useNotifiedMutation } from '~/lib/notify';
+import { useRedirectLatch } from '~/lib/use-redirect-latch';
 import { Field } from '~/components/app/field';
 import { Segmented } from '~/components/app/segmented';
 import { Help } from '~/components/dashboard/job-field';
@@ -51,10 +52,15 @@ export function CreateAppForm({ organization, label }: { organization: string; l
     const [typed, setTyped] = useState(organization);
     const [name, setName] = useState('');
     const lookup = useOrganization(typed);
+    const [redirecting, latch] = useRedirectLatch();
     const start = useServerFn(startManifest);
     const mutation = useNotifiedMutation({
         mutationFn: (data: { organization?: string; name: string }) => start({ data }),
-        onSuccess: postManifest,
+        onSuccess: (manifest) => {
+            latch();
+            postManifest(manifest);
+        },
+        inlineError: true,
     });
     useEffect(() => setName(appName(location.host)), []);
 
@@ -111,7 +117,14 @@ export function CreateAppForm({ organization, label }: { organization: string; l
                     {mutation.error.message}
                 </p>
             )}
-            <Button type="submit" variant="brand" disabled={!confirmed || mutation.isPending} className="min-h-11">
+            <Button
+                type="submit"
+                variant="brand"
+                disabled={!confirmed}
+                pending={mutation.isPending || redirecting}
+                pendingText="Redirecting…"
+                className="min-h-11"
+            >
                 <Icon name="github" size={16} />
                 {label}
             </Button>

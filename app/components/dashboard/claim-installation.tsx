@@ -43,8 +43,13 @@ function SetupCodeForm(): ReactNode {
             await submitCode({ data: { code } });
             await router.invalidate();
         },
+        inlineError: true,
     });
-    const request = useNotifiedMutation({ mutationFn: () => submitCodeRequest(), success: 'A new setup code was written to the Worker’s logs.' });
+    const request = useNotifiedMutation({
+        mutationFn: () => submitCodeRequest(),
+        success: 'A new setup code was written to the Worker’s logs.',
+        inlineError: true,
+    });
 
     function submit(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
@@ -58,7 +63,7 @@ function SetupCodeForm(): ReactNode {
             <div className="space-y-2">
                 <div className="flex flex-wrap gap-2">
                     <Button asChild className="min-h-11 w-full sm:w-auto">
-                        <a href={workerLogsUrl(workerName)} target="_blank" rel="noopener">
+                        <a href={workerLogsUrl(workerName)} target="_blank" rel="noopener noreferrer">
                             Open Worker logs
                             <Icon name="arrow-up-right-from-square" size={12} />
                         </a>
@@ -66,7 +71,7 @@ function SetupCodeForm(): ReactNode {
                     <Button
                         type="button"
                         variant="outline"
-                        disabled={request.isPending}
+                        pending={request.isPending}
                         className="min-h-11 w-full sm:w-auto"
                         onClick={() => request.mutate()}
                     >
@@ -79,11 +84,6 @@ function SetupCodeForm(): ReactNode {
                 {request.error && (
                     <p role="alert" className="text-destructive text-sm">
                         {request.error.message}
-                    </p>
-                )}
-                {request.isSuccess && (
-                    <p role="status" className="text-success text-sm">
-                        A new code was written to your Worker's logs.
                     </p>
                 )}
             </div>
@@ -104,7 +104,7 @@ function SetupCodeForm(): ReactNode {
                         {redeem.error.message}
                     </p>
                 )}
-                <Button type="submit" variant="brand" disabled={redeem.isPending} className="min-h-11 w-full sm:w-auto">
+                <Button type="submit" variant="brand" pending={redeem.isPending} className="min-h-11 w-full sm:w-auto">
                     Continue
                 </Button>
             </form>

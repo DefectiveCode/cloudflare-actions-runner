@@ -33,6 +33,7 @@ export function LimitsForm({
             await Promise.all([liveKeys.snapshot, liveKeys.limits].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
             onSaved();
         },
+        inlineError: true,
     });
     function save(event: FormEvent<HTMLFormElement>): void {
         event.preventDefault();
@@ -102,7 +103,7 @@ export function LimitsForm({
                 </Help>
             </div>
             <FormFooter error={mutation.error?.message}>
-                <Button type="submit" variant={variant} className="min-h-11" disabled={mutation.isPending}>
+                <Button type="submit" variant={variant} className="min-h-11" pending={mutation.isPending}>
                     {submitLabel}
                 </Button>
             </FormFooter>

@@ -32,12 +32,6 @@ export function job(changes: Partial<Job> = {}): Job {
         event: 'pull_request',
         actor: 'octocat',
         displayTitle: 'Add one-click checkout',
-        runnerGroup: 'default',
-        steps: [
-            { name: 'Set up job', status: 'completed', conclusion: 'success', startedAt: iso(580), completedAt: iso(570) },
-            { name: 'Run actions/checkout@v7', status: 'completed', conclusion: 'success', startedAt: iso(570), completedAt: iso(560) },
-            { name: 'Run tests', status: 'completed', conclusion: changes.conclusion ?? 'success', startedAt: iso(560), completedAt: iso(400) },
-        ],
         ...changes,
     };
 }
@@ -58,7 +52,7 @@ export function launch(of: Job, changes: Partial<Launch> = {}): Launch {
 }
 
 const queued = (changes: Partial<Job>): Job =>
-    job({ status: 'queued', conclusion: null, startedAt: null, completedAt: null, runnerId: null, runnerName: null, steps: [], ...changes });
+    job({ status: 'queued', conclusion: null, startedAt: null, completedAt: null, runnerId: null, runnerName: null, ...changes });
 
 export function queuedRow(state: Exclude<BoardRow['state'], 'running' | 'finished'>, changes: Partial<Job> = {}): BoardRow {
     return { job: queued({ name: state, createdAt: iso(95), ...changes }), launch: undefined, state };

@@ -11,7 +11,7 @@ export const supportStates = {
     downloading: { label: 'Downloading at start', icon: 'download', tone: 'text-warning' },
     download_failed: { label: 'Download failed', icon: 'xmark', tone: 'text-destructive' },
     unsupported: { label: 'No longer supported', icon: 'xmark', tone: 'text-destructive' },
-};
+} as const;
 
 export function supportText(support: RunnerSupport, reported: ReportedDownload | null, { shortDate }: Dates) {
     const { latest, deadline, download } = support;

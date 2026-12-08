@@ -128,6 +128,7 @@ function Dashboard({ data, days, period, onPeriodChange }: DashboardProps): Reac
                     onOutcome={(outcome) => navigate({ search: (current) => ({ ...current, outcome }), replace: true, resetScroll: false })}
                     rows={history.data}
                     error={history.error}
+                    retrying={history.isFetching}
                     onRetry={() => void history.refetch()}
                 />
             </PageSection>

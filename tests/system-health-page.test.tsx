@@ -98,6 +98,7 @@ test('the first five repositories are always listed, and the rest sit behind a b
 test('when nothing is out of date or broken, the attention cards collapse into one line', () => {
     const markup = render();
     expect(markup).toContain('Everything is up to date and working');
+    expect(markup.slice(0, markup.indexOf('Everything is up to date and working'))).toContain('<svg');
     for (const text of ['Update available', 'Runner version is out of date', 'Webhook deliveries failed', 'Email problems'])
         expect(markup).not.toContain(text);
     expect(markup).toContain('<h2>Status</h2>');

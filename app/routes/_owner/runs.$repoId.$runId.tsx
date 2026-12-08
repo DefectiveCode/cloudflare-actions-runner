@@ -11,7 +11,7 @@ import { GraphSkeleton, RunHeaderSkeleton, RunSkeleton } from '~/components/dash
 import { Card, CardContent } from '~/components/ui/card';
 import { Icon } from '~/components/ui/icon';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
-import type { Snapshot } from '~/lib/activity';
+import type { RunRecords } from '~/lib/activity';
 import { displayState, preferredJob, runState, stateLabels, type RunGraph } from '~/lib/graph';
 import { runGraphQuery, runWorkflowsQuery } from '~/lib/run-graph';
 import { runSearchSchema } from '~/lib/search';
@@ -95,7 +95,7 @@ function Run(): ReactNode {
     );
 }
 
-function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: Snapshot | undefined }): ReactNode {
+function RunView({ graph, snapshot }: { graph: RunGraph; snapshot: RunRecords | undefined }): ReactNode {
     const { pullRequest, nodes, unplaced, reason } = graph;
     const { repoId } = Route.useParams();
     const search = Route.useSearch();

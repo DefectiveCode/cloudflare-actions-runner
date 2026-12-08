@@ -71,7 +71,7 @@ export class Runner extends DurableObject<Env> {
             this.ctx.storage.kv.put('finalReported', true);
         } else if (Date.now() - this.reportedAt < reportWindowMs) return;
         this.reportedAt = Date.now();
-        await installation(this.env).saveRunnerLog(this.ctx.id.name!, log);
+        await installation(this.env).saveRunnerLog(this.ctx.id.name!, log, final);
     }
 
     async reportDownload(downloaded: boolean) {

@@ -61,7 +61,7 @@ export function MemberSignIn({ signIn }: { signIn: Setting }): ReactNode {
                     value={shown.role}
                     options={roleOptions}
                     className="w-fit"
-                    disabled={missing}
+                    disabled={missing || mutation.isPending || access === undefined}
                     onChange={(role) => mutation.mutate({ enabled: signIn.enabled, role })}
                 />
                 <p className="text-muted-foreground text-xs">

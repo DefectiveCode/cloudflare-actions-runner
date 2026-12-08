@@ -12,6 +12,7 @@ import {
     type Change,
     type ChangeOutcome,
     type Run,
+    type RunRecords,
     type Snapshot,
     type Workflow,
 } from '../lib/activity';
@@ -27,7 +28,7 @@ import type { Job } from '../lib/proof';
 import { minimumSamples, sampleWindow, type Estimate } from '../lib/estimate';
 import { searchLimits, searchTerms, type SearchHit, type SearchResults } from '../lib/search';
 
-type JobRow = Omit<Job, 'steps'> & { prNumber: number | null; prTitle: string };
+type JobRow = Job & { prNumber: number | null; prTitle: string };
 
 const iso = (column: string) => `strftime('%Y-%m-%dT%H:%M:%fZ', ${column} / 1000.0, 'unixepoch')`;
 
@@ -92,7 +93,7 @@ export const recordsSql = (
                 launches.name AS runnerName, jobs.runner_id AS runnerId, COALESCE(launches.profile, replace(substr(jobs.label, instr(jobs.label, '/') + 1), 'runner=', '')) AS profile, jobs.label,
                 COALESCE(${commit}, '') AS headSha, COALESCE(jobs.workflow_name, '') AS workflowName,
                 COALESCE(runs.workflow_path, '') AS workflowPath, COALESCE(runs.event, '') AS event, COALESCE(runs.actor, '') AS actor,
-                COALESCE(runs.title, '') AS displayTitle, NULL AS runnerGroup, runs.pr_number AS prNumber, COALESCE(runs.title, '') AS prTitle
+                COALESCE(runs.title, '') AS displayTitle, runs.pr_number AS prNumber, COALESCE(runs.title, '') AS prTitle
             FROM ${jobSource}
             WHERE (${where}) AND ${notSkipped}
             ORDER BY jobs.queued_at, jobs.job_id, jobs.attempt`;
@@ -102,7 +103,7 @@ function records(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
     const runs: Record<string, Run> = Object.fromEntries(
         rows.map((row) => [runKey(row), row.prNumber === null ? {} : { pullRequest: { number: row.prNumber, title: row.prTitle } }])
     );
-    return { jobs: rows.map(({ prNumber, prTitle, ...job }): Job => ({ ...job, steps: [] })), runs };
+    return { jobs: rows.map(({ prNumber, prTitle, ...job }): Job => job), runs };
 }
 
 function launchRecords(sql: SqlStorage, where: string, ...values: SqlStorageValue[]) {
@@ -152,6 +153,15 @@ export function readCommitHistory(sql: SqlStorage, commits: readonly { repoId: n
     const where = '(jobs.repo_id, jobs.head_sha) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))';
     const keys = JSON.stringify(commits.map(({ repoId, headSha }) => [repoId, headSha]));
     return { jobs: records(sql, where, keys).jobs, launches: launchRecords(sql, where, keys) };
+}
+
+export function readRunRecords(sql: SqlStorage, repoId: number, runId: number): RunRecords {
+    const where = 'jobs.repo_id = ? AND jobs.run_id = ?';
+    return {
+        snapshotAt: new Date().toISOString(),
+        jobs: records(sql, where, repoId, runId).jobs,
+        launches: launchRecords(sql, where, repoId, runId),
+    };
 }
 
 export function readRunnerOutput(sql: SqlStorage, name: string): RunnerOutput {
@@ -408,7 +418,6 @@ export function readSnapshot(
     {
         limits,
         app,
-        installed,
         limitsConfirmed,
         releases,
         productRelease,
@@ -417,7 +426,6 @@ export function readSnapshot(
     }: {
         limits: Limits;
         app?: { slug: string; owner: string };
-        installed: string[];
         limitsConfirmed: boolean;
         releases: RunnerRelease[];
         productRelease: ProductRelease | null;
@@ -429,6 +437,10 @@ export function readSnapshot(
     const from = Date.parse(periodStart(snapshotAt, days, timeZone));
     const until = Date.parse(snapshotAt);
     const lingering = until - finishedLingerMs;
+    const installed = sql
+        .exec<{ full_name: string }>('SELECT full_name FROM repositories WHERE installed = 1 ORDER BY full_name')
+        .toArray()
+        .map(({ full_name }) => full_name);
     const [seen] = sql.exec<{ full_name: string }>('SELECT full_name FROM repositories ORDER BY full_name LIMIT 1').toArray();
     const { firstJob } = sql
         .exec<{ firstJob: Onboarding['firstJob'] }>(

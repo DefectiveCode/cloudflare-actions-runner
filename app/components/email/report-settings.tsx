@@ -63,11 +63,13 @@ export function ReportAddress({ settings }: { settings: EmailSettings }): ReactN
     const mutation = useNotifiedMutation({
         mutationFn: (data: { address: string }) => submit({ data }),
         success: 'Email address saved.',
+        inlineError: true,
         onSettled: () => queryClient.invalidateQueries(emailSettingsQuery()),
     });
     const resend = useNotifiedMutation({
         mutationFn: () => send(),
         success: 'Confirmation email sent.',
+        inlineError: true,
         onSettled: () => queryClient.invalidateQueries(emailSettingsQuery()),
     });
     function save(event: FormEvent<HTMLFormElement>): void {
@@ -82,6 +84,7 @@ export function ReportAddress({ settings }: { settings: EmailSettings }): ReactN
             onSubmit={save}
             onInput={(event) => {
                 mutation.reset();
+                resend.reset();
                 (event.target as HTMLInputElement).setCustomValidity('');
             }}
             className="space-y-3"
@@ -104,6 +107,7 @@ export function ReportAddress({ settings }: { settings: EmailSettings }): ReactN
                                     variant="link"
                                     className="h-auto p-0 text-xs underline"
                                     disabled={busy}
+                                    pending={resend.isPending}
                                     onClick={() => resend.mutate()}
                                 >
                                     Resend
@@ -119,11 +123,11 @@ export function ReportAddress({ settings }: { settings: EmailSettings }): ReactN
                         )}
                     </>
                 }
-                error={mutation.error?.message}
+                error={(mutation.error ?? resend.error)?.message}
                 defaultValue={settings.address ?? settings.suggested ?? ''}
             />
             <FormFooter>
-                <Button type="submit" className="min-h-11" disabled={busy}>
+                <Button type="submit" className="min-h-11" disabled={busy} pending={mutation.isPending}>
                     Save
                 </Button>
             </FormFooter>

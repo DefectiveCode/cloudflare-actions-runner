@@ -443,3 +443,42 @@ test('a partial re-run keeps the jobs it did not repeat in history, pull request
     expect(await change()).toMatchObject({ outcome: 'Succeeded', seconds: 120 });
     expect(await stub.workflows(repository.id, 1)).toMatchObject([{ runId: 1, state: 'succeeded' }]);
 });
+
+test('runRecords returns only that run’s jobs and claimed launches, even after thirty days', async () => {
+    const { stub, job, run, launch, snapshot } = await installation('run-records');
+    const sixtyDaysAgo = Date.now() - 60 * 86_400_000;
+    await run(91, 'main');
+    await run(92, 'main');
+    await job(1, { run: 91, runner: 10, queued: sixtyDaysAgo, completed: sixtyDaysAgo + 30_000, conclusion: 'success' });
+    await launch('old-runner', { runner: 10, launched: sixtyDaysAgo, claimed: true, stopped: sixtyDaysAgo + 35_000, reason: 'completed' });
+    await job(2, { run: 92, runner: 11, queued: Date.now() - 10_000, completed: Date.now() - 5_000, conclusion: 'success' });
+    await launch('new-runner', { runner: 11, launched: Date.now() - 10_000, claimed: true, stopped: Date.now() - 4_000, reason: 'completed' });
+
+    expect((await snapshot(30)).jobs.map(({ id }) => id)).toEqual([2]);
+    const records = await stub.runRecords(repository.id, 91);
+    expect(records.jobs.map(({ id }) => id)).toEqual([1]);
+    expect(records.launches.map(({ id }) => id)).toEqual(['old-runner']);
+});
+
+test('daily pruning removes expired sessions and old report sends while keeping active sessions and upgrade notices', async () => {
+    const { stub, query } = await installation('prune-expired');
+    const now = Date.now();
+    const hundredDaysAgo = now - 100 * 86_400_000;
+    await query("INSERT INTO user (id, name, email, role) VALUES ('u1', 'Ada', 'ada@github.invalid', 'admin')");
+    await query(
+        "INSERT INTO session (id, token, user_id, expires_at) VALUES ('expired', 't1', 'u1', ?), ('live', 't2', 'u1', ?)",
+        now - 1,
+        now + 60_000
+    );
+    await query(
+        "INSERT INTO email_sends (type, period, user_id, status, claimed_at) VALUES ('weekly', '2026-01-05', 'u1', 'sent', ?), ('upgrade', '1.1.0', 'u1', 'sent', ?)",
+        hundredDaysAgo,
+        hundredDaysAgo
+    );
+
+    await stub.makeTickDue();
+    await stub.tick();
+
+    expect(await query('SELECT id FROM session ORDER BY id')).toEqual([{ id: 'live' }]);
+    expect(await query('SELECT type, period FROM email_sends ORDER BY type')).toEqual([{ type: 'upgrade', period: '1.1.0' }]);
+});
