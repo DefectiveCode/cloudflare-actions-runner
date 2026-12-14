@@ -1,14 +1,20 @@
 # Introduction
 
-Cloudflare Actions Runner runs your GitHub Actions jobs on Linux x64 [Cloudflare Containers](https://developers.cloudflare.com/containers/) in your own Cloudflare account.
+Defective Runners runs GitHub Actions jobs in your Cloudflare account. Each job gets a fresh Linux x64 machine on [Cloudflare Containers](https://developers.cloudflare.com/containers/). When the job finishes, the machine shuts down. There’s no server to keep running.
 
-Each queued job gets its own just-in-time runner, built from GitHub’s [official runner image](https://github.com/actions/runner/releases/tag/v2.338.2). The runner takes one job and is removed. One Worker serves the dashboard, receives GitHub’s webhooks and starts the containers. There is no separate server to run.
+Choose which jobs to run on Cloudflare by changing `runs-on` in your workflow. For example, give your test suite 1 vCPU and 6 GiB of memory:
+
+```yaml
+runs-on: cloudflare=${{ github.run_id }}/runner=standard-2
+```
+
+You can follow the run in GitHub or open the Defective Runners dashboard to see what’s running, what’s waiting and the estimated cost of each job.
 
 # Requirements
 
-- A Cloudflare account on the [Workers Paid plan](https://developers.cloudflare.com/workers/platform/pricing/), which includes [Containers](https://developers.cloudflare.com/containers/platform/pricing/).
-- A GitHub or GitLab account connected to Cloudflare. The Deploy button copies the source into a repository there and builds your Worker from it.
-- A GitHub **organization**, or your personal account, where you can create and install a GitHub App. A [private app](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private) on a personal account signs in only its owner, so use an organization to invite others.
+- A Cloudflare account on the [Workers Paid plan](https://developers.cloudflare.com/workers/platform/pricing/). Cloudflare bills you for [container usage](https://developers.cloudflare.com/containers/platform/pricing/).
+- A GitHub or GitLab account to hold your copy of Defective Runners if you use the Deploy button.
+- Permission to create and install a GitHub App. Choose a GitHub organization if you want teammates to sign in. With a [private app](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private) on a personal account, only the owner can sign in.
 
 # Installation
 
@@ -16,9 +22,11 @@ Each queued job gets its own just-in-time runner, built from GitHub’s [officia
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/DefectiveCode/cloudflare-actions-runner)
 
-Cloudflare [clones the repository](https://developers.cloudflare.com/workers/platform/deploy-buttons/) into your Git account, then builds and deploys it. There are no keys to enter. The deploy creates one Worker, its Durable Objects with SQLite storage, and a container application for your runners.
+Connect your GitHub or GitLab account and choose where to save your copy of Defective Runners. Cloudflare [creates a repository](https://developers.cloudflare.com/workers/platform/deploy-buttons/) and deploys the app as a Worker. Keep the repository for [updates](#updating).
 
-To deploy from your own machine instead, install [Bun](https://bun.sh/), Node.js and Docker, then run these in a copy of the repository:
+When the deployment finishes, open the Worker’s URL. This is where you’ll sign in to your dashboard.
+
+To deploy from your computer instead, install [Bun](https://bun.sh/), Node.js and Docker. In your copy of the [repository](https://github.com/DefectiveCode/cloudflare-actions-runner), run:
 
 ```sh
 bun install --frozen-lockfile
@@ -27,63 +35,70 @@ bun run deploy
 
 ## Claim the installation
 
-You sign in with GitHub. A new installation has no accounts.
+Claim your installation as soon as you open it. You’ll need access to the Worker’s logs to prove you own the Cloudflare account.
 
-1. Open your Worker’s URL. The Worker writes a setup code to its logs.
-2. In the Cloudflare dashboard, open your Worker’s logs and copy the newest line starting with `Setup code:`.
-3. Paste the code.
-4. Create the GitHub App, then **Sign in with GitHub**. The first account to sign in from this browser is the first admin.
+1. Choose **Open Worker logs**. Find the newest line that starts with `Setup code:` and copy the code. If you can’t find it, choose **Write a new code to the logs**.
+2. Paste it into **Setup code** and choose **Continue**. Codes expire after 24 hours. Once you enter one, you have up to 30 minutes to finish.
+3. Choose **Personal account** or **Organization**. For an organization, enter its GitHub username and check the name and picture. Pick an app name that’s available on GitHub and choose **Create GitHub App**.
+4. Choose **Sign in with GitHub** in the same browser. The first account to sign in becomes the admin.
 
-Only people who can read your Worker’s logs can claim it. **Write a new code to the logs** logs another code without cancelling earlier ones. A code expires after 24 hours. Once you enter it you have 30 minutes, or what is left of the code’s 24 hours, to finish claiming. Claiming invalidates every code. Claim right after you deploy.
-
-If every admin is locked out, set the Worker variable `RESET_OWNER` to `true` and redeploy. Every account, session and invite is removed once per deployed version and a new setup code is logged. The GitHub App and run history stay, so the claim goes straight to **Sign in with GitHub**. If the app was deleted on GitHub, you create it again first. Remove the variable after claiming, or the next deploy resets again.
+**Locked out?** If no admin can sign in, set the Worker variable `RESET_OWNER` to `true` and redeploy. This removes **all accounts, sessions and invitations** but keeps your GitHub App and run history. Reopen the Worker’s URL, get a new code and sign in. If you deleted the app on GitHub, create it again when prompted. Remove `RESET_OWNER` right away or the next deployment will reset the accounts again.
 
 ## Connect GitHub
 
-Creating the app is part of claiming. Afterwards the setup guide at `/setup` walks through the next steps, in this order: **Connect GitHub**, **Choose repositories**, **Runner limits**, **Invite your team** (optional), **Email reports** (optional) and **Run a test**. Skipping an optional step never blocks finishing. The guide’s first step stays open while GitHub shows a required permission as missing, with numbered steps and links to fix it. The demo’s progress appears inside the **Run a test** step, with **Open run** and **View on GitHub** opening new tabs. Once setup is complete, `/setup` shows a status list with one row per step instead, each linking to where you change it now (**Settings** > **Limits**, **Team**, **Installation**, or **Health**).
+The **Setup guide** checks the private GitHub App you just created. You don’t need a personal access token or a separate webhook.
 
-1. Choose **Personal account** or **Organization**. For an organization, enter its login and check that the name and picture shown are the right one. Enter an app name that is unused on GitHub.
-2. GitHub creates a private app from a [manifest](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest). Its private key and webhook secret are stored in your Worker’s Durable Object. You need no personal access token and no repository webhook.
+| GitHub permission or event           | Why it’s needed                                                                        |
+| ------------------------------------ | -------------------------------------------------------------------------------------- |
+| Administration (write)               | Register a runner for a job in your repository.                                        |
+| Actions (write)                      | Follow jobs and start the demo workflow.                                               |
+| Contents (read)                      | Read workflow files to show how jobs depend on each other.                             |
+| Checks (write)                       | Report runner problems on the commit in GitHub.                                        |
+| Metadata (read)                      | List the repositories you selected.                                                    |
+| Members (organization, read)         | Check membership if you allow [sign-in without an invite](#sign-in-without-an-invite). |
+| Workflow job and Workflow run events | Start runners and show the branch, commit and pull request for each run.               |
 
-The app asks for:
-
-- **Administration** (write), to register a one-time runner on the repository that has a waiting job.
-- **Actions** (write), to follow whether each job is queued, running or finished, and to start the demo workflow (`.github/workflows/defective-runners-demo.yml`) when an admin presses **Run the demo** in the setup guide. Write access is what GitHub requires to dispatch a workflow. An app created with read access needs write access granted in the app’s settings on GitHub, then accepted for the installation; until then the demo button cannot start a run.
-- **Contents** (read), to read the workflow file and draw how a run’s jobs connect. An app created before this permission was added needs it granted in the app’s settings on GitHub, then accepted for the installation.
-- **Checks** (write), to post one “Defective Runners” check on each commit that used your runners, covering every workflow run on it and linking to the run page here. It succeeds when the runners did their part and fails only for a runner problem. An app created before this permission was added needs it granted in the app’s settings on GitHub, then accepted for the installation; until then no check is posted.
-- **Members** (organization, read), to check that someone who signs in belongs to your organization. It is only used when an admin turns on **Sign in without an invite** (see Team), and the permission is not required until then. An app created before this permission was added needs it granted in the app’s settings on GitHub, then accepted for the installation.
-- **Metadata** (read), to list the repositories the app is installed on.
-- **Workflow job** and **workflow run** events, to start runners and link jobs to their branch, commit and pull request.
+If a permission is missing, follow the link to **Permissions & events** on GitHub. Make the changes shown in the guide and choose **Save changes**, then **Accept new permissions** for the installation. If GitHub already shows a pending request, just accept it.
 
 ## Choose repositories
 
-Install the app on the repositories that may use these runners. You can change the selection later in your organization’s GitHub settings.
+Choose **Install on GitHub** and select the repositories that can use your runners. Include the repository with the [demo workflow](#run-a-test) if you want to try it during setup.
+
+Check the list when you return, then choose **Continue**. To add or remove repositories later, open the **Setup guide** and choose **Change on GitHub**.
 
 ## Set runner limits
 
-Admins change these under **Settings → Limits** (`/settings/limits`). The setup guide shows the same form.
+Start with the defaults if you want to run two jobs at a time. Admins can change these later under **Settings → Limits**.
 
-| Limit              | Default | Minimum | What it means                                                                                         |
-| ------------------ | ------- | ------- | ----------------------------------------------------------------------------------------------------- |
-| Concurrent runners | 2       | 1       | Runner containers that can exist at the same time. Other jobs wait in the queue.                      |
-| Unclaimed timeout  | 5 min   | 1 min   | How long a started runner may wait for GitHub to give it a job. It cannot exceed the lifetime.        |
-| Maximum lifetime   | 60 min  | 1 min   | Total time from launch, including startup. A runner still working then is stopped and its job fails.  |
-| Retries            | 3       | 0       | Replacement attempts when a runner fails before picking up a job. Saving the limits resets the count. |
+| Limit              | Default | Minimum | When to change it                                                                          |
+| ------------------ | ------- | ------- | ------------------------------------------------------------------------------------------ |
+| Concurrent runners | 2       | 1       | Increase it if jobs often wait for another job to finish.                                  |
+| Unclaimed timeout  | 5 min   | 1 min   | Allow more time if GitHub is slow to assign a job. This can’t exceed the maximum lifetime. |
+| Maximum lifetime   | 60 min  | 1 min   | Allow time for startup and the entire job. A job still running at the limit fails.         |
+| Retries            | 3       | 0       | Choose how often to replace a runner that fails before it picks up a job.                  |
 
-The app sets no maximums. Your Cloudflare account’s [container limits](https://developers.cloudflare.com/containers/platform/limits/#account-limits) also bound how many runners can run, and GitHub applies its own [Actions limits](https://docs.github.com/en/actions/reference/limits).
+Your [Cloudflare account limits](https://developers.cloudflare.com/containers/platform/limits/#account-limits) and [GitHub Actions limits](https://docs.github.com/en/actions/reference/limits) still apply.
 
-Two more settings sit in the same place:
+**Monthly spending cap (USD)** is blank by default. Set a cap to get a warning at 80% of your [estimated cost](#cost-estimates). At 100%, new jobs wait until you raise the cap or the next month starts at midnight UTC. Running jobs finish, so your total can exceed the cap.
 
-- **Allow runs from forked pull requests** is off by default. While it is off, a job from a forked pull request never gets a runner and the dashboard shows it as blocked. GitHub keeps it queued until it [fails it after 24 hours](https://docs.github.com/en/actions/reference/runners/self-hosted-runners). Forks run untrusted code on your Cloudflare account, and GitHub recommends [not using self-hosted runners for public repositories](https://docs.github.com/en/actions/reference/security/secure-use). On public repositories, also [require approval for outside contributors’ workflows](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#controlling-changes-from-forks-to-workflows-in-public-repositories), because a fork can name another run’s label.
-- **Monthly spending cap (USD)** is optional and empty by default. Once the month’s estimated cost reaches it, no new runners launch. Running jobs finish and queued jobs wait until the next month or a higher cap. Months start at 00:00 UTC on the 1st, and each runner’s running time counts toward the month it ran in. The dashboard warns at 80%. The estimate is not your Cloudflare invoice.
+Leave **Allow runs from forked pull requests** off unless you trust the code you’ll run. By default, the dashboard marks these jobs as blocked. GitHub can leave them queued for [up to 24 hours](https://docs.github.com/en/actions/reference/runners/self-hosted-runners).
 
-The app registers at most 1,200 runners in any five minutes, below GitHub’s [limit of 1,500](https://docs.github.com/en/actions/reference/limits). If GitHub rate limits a registration, it waits as long as GitHub asks.
+GitHub [advises against self-hosted runners on public repositories](https://docs.github.com/en/actions/reference/security/secure-use). If you use one, also [require approval for all outside contributors](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#controlling-changes-from-forks-to-workflows-in-public-repositories) under **Settings → Actions → General** on GitHub. A fork can request the same label as another run.
+
+Choose **Save and continue**. You can [invite your team](#team) and [set up email reports](#email-reports) now or skip both steps.
 
 ## Run a test
 
-Add a label from [Machine types](#machine-types) to a job and run it:
+Under **Run a test**, choose **Run the demo**. It runs two short jobs on `basic` machines. When you see **Installation verified**, choose **Go to dashboard**.
+
+If the demo is missing, copy [`.github/workflows/defective-runners-demo.yml`](https://github.com/DefectiveCode/cloudflare-actions-runner/blob/main/.github/workflows/defective-runners-demo.yml) to the same path on the default branch of a repository the app can access, or sync your fork.
+
+To try your own workflow instead, save this as `.github/workflows/test-runners.yml` on the default branch. On GitHub, open **Actions → Test Defective Runners → Run workflow**.
 
 ```yaml
+name: Test Defective Runners
+on: workflow_dispatch
+
 jobs:
     test:
         runs-on: cloudflare=${{ github.run_id }}/runner=standard-2
@@ -91,13 +106,11 @@ jobs:
             - run: echo "Running on Cloudflare"
 ```
 
-The installation is verified once a job succeeds, its container stops and GitHub no longer lists the runner.
-
 # Usage
 
 ## Machine types
 
-The label is `cloudflare=<run_id>/runner=<instance>`, where `<instance>` is one of Cloudflare’s named [instance types](https://developers.cloudflare.com/containers/platform/limits/#instance-types). Use it as the job’s only label. Jobs with any other label are ignored.
+Choose a size for each job in **Workflow builder**, or copy a line from the table. Keep `${{ github.run_id }}` as written. GitHub fills it in for each run. Use the line as the job’s only `runs-on` label.
 
 | Instance type | vCPU | Memory  | Disk  | Up to, per hour | Line                                                         |
 | ------------- | ---- | ------- | ----- | --------------- | ------------------------------------------------------------ |
@@ -108,11 +121,11 @@ The label is `cloudflare=<run_id>/runner=<instance>`, where `<instance>` is one 
 | `standard-3`  | 2    | 8 GiB   | 16 GB | $0.22           | `runs-on: cloudflare=${{ github.run_id }}/runner=standard-3` |
 | `standard-4`  | 4    | 12 GiB  | 20 GB | $0.40           | `runs-on: cloudflare=${{ github.run_id }}/runner=standard-4` |
 
-The runner image must fit on the instance’s disk along with everything the job writes, so the smaller types suit only very light jobs.
+Use the smaller [machine types](https://developers.cloudflare.com/containers/platform/limits/#instance-types) for light jobs. Leave enough disk space for the runner itself, your dependencies and anything the job builds.
 
 ### Custom sizes
 
-Give all three of `cpu`, `ram` and `disk` instead of `runner=`:
+To choose CPU, memory and disk separately, replace `runner=` with all three sizes. This gives you 2 vCPUs, 8 GiB of memory and 16 GB of disk:
 
 ```yaml
 runs-on: cloudflare=${{ github.run_id }}/cpu=2/ram=8/disk=16
@@ -124,224 +137,194 @@ runs-on: cloudflare=${{ github.run_id }}/cpu=2/ram=8/disk=16
 | `ram`  | GiB  | 0.25 (256 MiB) |
 | `disk` | GB   | 2              |
 
-Decimals such as `cpu=0.5` work and the order does not matter. A label with a missing or unknown key, a value below the minimum, or `runner=` mixed in is ignored. Maximums are your account’s [Cloudflare limits](https://developers.cloudflare.com/containers/platform/limits/#account-limits): a size over them shows as “Failed to start”.
+You can use decimals such as `cpu=0.5` and put the three settings in any order. A missing or unknown key, a value below the minimum or an extra `runner=` leaves the job queued. Exceeding your [Cloudflare limits](https://developers.cloudflare.com/containers/platform/limits/#account-limits) gives you **Failed to start**.
 
 ## What happens to a job
 
-1. GitHub tells your Worker that a job with a matching label is queued.
-2. If a slot is free, the Worker registers a one-time runner on that repository and starts a container for it.
-3. The runner takes one job. When the job completes, the container is stopped and its disk is discarded.
+When a slot opens up, Defective Runners starts a machine for the waiting job. If you’re switching from `ubuntu-latest`, use setup actions or a job container to install the tools you need. The [GitHub runner image](https://github.com/actions/runner/pkgs/container/actions-runner) comes with fewer tools.
 
-Every job starts on a fresh disk, so nothing carries over between jobs. The image is GitHub’s runner image, not the image behind GitHub-hosted `ubuntu-latest`, so install the tools your job needs with setup actions or a job container.
+The disk goes away when the job finishes. Save build output as an artifact if you need it in another job.
+
+The **Defective Runners** check on a commit tells you whether the runners did their part. If the check passes but the workflow fails, open the failed job to see which step went wrong.
 
 ## Docker
 
-Each runner starts a Docker daemon before it takes its job, so [`services:`](https://docs.github.com/en/actions/tutorials/use-containerized-services/use-docker-service-containers), [`container:`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/run-jobs-in-a-container) and steps that run Docker work. A runner whose daemon exits during startup stops without taking a job. A database service needs `standard-1` or larger in practice, because of memory.
+You can run Docker commands in your steps, start a database with [`services:`](https://docs.github.com/en/actions/tutorials/use-containerized-services/use-docker-service-containers) or run the whole job in a [`container:`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/run-jobs-in-a-container). For a database, start with `standard-1` or larger so there’s enough memory for both the service and the job.
 
 ## Cost estimates
 
-The hourly figures above and the amounts in the dashboard are upper-bound estimates from the instance’s vCPU, memory and disk at Cloudflare’s [list prices](https://developers.cloudflare.com/containers/platform/pricing/) as of 2026-11-13: $0.000020 per vCPU-second, $0.0000025 per GiB-second of memory and $0.00000007 per GB-second of disk.
+The dashboard and reports estimate what each machine costs from startup to shutdown at [Cloudflare’s list prices](https://developers.cloudflare.com/containers/platform/pricing/), assuming full CPU use. For example, at $0.13 an hour, ten minutes on `standard-2` costs about two cents.
 
-They count from container launch to stop and assume full CPU. They leave out your plan’s monthly fee and included allowances, Workers and Durable Object usage, logs and network egress. They are not an invoice; check your Cloudflare bill.
+Your bill depends on actual usage and included allowances. Estimates exclude the plan fee, Workers, Durable Objects, logs and outbound traffic.
 
 ## Team
 
-Everyone signs in with GitHub. Invite others by GitHub username on the **Team** tab under **Settings**.
+In **Settings → Team**, invite people by GitHub username. Use the same dashboard address you used to create the GitHub App when you sign in. Only members of the [organization that owns the private app](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private) can authorize it.
 
-| Role   | Can                                                                       |
-| ------ | ------------------------------------------------------------------------- |
-| Admin  | Everything, including runner limits, the team, GitHub setup and uninstall |
-| Viewer | Read the dashboard, runs, logs, artifacts, health and workflow builder    |
+- **Viewer** can follow runs, inspect jobs, logs and artifacts, see estimated costs and use **Workflow builder**.
+- **Admin** can also change limits, manage access, configure GitHub and uninstall Defective Runners.
 
-The GitHub App is private, so [only members of the organization that owns it can authorize it](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private). The app’s callback URL uses the hostname you created it from, so sign in with GitHub on that hostname.
-
-Removing a member signs them out everywhere. The last admin cannot be removed or made a viewer.
+Removing someone signs them out on every device. Make another person an admin before you remove or demote the last admin.
 
 ### Sign in without an invite
 
-For an app owned by an organization, an admin can turn on **Sign in without an invite** on the **Team** tab (it is also offered in the setup guide’s **Invite your team** step). It is off by default. When it is on, anyone who belongs to the organization signs in with GitHub and gets the role you choose, **Viewer** by default. Choosing **Admin** makes every member of the organization an admin, so choose it only if that is what you want. The setting is hidden for an app owned by a personal account.
+To let everyone in your GitHub organization sign in, turn on **Sign in without an invite** under **Settings → Team**. If the app needs **Members** read access, follow the steps shown there. Personal accounts don’t have this option.
 
-The app checks membership with [`GET /orgs/{org}/members/{username}`](https://docs.github.com/en/rest/orgs/members#check-organization-membership-for-a-user) using its installation token. GitHub documents this as checking whether a user is, publicly or privately, a member of the organization, and requires the **Members** organization permission (read). A `204` means a member and a `404` means the user is not a member, which includes outside collaborators. A `302` means GitHub could not answer for the app, for example because it lacks the permission; the app does not follow it and refuses the sign-in.
+Leave the role set to **Viewer** unless you want everyone who joins this way to have admin access. Both public and private members qualify. Outside collaborators don’t.
 
-The setting cannot be turned on until the app has the Members permission; until then the Team tab shows the steps to grant it. People you invite are unaffected by membership. People admitted this way are checked again at each sign-in and at least once a day. An auto-admitted member must be confirmed as a member at every sign-in; if GitHub cannot confirm it, the sign-in is refused. Someone who has left the organization is removed and signed out everywhere, found by their linked GitHub account even if they renamed it. The last admin is never removed, but if they have left or cannot be confirmed they are refused sign-in and their record stays; recover with `RESET_OWNER` (see above). The daily review changes nothing when GitHub cannot be reached.
+Defective Runners checks these members at sign-in and daily. If GitHub can’t confirm membership, sign-in fails. If someone leaves the organization, they lose access. Review people you invited separately, since these checks don’t cover them. If the last admin loses access, [recover the installation](#claim-the-installation).
 
 ## Stored history
 
-Jobs, runs and launches are kept indefinitely in one SQLite-backed Durable Object, which is [limited to 10 GB](https://developers.cloudflare.com/durable-objects/platform/limits/). Once it is full, writes fail. Nothing prunes old rows.
+Defective Runners keeps your run and job history until you uninstall it. Cloudflare [limits storage to 10 GB](https://developers.cloudflare.com/durable-objects/platform/limits/). Once it’s full, the installation can’t save new activity.
 
 ## Email reports
 
-Optional. The installation can email a weekly report, a daily report and upgrade notices through [Cloudflare Email Service](https://developers.cloudflare.com/email-service/). Nothing is sent until an admin turns it on.
+Get a daily or weekly summary of runner activity and [estimated costs](#cost-estimates). Admins can also get notified when there’s a new release. Email is off until an admin sets up [Cloudflare Email Service](https://developers.cloudflare.com/email-service/).
 
 ### Turn it on
 
-The setup guide offers this as an optional step, and admins find the same walkthrough under **Settings** > **Installation** > **Email setup**.
+Open **Settings → Installation → Email setup** or follow the **Email reports** step during setup.
 
-1. Pick a subdomain just for these emails, such as `runners.example.com`. Its domain must use [Cloudflare DNS](https://developers.cloudflare.com/email-service/get-started/send-emails/) in the same account as the Worker. The DMARC record then goes on `_dmarc.runners.example.com`, so your main domain's mail policy is untouched.
-2. In the Cloudflare dashboard, go to **Compute** > **Email Service** > **Email Sending** and select **Onboard Domain**. Under **Select domain**, choose your domain in **Zone**, type the [subdomain](https://developers.cloudflare.com/email-service/configuration/subdomains/), such as `runners`, in **Subdomain** (blank uses the top level) and select **Continue**.
-3. **Verify DNS records** lists the [records](https://developers.cloudflare.com/email-service/configuration/domains/) Cloudflare adds: three `MX` records and an SPF `TXT` record on `cf-bounce.<sending domain>`, a DKIM `TXT` record on `cf-bounce._domainkey.<sending domain>`, and a DMARC `TXT` record on `_dmarc.<sending domain>`. Conflicting records can be removed there. Select **Activate**.
+1. Choose a [subdomain](https://developers.cloudflare.com/email-service/configuration/subdomains/) just for reports, such as `runners.example.com`. The domain must use [Cloudflare DNS](https://developers.cloudflare.com/email-service/get-started/send-emails/) in the same account as the Worker.
+2. In Cloudflare, open **Compute → Email Service → Email Sending → Onboard Domain**. Select your domain under **Zone**, enter `runners` under **Subdomain** and choose **Continue**.
+3. Review the [DNS records](https://developers.cloudflare.com/email-service/configuration/domains/) and choose **Activate**. Cloudflare can add a DMARC policy of `p=reject`. If other services send from the same subdomain, check that their mail passes SPF or DKIM alignment before you use that policy.
+4. Wait for **Sending status: Enabled** and **DNS records: Configured**. This can take up to 24 hours.
+5. In Defective Runners, save your **Email for reports**. Enter the full subdomain as **Sending domain**, choose a time zone and select **Send test email**.
 
-    On a sending domain with no DMARC record, Cloudflare adds one with `p=reject`. [Keep it](https://developers.cloudflare.com/email-service/configuration/domains/) if Email Service is the only sender for that domain. If other services send from it too, change it to `p=none` until their mail passes SPF or DKIM alignment.
-
-4. The domain's **Configuration summary** then shows **Sending status** **Enabled** and **DNS records** **Configured**. This can be immediate; Cloudflare says usually 5 to 15 minutes and up to 24 hours. Under **Email Sending** > **Settings** each record shows **Locked** or **Unlocked**, and both mean it is configured.
-5. Save **Email for reports** for yourself, under **Your settings** or in the setup guide. Then enter the domain you onboarded as the **Sending domain**, pick a time zone and choose **Send test email**. Emails always come from `runners@<sending domain>`, named Defective Runners. Email turns on when Cloudflare accepts the test for sending. Changing the sending domain turns it off until another test succeeds.
-
-The Worker already has the [send binding](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/) in `wrangler.jsonc`. Sending to anyone but your account's verified addresses needs the [Workers Paid plan](https://developers.cloudflare.com/email-service/platform/pricing/).
+Email turns on when Cloudflare accepts the test. With the example above, reports come from `runners@runners.example.com`. If you change the domain, send another successful test to turn email back on.
 
 ### Who gets what
 
-Each member enters **Email for reports** under **Settings** and confirms it with the link sent to that address, which works for 24 hours. Choosing a different address cancels earlier confirmation links, and unsubscribe links work only while the address they were sent to is the one selected. The field starts with the public email of their GitHub profile, if it has one. Only confirmed addresses of current members receive mail.
+Each member chooses **Email for reports** under **Settings → Your settings** and confirms the address using the link in their inbox. The link expires after 24 hours. Changing the address invalidates the old link.
 
-| Email          | When                                                                  | Default                                   |
-| -------------- | --------------------------------------------------------------------- | ----------------------------------------- |
-| Weekly report  | Mondays at 08:00, covering the week before                            | On for the admin who first turns email on |
-| Daily report   | Every day at 08:00, covering the day before; skipped with no activity | Off                                       |
-| Upgrade notice | When a newer version of the installation is known; admins only        | On                                        |
+| Email          | When it arrives                                      | Default                            |
+| -------------- | ---------------------------------------------------- | ---------------------------------- |
+| Weekly report  | Monday at 08:00 for the previous week                | On for the admin who sets up email |
+| Daily report   | At 08:00 if there was activity the day before        | Off                                |
+| Upgrade notice | When a new version of Defective Runners is available | On for admins                      |
 
-Times use the sending time zone. A report not sent on its day, for example because email was turned on later that day, is not sent afterwards. A send that Cloudflare refuses is retried twice; one that gets no answer is not repeated, so nothing arrives twice. A report that cannot be prepared is tried again later the same day. All three appear on the **Health** page. Estimated cost in reports is the same [estimate](#cost-estimates) the dashboard shows.
+Reports use the time zone you chose during setup. Missed reports aren’t sent the next day. Admins can check delivery under **Settings → System health**.
 
-Every report has an unsubscribe link and the [one-click unsubscribe headers](https://developers.cloudflare.com/email-service/reference/headers/). If you [protect the Worker with Cloudflare Access](#cloudflare-access), [make the `email` path public](#let-github-and-email-links-through-first), or recipients are asked to sign in to confirm or unsubscribe and mail providers cannot do either.
+Use the unsubscribe link in a report to stop receiving it. If you use Cloudflare Access, [allow email links through](#let-github-and-email-links-through-first) so confirmation and unsubscribe links work.
 
 # Cloudflare Access
 
-Optional. The dashboard already requires you to sign in. [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) adds a sign-in that Cloudflare checks before a request reaches your Worker. It needs [Zero Trust](https://developers.cloudflare.com/cloudflare-one/setup/) enabled on your account.
+The dashboard already requires GitHub sign-in. If you also want to restrict who can reach it, enable [Zero Trust](https://developers.cloudflare.com/cloudflare-one/setup/) and set up [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/).
 
 ## Let GitHub and email links through first
 
-GitHub cannot sign in to Access, so its webhook path must be public. The Worker still verifies the signature on every webhook. If you use [email reports](#email-reports), mail providers and mail apps cannot sign in either, so the confirm and unsubscribe links and the logo in emails must be public too. The Worker accepts those links only with a token it signed.
+GitHub can’t sign in to Access to tell Defective Runners a job is waiting. Allow the webhook through before you protect the dashboard.
 
-1. Go to **Zero Trust** > **Access controls** > **Applications** and create a [self-hosted application](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/).
-2. Add your Worker’s hostname with the path `github/webhook`. For email reports, add the same hostname again with the path `email`.
-3. Give it a policy with the action **Bypass** that includes **Everyone**.
+1. In **Zero Trust → Access controls → Applications**, create a [self-hosted application](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/).
+2. Add the hostname you used to create the GitHub App with the path `github/webhook`. If you use email reports, add the hostname for your email links with the path `email` too.
+3. Add a **Bypass** policy that includes **Everyone**.
 
-Add every hostname GitHub might use. The app sends webhooks to the hostname you used when you created it. A [path application takes precedence](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#understand-access-hierarchy) over the protection of the whole Worker.
+Repeat for any other hostname you use for these paths. [These exceptions take priority](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#understand-access-hierarchy) over the rule for the whole Worker. Defective Runners still checks GitHub’s signature and the confirmation and unsubscribe links.
 
 ## Protect the Worker
 
-1. In the Cloudflare dashboard, open your Worker and select the **Access** tab.
-2. Select **Protect this Worker behind Access**, then **All traffic**.
-3. Choose who may sign in, and apply.
+Open your Worker’s **Access** tab in Cloudflare. Choose **Protect this Worker behind Access → All traffic**, select who can sign in and apply the change.
 
-This [covers the `workers.dev` hostname and Custom Domains](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#protect-one-worker). You still sign in to the dashboard after Access.
+This [covers both the `workers.dev` address and custom domains](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#protect-one-worker). After you pass Access, sign in with GitHub as usual.
 
 ## Live updates
 
-Protecting the whole Worker [refuses WebSocket connections](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#protect-one-worker) with a `403`. The dashboard normally updates over a WebSocket; when that is refused, it refetches once a minute instead.
+With [protection for the whole Worker](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#protect-one-worker), the dashboard refreshes once a minute. For live job updates, use a self-hosted Access application for the dashboard hostname instead. Add every hostname that reaches your Worker or disable the ones you don’t use.
 
-To keep live updates, skip **Protect this Worker behind Access** and instead create a self-hosted application for the hostname itself, as Cloudflare recommends for WebSockets. That protects only the hostnames you add to it, so add every one that reaches your Worker, or disable the ones you do not use.
-
-When your Access session expires, the dashboard stops updating. Reload the page to sign in again.
+If updates stop when your Access session expires, reload the page and sign in again.
 
 ## Make the Worker require Access
 
-If Access is later removed, or a hostname is left unprotected, requests reach your Worker without it. To make the Worker refuse them, set these two [secrets](https://developers.cloudflare.com/workers/configuration/secrets/):
+To block requests even if someone removes the Access policy or misses a hostname, add both of these [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/). Use secrets because a deployment can [overwrite dashboard variables](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth).
 
-| Name                 | Value                                                                                                       |
-| -------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `ACCESS_TEAM_DOMAIN` | `https://<your-team-name>.cloudflareaccess.com`, with no trailing slash. See **Zero Trust** > **Settings**. |
-| `ACCESS_AUD`         | The **Application Audience (AUD) Tag** of the application that protects the dashboard, not the bypass one.  |
+| Name                 | Value                                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `ACCESS_TEAM_DOMAIN` | `https://<your-team-name>.cloudflareaccess.com` without a trailing slash. Find your team name in **Zero Trust → Settings**.     |
+| `ACCESS_AUD`         | The **Application Audience (AUD) Tag** under **Additional settings** for the dashboard application, not the bypass application. |
 
-```sh
-npx wrangler secret put ACCESS_TEAM_DOMAIN --name cloudflare-actions-runner
-npx wrangler secret put ACCESS_AUD --name cloudflare-actions-runner
-```
-
-Find the tag under **Zero Trust** > **Access controls** > **Applications**, in the application’s **Additional settings**. Use secrets rather than plain variables: a deploy [replaces variables set in the dashboard](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth), which would silently turn this off.
-
-With both set, the Worker answers `403` to everything except GitHub’s `POST /github/webhook`, the signed `/email/verify` and `/email/unsubscribe` links and the email logo at `/email/mark.png`, unless the request carries a valid [Access token](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) for that application. Every hostname you use must belong to the same application. Static files such as scripts and images [run through the Worker](https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first) first, so the same check covers them.
-
-Set both values or neither. With only one of them set, the Worker answers `403` to everything except those public paths.
-
-If you are locked out, delete both secrets.
+Put every dashboard hostname in that same application. Setting only one secret blocks dashboard access. To undo this requirement, remove both secrets.
 
 # Runner version
 
-Each runner image is pinned to one [actions/runner release](https://github.com/actions/runner/releases). GitHub’s just-in-time runners do not update themselves, and GitHub [stops giving jobs](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#runner-software-updates-on-self-hosted-runners) to a runner 63 days after a newer release. From 14 days before then, each new container downloads the latest release from GitHub, checks its SHA-256 and runs that instead. The download and unpacking get 30% of the unclaimed timeout, 90 seconds by default; if they fail or run out, the built-in runner starts and **Health** says so. A downloaded runner lives in `/home/runner/latest`, with its `_work` and `_diag` directories linked to the usual ones in `/home/runner`. The download is about 220 MB and adds startup time, most on the smallest machine types. **Health** shows the version new runners use. [Updating](#updating) the installation builds the newer runner into the image and ends the download.
+**Runner version** in **Settings → System health** refers to the GitHub software that runs your jobs. The **Update available** banner at the top of the dashboard refers to Defective Runners itself.
+
+[GitHub stops assigning jobs to older runners](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#runner-software-updates-on-self-hosted-runners). Check the status next to **Runner version** to see what to do:
+
+| Status               | What to do                                                                                                                  |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Up to date           | Nothing. Your jobs can use the included runner.                                                                             |
+| Update available     | Plan an [update](#updating) before the date shown. Your current runner still works.                                         |
+| Downloading at start | Each new machine downloads a newer runner before it starts your job. Update to a release that includes it to skip the wait. |
+| Download failed      | The last machine fell back to the included runner. Update soon, since GitHub may stop giving it jobs.                       |
+| No longer supported  | Update now. Jobs can stay queued until you have a supported runner.                                                         |
+
+The download lasts for one job. Even if you see a newer version number, **Downloading at start** means the next job still needs to download it.
 
 # Updating
 
-The installation checks once a day for a newer [release](https://github.com/DefectiveCode/cloudflare-actions-runner/releases) and shows admins **Update available** on the dashboard. Nothing updates itself.
+Update your existing installation in place. You keep your GitHub App, repository choices, team, settings and run history. You don’t need to run setup again.
 
-To update, bring the release into your copy of the repository:
+Defective Runners checks for [new releases](https://github.com/DefectiveCode/cloudflare-actions-runner/releases) daily. When an admin sees **Update available** on the dashboard, choose **Release notes** to see what changed. If you see **Open your repository**, it takes you to the copy you deployed.
 
-- If your copy is a fork, open it on GitHub and choose [**Sync fork**](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/syncing-a-fork).
-- The Deploy button makes a clone, not a fork, so pull [the source repository](https://github.com/DefectiveCode/cloudflare-actions-runner) into it and push.
+**If you used Deploy to Cloudflare**, you have a separate copy of the project:
 
-Cloudflare then [builds and deploys on push](https://developers.cloudflare.com/workers/ci-cd/builds/). Keep any names you changed in `wrangler.jsonc`. For a few seconds after a deploy the dashboard may show **Updating…** while Cloudflare moves to the new code.
+1. Download **Source code (zip)** from the release and unpack it.
+2. In a local checkout of your repository, replace the project files with the contents of the unpacked folder, including `.github`. Keep your `.git` directory.
+3. Review the changes. Keep your custom settings, especially the existing Worker and container names in `wrangler.jsonc`. Commit and push to the branch Cloudflare builds from.
+
+**If you forked the project on GitHub**, choose [**Sync fork**](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/syncing-a-fork) to get the latest changes from the default branch. To install a specific release, use the steps above instead.
+
+Wait for [Cloudflare’s deployment](https://developers.cloudflare.com/workers/ci-cd/builds/) to succeed. If you deploy from your computer, run the [deployment commands](#deploy) again from the updated copy.
+
+Reload the dashboard. The notice for that release should be gone. Open **Setup guide → Test run → Run the demo again** and check that both jobs pass. If you updated because of a [runner warning](#runner-version), check **Settings → System health** to confirm the new release includes a supported runner.
 
 # Uninstalling
 
-Open the account menu and choose **Uninstall**, then type `uninstall` to confirm. This cannot be undone. The installation:
+Let active jobs finish first. Uninstalling stops running jobs and permanently erases your accounts and history.
 
-1. Stops starting new runners.
-2. Stops every runner container. Jobs that are still running fail.
-3. Removes runner registrations still listed on GitHub.
-4. [Uninstalls the GitHub App](https://docs.github.com/en/rest/apps/apps#delete-an-installation-for-the-authenticated-app) from your account or organization.
-5. Erases everything it stored, including job history and every account, and signs everyone out.
+Before you delete the Worker or GitHub App, open the account menu, choose **Uninstall** and type `uninstall` to confirm. Defective Runners stops launching jobs, removes its runners from GitHub, uninstalls the app from your account and signs everyone out.
 
-If a step fails, your stored data is kept and no new runners start. Wait a few minutes and choose **Uninstall** again.
-
-A runner that GitHub registered but whose ID the installation never stored, for example when GitHub’s reply was lost, cannot be removed by uninstalling. GitHub [removes such runners itself](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/remove-runners): an ephemeral runner that has not connected for more than 1 day is removed automatically.
-
-Uninstall before you delete the app or the Worker by hand.
+If a step fails, your data stays in place and new jobs wait. Try **Uninstall** again in a few minutes. GitHub [automatically removes disconnected temporary runners](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/remove-runners) after a day.
 
 ## Finish by hand
 
-The uninstall page shows these steps before you confirm and again afterwards. The second time cannot be reopened, so keep it open until you finish.
+Keep the confirmation page open. You can’t reopen it after uninstalling. Choose **Dashboard** for links or **CLI** for commands.
 
-1. **Delete the Worker.** In your copy of the repository, run [`wrangler delete`](https://developers.cloudflare.com/workers/wrangler/commands/workers/#delete), which reads the Worker’s name from `wrangler.jsonc`:
-
-    ```sh
-    npx wrangler delete
-    ```
-
-    When it offers to delete the Worker’s container applications too, answer yes. If you delete the Worker in the dashboard under **Workers & Pages** instead, its container application stays behind and keeps its configuration. Delete it with [`wrangler containers`](https://developers.cloudflare.com/workers/wrangler/commands/containers/):
-
-    ```sh
-    npx wrangler containers list
-    npx wrangler containers delete <CONTAINER_ID>
-    ```
-
-2. **Delete the container images** that belong to this installation:
-
-    ```sh
-    npx wrangler containers images list
-    npx wrangler containers images delete <IMAGE>:<TAG>
-    ```
-
-3. **Delete the GitHub App**, which cannot delete itself. Open `https://github.com/organizations/<organization>/settings/apps/<app-name>`, or `https://github.com/settings/apps/<app-name>` for a personal account, choose **Advanced**, then [**Delete GitHub App**](https://docs.github.com/en/apps/maintaining-github-apps/deleting-a-github-app).
-4. **Delete your copy of the repository** if you no longer want it.
-
-If you set up Cloudflare Access, delete its applications too.
+1. In Cloudflare, open **Workers & Pages**, select this Worker and choose **Delete** in its settings.
+2. Check **Containers**. If the container application is still there, use the **CLI** instructions to delete it. Delete only the container images for this installation.
+3. Check **Durable Objects** to make sure the Worker’s storage is gone.
+4. In your GitHub App’s settings, choose **Advanced → [Delete GitHub App](https://docs.github.com/en/apps/maintaining-github-apps/deleting-a-github-app)**. Uninstalling the app doesn’t delete its registration.
+5. Remove any Access applications you created for this installation. Delete your copy of the repository if you no longer need it.
 
 # Troubleshooting
 
 ## Runner problems
 
-The dashboard lists runners that failed for reasons other than your workflow.
+Choose a problem on the dashboard to see the runner’s last output. If the machine never started or stopped too quickly, there may be no output.
 
-| Problem                              | What happened                                                                       | What to check                                                                                                                           |
-| ------------------------------------ | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Failed to start                      | Cloudflare did not bring the container up, so no runner took a job.                 | Your account’s [container limits](https://developers.cloudflare.com/containers/platform/limits/#account-limits), and the instance type. |
-| Never claimed                        | The runner started but GitHub gave it no job before the unclaimed timeout.          | Whether the job was canceled or taken by another runner. Raise the unclaimed timeout if startup is slow.                                |
-| Hit time limit                       | The runner reached its maximum lifetime while its job was still running.            | Raise the maximum lifetime, or use a larger instance type.                                                                              |
-| Runner lost                          | The container stopped or stopped responding while its job was running.              | Memory and disk use. Try a larger instance type.                                                                                        |
-| Stopped: job didn’t match its runner | GitHub gave the runner a job from another run or a blocked fork, so it was stopped. | Which workflow named another run’s label. On public repositories, require approval for outside contributors.                            |
+| Problem                              | What to try                                                                                                                            |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Failed to start                      | Check the machine size against your [Cloudflare limits](https://developers.cloudflare.com/containers/platform/limits/#account-limits). |
+| Never claimed                        | Check whether the job was canceled or another runner took it. If startup was slow, increase the unclaimed timeout.                     |
+| Hit time limit                       | Increase the maximum lifetime to cover startup and the whole job, or try a faster machine.                                             |
+| Runner lost                          | Check memory and disk usage. Try a larger machine if the job ran out of either.                                                        |
+| Stopped: job didn’t match its runner | Check for a workflow using another run’s label or a blocked fork. Require approval for outside contributors.                           |
 
-Choose a problem to see the runner’s own output. Each container sends the last 16 KB it wrote to your Worker every 30 seconds and once more when it stops by itself, through an address [intercepted inside Cloudflare](https://developers.cloudflare.com/containers/configuration/outbound-traffic/). A container that never started, or that Cloudflare killed before its first report, leaves none. Anything running in the job can write to this output, so read it as the job’s own. It is kept with the launch and dropped for runners that finished their job.
-
-A runner that fails to start or is never claimed is retried with a growing delay. After more failures than your retry limit, that label is paused and probed with one runner every five minutes until one succeeds or you save the limits.
+If runners repeatedly fail to start or go unclaimed, Defective Runners retries that label every five minutes after it reaches your retry limit. Saving [runner limits](#set-runner-limits) resets the retry count.
 
 ## A job stays queued
 
-- The `runs-on` line must match [Machine types](#machine-types) exactly, as the only label.
-- The app must be installed on the repository.
-- All concurrent slots may be in use.
-- The job may come from a forked pull request, or the monthly spending cap may be reached. The dashboard says so.
-- Every five minutes the app asks GitHub to redeliver webhooks that failed, going back up to three days.
-- Check the Worker’s logs for errors from GitHub or Cloudflare.
-- In your app’s settings on GitHub, **Advanced** lists recent webhook deliveries. A `403` or a redirect there means Access is blocking GitHub: check the [bypass application](#cloudflare-access).
+If the job **appears on the dashboard**, check for a blocked fork, a spending cap or other jobs using all the slots. Check [runner problems](#runner-problems) and [Runner version](#runner-version) next.
+
+If the job **appears only on GitHub**:
+
+1. Copy the `runs-on` line from [Machine types](#machine-types) and remove any extra labels.
+2. Check that the [GitHub App has access](#choose-repositories) to the repository.
+3. In the app’s **Advanced** settings on GitHub, check recent webhook deliveries. A `403` or redirect can mean [Cloudflare Access is blocking GitHub](#let-github-and-email-links-through-first). Check the Worker’s logs for other errors.
+
+Defective Runners checks for failed webhook deliveries every five minutes and requests redelivery for up to three days.
 
 ## The dashboard answers 403
 
-The response says which case it is: only one of `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN` is set, or the request had no valid Access token. Check that the hostname is protected by the application whose tag you used, and that `ACCESS_TEAM_DOMAIN` is exact. The Worker’s logs name the reason when a token is refused.
+Check that you set [both Access secrets](#make-the-worker-require-access), that the team domain has no trailing slash and that the audience tag belongs to the application protecting the address you opened. The Worker’s logs tell you why it refused the request. If you’re locked out, remove both secrets.
