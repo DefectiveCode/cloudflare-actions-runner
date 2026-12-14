@@ -218,7 +218,7 @@ The dashboard already requires GitHub sign-in. If you also want to restrict who 
 GitHub can’t sign in to Access to tell Defective Runners a job is waiting. Allow the webhook through before you protect the dashboard.
 
 1. In **Zero Trust → Access controls → Applications**, create a [self-hosted application](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/).
-2. Add the hostname you used to create the GitHub App with the path `github/webhook`. If you use email reports, add the hostname for your email links with the path `email` too.
+2. Add the hostname you used to create the GitHub App with the path `github/webhook`. If you use email reports, add the same hostname again with the path `email`.
 3. Add a **Bypass** policy that includes **Everyone**.
 
 Repeat for any other hostname you use for these paths. [These exceptions take priority](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#understand-access-hierarchy) over the rule for the whole Worker. Defective Runners still checks GitHub’s signature and the confirmation and unsubscribe links.
@@ -314,11 +314,13 @@ Choose a problem on the dashboard to see the runner’s last output. If the mach
 | Runner lost                          | Check memory and disk usage. Try a larger machine if the job ran out of either.                                                        |
 | Stopped: job didn’t match its runner | Check for a workflow using another run’s label or a blocked fork. Require approval for outside contributors.                           |
 
-If runners repeatedly fail to start or go unclaimed, Defective Runners retries that label every five minutes after it reaches your retry limit. Saving [runner limits](#set-runner-limits) resets the retry count.
+If you see **Paused after repeated runner failures**, Defective Runners tries one runner for that label every five minutes. Saving [runner limits](#set-runner-limits) clears the pause.
 
 ## A job stays queued
 
 If the job **appears on the dashboard**, check for a blocked fork, a spending cap or other jobs using all the slots. Check [runner problems](#runner-problems) and [Runner version](#runner-version) next.
+
+**No longer retried** means GitHub left too many runners unclaimed for this job. Once you’ve fixed the cause, cancel the run and start it again on GitHub.
 
 If the job **appears only on GitHub**:
 
