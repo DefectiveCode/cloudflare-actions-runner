@@ -38,7 +38,7 @@ bun run deploy
 Claim your installation as soon as you open it. You’ll need access to the Worker’s logs to prove you own the Cloudflare account.
 
 1. Choose **Open Worker logs**. If you renamed the Worker, open its logs from **Workers & Pages** in Cloudflare instead. Copy the code from the newest line starting with `Setup code:`. If you can’t find it, choose **Write a new code to the logs**.
-2. Paste it into **Setup code** and choose **Continue**. Codes expire after 24 hours. Once you enter one, you have up to 30 minutes to finish.
+2. Paste it into **Setup code** and choose **Continue**. Codes expire after 24 hours. Once you enter one, you have up to 30 minutes to claim the installation.
 3. Choose **Personal account** or **Organization**. For an organization, enter its GitHub username and check the name and picture. Pick an app name that’s available on GitHub and choose **Create GitHub App**.
 4. Choose **Sign in with GitHub** in the same browser. The first account to sign in becomes the admin.
 
@@ -79,7 +79,7 @@ Start with the defaults if you want to run two jobs at a time. Admins can change
 
 Your [Cloudflare account limits](https://developers.cloudflare.com/containers/platform/limits/#account-limits) and [GitHub Actions limits](https://docs.github.com/en/actions/reference/limits) still apply.
 
-**Monthly spending cap (USD)** is blank by default. Set a cap to get a warning at 80% of your [estimated cost](#cost-estimates). At 100%, new jobs wait until you raise the cap or the next month starts at midnight UTC. Running jobs finish, so your total can exceed the cap.
+**Monthly spending cap (USD)** is blank by default. If you set a cap, the dashboard warns you when this month’s [estimated cost](#cost-estimates) reaches 80% of the cap. At 100%, new jobs wait until you raise the cap or the next month starts at midnight UTC. Running jobs finish, so your total can exceed the cap.
 
 Leave **Allow runs from forked pull requests** off unless you trust the code you’ll run. By default, the dashboard marks these jobs as blocked. GitHub can leave them queued for [up to 24 hours](https://docs.github.com/en/actions/reference/runners/self-hosted-runners).
 
@@ -274,7 +274,7 @@ Defective Runners checks for [new releases](https://github.com/DefectiveCode/clo
 2. In a local checkout of your repository, replace the project files with the contents of the unpacked folder. Keep your `.git` directory and your own workflows. The only file you need from `.github` for the demo is `workflows/defective-runners-demo.yml`.
 3. Review the changes and keep your custom settings. Commit and push to the branch Cloudflare builds from.
 
-**If you forked the project on GitHub**, choose [**Sync fork**](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/syncing-a-fork) to get the latest changes from the default branch. If there’s a conflict, resolve it without discarding your custom settings. To install a specific release, use the steps above instead.
+**If you forked the project on GitHub**, choose [**Sync fork**](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/syncing-a-fork) to get the latest changes from the default branch. If there’s a conflict, resolve it without discarding your custom settings. For a specific release, follow steps 1–3 above using that release’s zip file instead.
 
 Wait for [Cloudflare’s deployment](https://developers.cloudflare.com/workers/ci-cd/builds/) to succeed. If you deploy from your computer, run the [deployment commands](#deploy) again from the updated copy.
 
@@ -309,8 +309,8 @@ Choose a problem on the dashboard to see the runner’s last output. If the mach
 | Problem                              | What to try                                                                                                                            |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Failed to start                      | Check the machine size against your [Cloudflare limits](https://developers.cloudflare.com/containers/platform/limits/#account-limits). |
-| Never claimed                        | Check whether the job was canceled or another runner took it. If startup was slow, increase the unclaimed timeout.                     |
-| Hit time limit                       | Increase the maximum lifetime to cover startup and the whole job, or try a faster machine.                                             |
+| Never claimed                        | Check whether the job was canceled or another runner took it. If startup was slow, increase **Unclaimed timeout**.                     |
+| Hit time limit                       | Increase **Maximum lifetime** to cover startup and the whole job, or try a faster machine.                                             |
 | Runner lost                          | Check memory and disk usage. Try a larger machine if the job ran out of either.                                                        |
 | Stopped: job didn’t match its runner | Check for a workflow using another run’s label or a blocked fork. Require approval for outside contributors.                           |
 
