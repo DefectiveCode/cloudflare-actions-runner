@@ -16,12 +16,10 @@ export const buildApp = () => (built ??= build());
 async function build() {
     const vite = Bun.spawn(['bun', 'run', '--bun', 'vite', 'build'], { stdout: 'ignore', stderr: 'ignore' });
     expect(await vite.exited).toBe(0);
-    for await (const file of new Bun.Glob('dist/server/assets/worker-entry-*.js').scan()) {
-        for (const [, id, name] of (await Bun.file(file).text()).matchAll(/"([0-9a-f]{64})": \{\s+functionName: "(\w+)_createServerFn_handler"/g)) {
-            functions[name] = id;
-        }
-    }
     script = await bundle('dist/server/index.js');
+    for (const [, id, name] of script.matchAll(/\b([0-9a-f]{64})"?: \{\s+functionName: "(\w+)_createServerFn_handler"/g)) {
+        functions[name] = id;
+    }
 }
 
 export function deploy({ bindings, ...options }: Record<string, unknown> = {}) {
