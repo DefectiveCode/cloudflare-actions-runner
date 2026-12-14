@@ -81,5 +81,6 @@ test('every field on the create-app form explains itself', async () => {
 
     for (const field of ['who owns the app', 'GitHub organization', 'App name']) expect(markup).toContain(`aria-label="About ${field}"`);
     expect(markup).toContain('Personal account');
-    expect(markup).toMatch(/<button[^>]*type="submit"[^>]*disabled/);
+    const submit = markup.match(/<button[^>]* type="submit"[^>]*>/)?.[0];
+    expect(submit).toContain(' disabled=""');
 });

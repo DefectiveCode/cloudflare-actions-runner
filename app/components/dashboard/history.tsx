@@ -2,7 +2,16 @@ import { useMemo, type ReactNode } from 'react';
 import { BranchLink, CommitLink, PullRequestLink, RepositoryLink } from '~/components/app/github-link';
 import { RelativeTime } from '~/components/app/relative-time';
 import { Segmented } from '~/components/app/segmented';
-import { createColumnHelper, flexRender, getCoreRowModel, getPaginationRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table';
+import {
+    createColumnHelper,
+    createPaginatedRowModel,
+    flexRender,
+    rowPaginationFeature,
+    tableFeatures,
+    useTable,
+    type ColumnDef,
+    type RowData,
+} from '@tanstack/react-table';
 import { Link } from '@tanstack/react-router';
 import { JobBadge } from '~/components/dashboard/job-badge';
 import { Help } from '~/components/dashboard/job-field';
@@ -21,7 +30,8 @@ import { duration, money, quantity } from '~/lib/format';
 const numeric = ['duration', 'cost', 'seconds'];
 
 const primary = ['name', 'key'];
-const column = createColumnHelper<HistoryJob>();
+const features = tableFeatures({ rowPaginationFeature, paginatedRowModel: createPaginatedRowModel() });
+const column = createColumnHelper<typeof features, HistoryJob>();
 
 function runText(job: HistoryJob['job'], snapshotAt: string) {
     const seconds = runtime(job, snapshotAt);
@@ -81,13 +91,13 @@ type CardProps = {
     onRetry?: () => void;
 };
 
-type TableCardProps<T> = CardProps & {
+type TableCardProps<T extends RowData> = CardProps & {
     title: string;
     none: string;
     unmatched: string;
     noun: string;
     data: T[] | undefined;
-    columns: ColumnDef<T, any>[];
+    columns: ColumnDef<typeof features, T, any>[];
     outcomes: readonly string[];
 };
 
@@ -115,7 +125,7 @@ function Pending({ error, retrying, onRetry }: Pick<CardProps, 'error' | 'retryi
     );
 }
 
-function TableCard<T>({
+function TableCard<T extends RowData>({
     title,
     none,
     unmatched,
@@ -130,12 +140,11 @@ function TableCard<T>({
     retrying,
     onRetry,
 }: TableCardProps<T>): ReactNode {
-    const table = useReactTable<T>({
+    const table = useTable({
+        features,
         data: data ?? noRows,
         columns,
-        getCoreRowModel: getCoreRowModel(),
-        getPaginationRowModel: getPaginationRowModel(),
-        initialState: { pagination: { pageSize: 10 } },
+        initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
     });
     const filtered = outcome !== undefined && outcomes.includes(outcome);
     return (
@@ -192,7 +201,7 @@ function TableCard<T>({
                                 key={row.id}
                                 className="has-[[data-primary]:focus-visible]:outline-ring relative transform-[translate(0)] [clip-path:inset(0)] has-[[data-primary]:focus-visible]:outline-2 has-[[data-primary]:focus-visible]:-outline-offset-2"
                             >
-                                {row.getVisibleCells().map((cell) => (
+                                {row.getAllCells().map((cell) => (
                                     <TableCell
                                         key={cell.id}
                                         className={cn(
@@ -214,7 +223,7 @@ function TableCard<T>({
             {data !== undefined && data.length > 0 && (
                 <nav aria-label="History pages" className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-5">
                     <p role="status" className="text-muted-foreground text-xs tabular-nums">
-                        {quantity(data.length, noun)} · page {table.getState().pagination.pageIndex + 1} of {Math.max(table.getPageCount(), 1)}
+                        {quantity(data.length, noun)} · page {table.state.pagination.pageIndex + 1} of {Math.max(table.getPageCount(), 1)}
                     </p>
                     <div className="flex gap-2">
                         <Button variant="outline" className="min-h-10" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>
@@ -309,7 +318,7 @@ function JobTable({ rows, days, ...card }: JobTableProps): ReactNode {
     );
 }
 
-const change = createColumnHelper<Change>();
+const change = createColumnHelper<typeof features, Change>();
 
 const changeColumns = (snapshotAt: string) => [
     change.accessor('key', {

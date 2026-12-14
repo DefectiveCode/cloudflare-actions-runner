@@ -36,7 +36,7 @@
     "@tanstack/react-router": "1.170.41",
     "@tanstack/react-router-ssr-query": "1.167.3",
     "@tanstack/react-start": "1.168.60",
-    "@tanstack/react-table": "^8",
+    "@tanstack/react-table": "^9.3.1",
     "@xyflow/react": "^13.0.3",
     "anser": "^2.3.5",
     "better-auth": "1.7.29",
@@ -71,15 +71,15 @@
     "prettier": "^3.10.1",
     "prettier-package-json": "^2.8.0",
     "radix-ui": "~1.4.0",
-    "react": "19.2.9",
-    "react-dom": "19.2.9",
-    "react-is": "19.2.9",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-is": "19.3.1",
     "recharts": "^3.11.3",
-    "seroval": "^1.8.2",
+    "seroval": "^1.8.5",
     "tailwindcss": "~4.2.0",
     "typescript": "^7.0.2",
-    "vite": "~7.3.0",
-    "wrangler": "4.169.1"
+    "vite": "~8.4.1",
+    "wrangler": "4.171.0"
   },
   "packageManager": "bun@1.4.5"
 }

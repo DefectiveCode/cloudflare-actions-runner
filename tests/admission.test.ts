@@ -849,17 +849,21 @@ test('a runner that fell back to the built-in version is what health shows, unti
     await host.dispose();
 });
 
-test('a release list cached without digests is read again at the next start rather than after a day', async () => {
-    const { stub } = await installation('releases-stale');
+test('a restart preserves cached runner releases until the next daily check', async () => {
+    const { stub } = await installation('releases-restart');
     const check = async (owner: typeof stub) => {
         await owner.makeTickDue();
         await owner.tick();
         await owner.releasesSettled();
     };
     await check(stub);
-    await stub.seedReleases([{ version: '999.0.0', publishedAt: new Date().toISOString() }]);
-    await stub.restart().catch(() => {});
-    const restarted = (await installation('releases-stale')).stub;
+    expect(await stub.releaseCheckCount()).toBe(1);
+    expect(await stub.restart().catch((error: Error) => error)).toBeInstanceOf(Error);
+    const { stub: restarted } = await installation('releases-restart');
+    await check(restarted);
+    expect(await restarted.releaseCheckCount()).toBe(0);
+    expect((await restarted.snapshot(1)).installation.runnerSupport).toMatchObject({ latest: '999.0.0' });
+    await restarted.expireReleaseCheck();
     await check(restarted);
     expect(await restarted.releaseCheckCount()).toBe(1);
 });
