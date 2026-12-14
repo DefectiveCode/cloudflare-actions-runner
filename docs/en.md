@@ -37,7 +37,7 @@ bun run deploy
 
 Claim your installation as soon as you open it. You’ll need access to the Worker’s logs to prove you own the Cloudflare account.
 
-1. Choose **Open Worker logs**. Find the newest line that starts with `Setup code:` and copy the code. If you can’t find it, choose **Write a new code to the logs**.
+1. Choose **Open Worker logs**. If you renamed the Worker, open its logs from **Workers & Pages** in Cloudflare instead. Copy the code from the newest line starting with `Setup code:`. If you can’t find it, choose **Write a new code to the logs**.
 2. Paste it into **Setup code** and choose **Continue**. Codes expire after 24 hours. Once you enter one, you have up to 30 minutes to finish.
 3. Choose **Personal account** or **Organization**. For an organization, enter its GitHub username and check the name and picture. Pick an app name that’s available on GitHub and choose **Create GitHub App**.
 4. Choose **Sign in with GitHub** in the same browser. The first account to sign in becomes the admin.
@@ -190,7 +190,8 @@ Open **Settings → Installation → Email setup** or follow the **Email reports
 2. In Cloudflare, open **Compute → Email Service → Email Sending → Onboard Domain**. Select your domain under **Zone**, enter `runners` under **Subdomain** and choose **Continue**.
 3. Review the [DNS records](https://developers.cloudflare.com/email-service/configuration/domains/) and choose **Activate**. Cloudflare can add a DMARC policy of `p=reject`. If other services send from the same subdomain, check that their mail passes SPF or DKIM alignment before you use that policy.
 4. Wait for **Sending status: Enabled** and **DNS records: Configured**. This can take up to 24 hours.
-5. In Defective Runners, save your **Email for reports**. Enter the full subdomain as **Sending domain**, choose a time zone and select **Send test email**.
+5. Save your **Email for reports** under **Settings → Your settings** or in the setup guide.
+6. Back in **Email setup**, enter the full subdomain as **Sending domain**, choose a time zone and select **Save sender**, then **Send test email**.
 
 Email turns on when Cloudflare accepts the test. With the example above, reports come from `runners@runners.example.com`. If you change the domain, send another successful test to turn email back on.
 
@@ -263,21 +264,23 @@ The download lasts for one job. Even if you see a newer version number, **Downlo
 
 # Updating
 
-Update your existing installation in place. You keep your GitHub App, repository choices, team, settings and run history. You don’t need to run setup again.
+Update your existing installation in place. Keep the same Worker and container names in `wrangler.jsonc` so you deploy to the right installation. You keep your GitHub App, repository choices, team, settings and run history.
 
 Defective Runners checks for [new releases](https://github.com/DefectiveCode/cloudflare-actions-runner/releases) daily. When an admin sees **Update available** on the dashboard, choose **Release notes** to see what changed. If you see **Open your repository**, it takes you to the copy you deployed.
 
 **If you used Deploy to Cloudflare**, you have a separate copy of the project:
 
 1. Download **Source code (zip)** from the release and unpack it.
-2. In a local checkout of your repository, replace the project files with the contents of the unpacked folder, including `.github`. Keep your `.git` directory.
-3. Review the changes. Keep your custom settings, especially the existing Worker and container names in `wrangler.jsonc`. Commit and push to the branch Cloudflare builds from.
+2. In a local checkout of your repository, replace the project files with the contents of the unpacked folder. Keep your `.git` directory and your own workflows. The only file you need from `.github` for the demo is `workflows/defective-runners-demo.yml`.
+3. Review the changes and keep your custom settings. Commit and push to the branch Cloudflare builds from.
 
-**If you forked the project on GitHub**, choose [**Sync fork**](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/syncing-a-fork) to get the latest changes from the default branch. To install a specific release, use the steps above instead.
+**If you forked the project on GitHub**, choose [**Sync fork**](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/syncing-a-fork) to get the latest changes from the default branch. If there’s a conflict, resolve it without discarding your custom settings. To install a specific release, use the steps above instead.
 
 Wait for [Cloudflare’s deployment](https://developers.cloudflare.com/workers/ci-cd/builds/) to succeed. If you deploy from your computer, run the [deployment commands](#deploy) again from the updated copy.
 
-Reload the dashboard. The notice for that release should be gone. Open **Setup guide → Test run → Run the demo again** and check that both jobs pass. If you updated because of a [runner warning](#runner-version), check **Settings → System health** to confirm the new release includes a supported runner.
+Reload the dashboard. The notice for that release should be gone. If you see **GitHub App needs more access**, [approve the new permissions](#connect-github) on your existing app. Commit checks or the demo may not work until you do.
+
+Open **Setup guide → Test run → Run the demo again** and check that both jobs pass. If you updated because of a [runner warning](#runner-version), check **Settings → System health** to confirm the new release includes a supported runner.
 
 # Uninstalling
 
