@@ -2,6 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from '@tanstack/react-router';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { branchUrl } from '../app/lib/jobs';
+import { history } from '../app/lib/playground/activity';
 import { TooltipProvider } from '../app/components/ui/tooltip';
 import type { Change, Period, Snapshot } from '../app/lib/activity';
 import { historyRows, type HistoryQuery, type HistoryRows, type HistoryView } from '../app/lib/search';
@@ -60,14 +61,22 @@ const rows = (view: HistoryView, query: Partial<HistoryQuery> = {}) => historyRo
 
 const names = (query: Partial<HistoryQuery>) => rows('jobs', query).jobs.map(({ job: found }) => found.name);
 
-const render = (view: HistoryView, outcome?: string) =>
+const render = (view: HistoryView, outcome?: string, data = rows(view, { outcome })) =>
     renderToStaticMarkup(
         <RouterContextProvider router={router}>
             <TooltipProvider>
-                <History days={7} view={view} onViewChange={() => {}} rows={rows(view, { outcome })} outcome={outcome} onOutcome={() => {}} />
+                <History days={7} view={view} onViewChange={() => {}} rows={data} outcome={outcome} onOutcome={() => {}} />
             </TooltipProvider>
         </RouterContextProvider>
     );
+
+test('job and pull request history show ten rows per page', () => {
+    for (const view of ['jobs', 'pulls'] as const) {
+        const markup = render(view, undefined, history.many);
+        expect(markup.match(/ data-primary="/g)).toHaveLength(10);
+        expect(markup).toContain('page 1 of 4');
+    }
+});
 
 test('a job row opens its run with that job selected', () => {
     const markup = render('jobs');
