@@ -78,7 +78,7 @@
     "seroval": "^1.8.5",
     "tailwindcss": "~4.2.0",
     "typescript": "^7.0.2",
-    "vite": "~8.4.1",
+    "vite": "~8.4.2",
     "wrangler": "4.171.0"
   },
   "packageManager": "bun@1.4.5"
